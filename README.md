@@ -2,6 +2,13 @@
 
 ## Changelog
 
+### Version 0.36.1
+
+- Added: `AppSettings.connections` (type `AppSettingsConnection`, `{ id, name, provider }`), the
+  enabled, verified enterprise connections a sign-in button may offer, as `GET /app/settings`
+  answers them; absent when the server has no connection storage. Pass `` `conn_${id}` `` as the
+  provider to `federatedAuthWithRedirect` / `federatedAuthWithPopup`.
+
 ### Version 0.36.0
 
 - Added: enterprise SSO. `enterpriseResolve(email)` answers which enterprise (OIDC or SAML)

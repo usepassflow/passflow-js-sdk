@@ -90,7 +90,9 @@ app id. The address carries `connection_id` or `email`, `scopes` (joined with a 
 `redirect_url`, `appId` and `device`, and `invite_token`, `create_tenant`, `code_challenge`,
 `code_challenge_method`, `state` and `parent_challenge_id` when given.
 
-Use it for plain links or server-rendered pages on a `bot_friendly` app. On navigation:
+Use it for plain links or server-rendered pages on a `bot_friendly` app. Pass `connection_id`
+rather than `email`: an email in the address ends up in browser history and access logs. On
+navigation:
 
 - Success: 307 to the identity provider.
 - A refusal of the enterprise start itself (`start_input`, `email_invalid`, `no_connection`,

@@ -744,11 +744,16 @@ which connections serve the email; the `connection_id` it returns starts one.
 
 ```typescript
 const { connections } = await passflow.enterpriseResolve("jane@corp.example");
-// One connection: start it. Several: show a picker (display_name, protocol).
-passflow.federatedAuthWithRedirect({
-  provider: `conn_${connections[0].connection_id}`,
-  redirect_url: window.location.origin,
-});
+if (connections.length === 1) {
+  passflow.federatedAuthWithRedirect({
+    provider: `conn_${connections[0].connection_id}`,
+    redirect_url: window.location.origin,
+  });
+} else if (connections.length > 1) {
+  // Show a picker (display_name, protocol), then start the chosen connection the same way.
+} else {
+  // No connection serves this domain: SSO is not set up for it.
+}
 ```
 
 A "Sign in with SSO" button and its picker use `enterpriseResolve` plus the federated flows with

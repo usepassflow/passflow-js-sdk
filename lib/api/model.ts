@@ -85,6 +85,7 @@ export enum PassflowEndpointPaths {
   TwoFactorAlternative = '/v2/auth/2fa/alternative',
   TwoFactorTrustedDevices = '/v2/user/2fa/trusted-devices',
   TwoFactorTrustedDeviceRevoke = '/v2/user/2fa/trusted-devices/:id',
+  TwoFactorPreferredMethod = '/v2/user/2fa/preferred-method',
   // CLI Auth endpoints
   cliAuthStatus = '/cli/auth/status/:sessionId',
   cliAuthComplete = '/cli/auth/complete',
@@ -1239,6 +1240,11 @@ export type TwoFactorEnrollmentResponse = {
    * Absent from servers older than the flag; treat absent as unknown.
    */
   device_trust_available?: boolean;
+  /**
+   * A masked name of the account signing in: the email, else the phone, else the username.
+   * Absent when the user has none, and from servers that do not send it.
+   */
+  account_hint?: string;
 };
 
 /** POST /auth/2fa/enrollment/email-link */
@@ -1293,6 +1299,12 @@ export type TwoFactorTrustedDevicesResponse = {
   devices: TwoFactorTrustedDevice[];
 };
 
+/** GET, PUT and DELETE /v2/user/2fa/preferred-method */
+export type TwoFactorPreferredMethodResponse = {
+  /** `null` when the user has no preference this app can use now. */
+  preferred_method: TwoFactorMethod | null;
+};
+
 export type TwoFactorRecoveryResponse = Tokens & {
   success?: true;
   /** Codes left after this one. The server may leave it out. */
@@ -1343,6 +1355,11 @@ export type TwoFactorSetupMagicLinkValidationResponse = {
   userId?: string; // Target user ID
   expiresIn?: number; // Session expiration in seconds (3600 = 1 hour)
   appId?: string | null; // Optional associated app ID
+  /**
+   * On a success: `true` for a link an administrator sent to replace an enrolled authenticator.
+   * Its session replaces that authenticator once, when setup begins, without a code.
+   */
+  reset?: boolean;
   error?: TwoFactorSetupMagicLinkError;
 };
 
@@ -1355,6 +1372,8 @@ export type TwoFactorSetupMagicLinkSession = {
   userId: string;
   appId?: string | null;
   scope: '2fa_setup'; // Immutable scope
+  /** `true` when the link replaces an enrolled authenticator. The SDK always sets it. */
+  reset?: boolean;
   timestamp: number;
   expiresAt: number;
 };
@@ -1382,7 +1401,13 @@ export interface TwoFactorChallengeRequest {
 export interface TwoFactorChallengeResponse {
   challenge_id: string;
   method: TwoFactorMethod;
-  /** Other methods the user can switch to. Absent from the answer to a switch. */
+  /**
+   * The method login offers first. From `requestChallenge` it equals `method`; from
+   * `switchToAlternative` it stays the suggestion while `method` is the one the user chose.
+   * Absent from servers that do not send it.
+   */
+  suggested_method?: TwoFactorMethod;
+  /** Other methods the user can switch to. Absent when there are none. */
   alternative_methods?: TwoFactorMethod[];
   expires_at: string;
   code_sent_to?: string; // Masked email/phone for OTP
@@ -1396,6 +1421,11 @@ export interface TwoFactorChallengeResponse {
    * Absent from servers older than the flag; treat absent as unknown.
    */
   device_trust_available?: boolean;
+  /**
+   * A masked name of the account signing in: the email, else the phone, else the username.
+   * Absent when the user has none, and from servers that do not send it.
+   */
+  account_hint?: string;
 }
 
 /**
@@ -1430,6 +1460,11 @@ export interface RegisteredTwoFactorMethod {
   app_id?: string;
   /** `true` when this passkey also signs the user in as the first factor. */
   is_passkey_for_1fa?: boolean;
+  /**
+   * `true` on the user's preferred method, on at most one item. Absent from servers that do not
+   * send it.
+   */
+  preferred?: boolean;
   created_at?: string;
   updated_at?: string;
   last_used_at?: string;

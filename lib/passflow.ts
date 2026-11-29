@@ -44,6 +44,7 @@ import {
   type TwoFactorConfirmResponse,
   type TwoFactorDisableResponse,
   type TwoFactorEnrollmentResponse,
+  type TwoFactorMethod,
   type TwoFactorRecoveryResponse,
   type TwoFactorRegenerateResponse,
   type TwoFactorSetupLinkResponse,
@@ -2688,6 +2689,66 @@ export class Passflow {
   }
 
   /**
+   * Read the second factor the signed-in user prefers on this app.
+   *
+   * @returns Promise with the method, or `null` when the user has no preference the app can use now
+   * @throws {PassflowError} If the request fails
+   *
+   * @example
+   * ```typescript
+   * const preferred = await passflow.getPreferredTwoFactorMethod();
+   * console.log(preferred ?? 'no preferred method');
+   * ```
+   */
+  async getPreferredTwoFactorMethod(): Promise<TwoFactorMethod | null> {
+    try {
+      return await this.twoFactorService.getPreferredMethod();
+    } catch (error) {
+      this.handleError(error, '2fa.preferred-method.read', 'Get preferred 2FA method');
+    }
+  }
+
+  /**
+   * Store the second factor the signed-in user prefers on this app. Sign-in then offers it first.
+   *
+   * @param method - A method the user can present at this app; not `recovery_codes`
+   * @returns Promise with the method the server stored
+   * @throws {PassflowError} If the request fails, including a 400
+   * `error.2fa.preferred_method.unavailable` for `recovery_codes`, an unknown method, or one the
+   * user cannot present at this app
+   *
+   * @example
+   * ```typescript
+   * await passflow.setPreferredTwoFactorMethod('totp');
+   * ```
+   */
+  async setPreferredTwoFactorMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+    try {
+      return await this.twoFactorService.setPreferredMethod(method);
+    } catch (error) {
+      this.handleError(error, '2fa.preferred-method.set', 'Set preferred 2FA method');
+    }
+  }
+
+  /**
+   * Remove the signed-in user's preferred second factor. Resolves also when none was stored.
+   *
+   * @throws {PassflowError} If the request fails
+   *
+   * @example
+   * ```typescript
+   * await passflow.clearPreferredTwoFactorMethod();
+   * ```
+   */
+  async clearPreferredTwoFactorMethod(): Promise<void> {
+    try {
+      await this.twoFactorService.clearPreferredMethod();
+    } catch (error) {
+      this.handleError(error, '2fa.preferred-method.clear', 'Clear preferred 2FA method');
+    }
+  }
+
+  /**
    * Check if 2FA verification is currently required (local state check).
    * Returns true if user has signed in but needs to complete 2FA verification.
    *
@@ -2741,6 +2802,7 @@ export class Passflow {
    *   console.log('Magic link validated');
    *   console.log('User ID:', result.userId);
    *   console.log('Session expires in:', result.expiresIn, 'seconds');
+   *   console.log('Replaces an enrolled authenticator:', result.reset);
    *   // Show 2FA setup form
    * } else {
    *   console.error('Validation failed:', result.error?.message);

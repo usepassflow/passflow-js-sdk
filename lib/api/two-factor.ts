@@ -18,6 +18,7 @@ import {
   TwoFactorDisableResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
+  TwoFactorPreferredMethodResponse,
   TwoFactorRecoveryRequest,
   TwoFactorRecoveryResponse,
   TwoFactorRegenerateRequest,
@@ -84,6 +85,7 @@ interface TwoFactorSetupMagicLinkBackendResponse {
   user_id?: string;
   expires_in?: number;
   app_id?: string | null;
+  reset?: boolean;
 }
 
 /**
@@ -289,6 +291,7 @@ export class TwoFactorApiClient {
           userId: backendResponse.user_id,
           expiresIn: backendResponse.expires_in,
           appId: backendResponse.app_id,
+          reset: backendResponse.reset === true,
         };
       })
       .catch((error) => {
@@ -493,5 +496,40 @@ export class TwoFactorApiClient {
   revokeTrustedDevice(deviceId: string): Promise<void> {
     const endpoint = pathWithParams(PassflowEndpointPaths.TwoFactorTrustedDeviceRevoke, { id: deviceId });
     return this.axiosClient.delete<void>(endpoint);
+  }
+
+  /**
+   * Get the user's preferred 2FA method
+   * GET /v2/user/2fa/preferred-method
+   * `null` when the user has no preference this app can use now.
+   */
+  async getPreferredMethod(): Promise<TwoFactorMethod | null> {
+    const response = await this.axiosClient.get<TwoFactorPreferredMethodResponse>(
+      PassflowEndpointPaths.TwoFactorPreferredMethod,
+    );
+    return response?.preferred_method ?? null;
+  }
+
+  /**
+   * Set the user's preferred 2FA method
+   * PUT /v2/user/2fa/preferred-method
+   * Answers the stored method. The server refuses `recovery_codes` and a method the user
+   * cannot present at this app with 400 `error.2fa.preferred_method.unavailable`.
+   */
+  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+    const response = await this.axiosClient.put<TwoFactorPreferredMethodResponse, { method: TwoFactorMethod }>(
+      PassflowEndpointPaths.TwoFactorPreferredMethod,
+      { method },
+    );
+    return response?.preferred_method ?? null;
+  }
+
+  /**
+   * Clear the user's preferred 2FA method
+   * DELETE /v2/user/2fa/preferred-method
+   * No error when none is stored.
+   */
+  async clearPreferredMethod(): Promise<void> {
+    await this.axiosClient.delete<TwoFactorPreferredMethodResponse>(PassflowEndpointPaths.TwoFactorPreferredMethod);
   }
 }

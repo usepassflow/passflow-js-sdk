@@ -25,6 +25,7 @@ export type {
   TwoFactorEnrollmentResponse,
   TwoFactorErrorCode,
   TwoFactorPolicy,
+  TwoFactorPreferredMethodResponse,
   TwoFactorRecoveryRequest,
   TwoFactorRecoveryResponse,
   TwoFactorRegenerateRequest,

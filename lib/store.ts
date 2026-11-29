@@ -130,7 +130,10 @@ export type PassflowOperation =
   | '2fa.challenge.verify'
   | '2fa.method.switch'
   | '2fa.trusted-devices.list'
-  | '2fa.trusted-devices.revoke';
+  | '2fa.trusted-devices.revoke'
+  | '2fa.preferred-method.read'
+  | '2fa.preferred-method.set'
+  | '2fa.preferred-method.clear';
 
 /**
  * Error payload interface for structured error information
@@ -224,6 +227,8 @@ export type PassflowEventPayload = {
     appId?: string | null;
     expiresIn: number;
     sessionToken: string;
+    /** `true` when the link replaces an enrolled authenticator. The SDK always sets it. */
+    reset?: boolean;
   };
   [PassflowEvent.TwoFactorSetupMagicLinkFailed]: {
     error: {

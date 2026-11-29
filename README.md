@@ -289,7 +289,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
 ### Basic Initialization
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 // Minimal initialization with just the required appId
 const passflow = new Passflow({
@@ -298,8 +298,8 @@ const passflow = new Passflow({
 
 // Simple session setup
 passflow.session({
-  createSession: () => console.log("User is authenticated"),
-  expiredSession: () => console.log("User session expired"),
+  createSession: async () => console.log("User is authenticated"),
+  expiredSession: async () => console.log("User session expired"),
 });
 ```
 
@@ -461,9 +461,9 @@ Passflow JavaScript SDK is a client library for interacting with the Passflow au
 ## Installation
 
 ```bash
-npm install passflow-js
+npm install @passflow/core
 # or
-yarn add passflow-js
+yarn add @passflow/core
 ```
 
 ## Getting Started
@@ -473,7 +473,7 @@ yarn add passflow-js
 Import and initialize the Passflow client with your configuration:
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 const passflow = new Passflow({
   url: "https://auth.passflow.cloud", // or your custom URL
@@ -499,11 +499,11 @@ Setup session management to handle authentication state:
 
 ```javascript
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     console.log("Session created", tokens);
     // Set your app's authenticated state
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     console.log("Session expired");
     // Clear your app's authenticated state
   },
@@ -958,10 +958,10 @@ import { PassflowEvent } from "@passflow/core";
 const isAuthenticated = passflow.isAuthenticated();
 
 // Get current tokens
-const tokens = passflow.getTokensCache();
+const tokens = passflow.getCachedTokens();
 
 // Get parsed tokens (decoded JWT payload)
-const parsedTokens = passflow.getParsedTokenCache();
+const parsedTokens = passflow.getParsedTokens();
 
 // Manually refresh token
 const refreshToken = async () => {
@@ -1331,8 +1331,8 @@ Configuration options:
 | Method                     | Description                    |
 | -------------------------- | ------------------------------ |
 | `isAuthenticated()`        | Check if user is authenticated |
-| `getTokensCache()`         | Get current tokens             |
-| `getParsedTokenCache()`    | Get parsed tokens              |
+| `getCachedTokens()`        | Get current tokens             |
+| `getParsedTokens()`        | Get parsed tokens              |
 | `refreshToken()`           | Refresh the access token       |
 | `setTokens(tokens)`        | Replace the stored tokens      |
 | `handleTokensRedirect()`   | Handle tokens from redirect    |
@@ -1510,7 +1510,7 @@ Write, keep and clear rules: [docs/admin-secrets.md](docs/admin-secrets.md).
 ### Complete Sign In Flow
 
 ```javascript
-import { Passflow, PassflowError } from "passflow-js";
+import { Passflow, PassflowError } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -1520,7 +1520,7 @@ const passflow = new Passflow({
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     // Store authentication state
     localStorage.setItem("isAuthenticated", "true");
 
@@ -1528,7 +1528,7 @@ passflow.session({
     document.getElementById("login-form").style.display = "none";
     document.getElementById("user-dashboard").style.display = "block";
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     // Clear authentication state
     localStorage.removeItem("isAuthenticated");
 
@@ -1577,7 +1577,7 @@ window.addEventListener("load", () => {
 ### Authentication with Passkeys
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -1586,10 +1586,10 @@ const passflow = new Passflow({
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     console.log("Session created", tokens);
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     console.log("Session expired");
   },
   doRefresh: true,
@@ -1636,29 +1636,44 @@ document
 
 ### Multi-tenant Application
 
+`getParsedTokens()` returns every tenant the user belongs to in `access_token.membership.tenants`, and your app chooses which one to use.
+
 ```javascript
-import { Passflow, PassflowEvent } from "passflow-js";
+import { Passflow, PassflowEvent } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
   appId: "your-app-id",
 });
 
-// Track current tenant
-let currentTenant = null;
+// The tenant this app works in
+let currentTenant;
+
+// Every tenant the user belongs to, from the parsed access token
+function getTenants() {
+  return passflow.getParsedTokens()?.access_token?.membership?.tenants ?? [];
+}
+
+// Your app chooses the tenant. This example takes the first one.
+function chooseTenant(tenants) {
+  return tenants[0] ?? null;
+}
+
+function showTenant() {
+  currentTenant = chooseTenant(getTenants());
+  if (currentTenant) {
+    updateTenantUI();
+  } else {
+    showCreateTenantUI();
+  }
+}
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
-    const parsedTokens = passflow.getParsedTokenCache();
-    if (parsedTokens?.access_token?.membership?.tenants?.length > 0) {
-      currentTenant = parsedTokens.access_token.membership.tenants[0];
-      updateTenantUI();
-    } else {
-      showCreateTenantUI();
-    }
+  createSession: async () => {
+    showTenant();
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     currentTenant = null;
     showLoginUI();
   },
@@ -1672,13 +1687,7 @@ passflow.subscribe({
       eventType === PassflowEvent.SignIn ||
       eventType === PassflowEvent.Register
     ) {
-      const parsedTokens = passflow.getParsedTokenCache();
-      if (parsedTokens?.access_token?.membership?.tenants?.length > 0) {
-        currentTenant = parsedTokens.access_token.membership.tenants[0];
-        updateTenantUI();
-      } else {
-        showCreateTenantUI();
-      }
+      showTenant();
     }
   },
 });
@@ -1687,10 +1696,13 @@ passflow.subscribe({
 async function createNewTenant() {
   const tenantName = document.getElementById("tenant-name").value;
   try {
-    await passflow.createTenant(tenantName, true);
-    const parsedTokens = passflow.getParsedTokenCache();
-    currentTenant = parsedTokens.access_token.membership.tenants[0];
-    updateTenantUI();
+    // true refreshes the tokens, so the new tenant is in the membership
+    const created = await passflow.createTenant(tenantName, true);
+    currentTenant =
+      getTenants().find((m) => m.tenant.id === created.tenant_id) ?? null;
+    if (currentTenant) {
+      updateTenantUI();
+    }
   } catch (error) {
     console.error("Failed to create tenant", error);
     alert(`Failed to create tenant: ${error.message}`);

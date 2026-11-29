@@ -18,6 +18,8 @@ import {
   PassflowConfig,
   PassflowEmailCodePayload,
   PassflowEndpointPaths,
+  PassflowEnterpriseResolveResponse,
+  PassflowEnterpriseStartBody,
   PassflowError,
   PassflowFederatedStartBody,
   PassflowFederatedStartResponse,
@@ -176,6 +178,27 @@ export class AuthAPI {
       `${PassflowEndpointPaths.signInWithProvider}${provider}`,
       body,
       callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', undefined, options),
+    );
+  }
+
+  /** Which enterprise connections the app offers for the email's domain. Not anti-bot covered. */
+  enterpriseResolve(email: string): Promise<PassflowEnterpriseResolveResponse> {
+    return this.axiosClient.post<PassflowEnterpriseResolveResponse, { email: string }>(
+      PassflowEndpointPaths.enterpriseResolve,
+      { email },
+    );
+  }
+
+  /**
+   * Starts an enterprise sign-in with a POST, which can carry the anti-bot and agent-tool headers,
+   * and answers the URL to navigate to. Sent with credentials, so the browser keeps the challenge
+   * cookie the answer sets. The anti-bot identifier is the email when the start is by email.
+   */
+  enterpriseStart(body: PassflowEnterpriseStartBody, options?: PassflowAuthOptions): Promise<PassflowFederatedStartResponse> {
+    return this.axiosClient.post<PassflowFederatedStartResponse, PassflowEnterpriseStartBody>(
+      PassflowEndpointPaths.enterpriseStart,
+      body,
+      callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', body.email, options),
     );
   }
 

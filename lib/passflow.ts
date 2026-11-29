@@ -12,8 +12,11 @@ import {
   type PassflowAuthorizationResponse,
   type PassflowConfig,
   type PassflowEmailCodePayload,
+  type PassflowEnterpriseAuthPayload,
+  type PassflowEnterpriseResolveResponse,
   PassflowError,
   PassflowFederatedAuthPayload,
+  type PassflowFederatedStartResponse,
   type PassflowPasskeyAuthenticateStartPayload,
   type PassflowPasskeyRegisterStartPayload,
   type PassflowPasskeySettings,
@@ -1468,6 +1471,103 @@ export class Passflow {
    */
   federatedAuthWithRedirect(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): void {
     this.authService.federatedAuthWithRedirect(payload, options);
+  }
+
+  /**
+   * Which enterprise (OIDC or SAML) connections the app offers for the email's domain.
+   *
+   * The email is sent as given; the server checks it. The call is never anti-bot covered.
+   *
+   * @param email - The address the user typed
+   * @returns `{ available, connections }`; `connections` is empty when nothing serves the domain
+   * @throws {PassflowError} `ENTERPRISE_EMAIL_INVALID_ERROR_ID` when the email is not one plain
+   * address. A 429 rejects with the raw HTTP error and is not retried.
+   *
+   * @example
+   * ```typescript
+   * const { available, connections } = await passflow.enterpriseResolve('jane@corp.example');
+   * if (connections.length === 1) {
+   *   // Start the one connection
+   *   passflow.federatedAuthWithRedirect({
+   *     provider: `conn_${connections[0].connection_id}`,
+   *     redirect_url: window.location.origin,
+   *   });
+   * } else if (available) {
+   *   // Show a picker: connection.display_name and connection.protocol
+   * }
+   * ```
+   */
+  async enterpriseResolve(email: string): Promise<PassflowEnterpriseResolveResponse> {
+    try {
+      return await this.authApi.enterpriseResolve(email);
+    } catch (error) {
+      this.handleError(error, 'enterprise.resolve', 'Enterprise resolve');
+    }
+  }
+
+  /**
+   * The address of a GET enterprise start, for a plain link or a server-rendered page.
+   *
+   * Sends no request and emits no event. A `human_only` app refuses this form with 403, and every
+   * refusal lands on the server's error page, not on the app. A sign-in button and its picker use
+   * `enterpriseStart()` or the federated flows with `conn_<connection_id>` instead. No PKCE pair is
+   * created: on a PKCE app, pass your own `code_challenge` and keep the verifier.
+   *
+   * @param payload - `connection_id` or `email`, plus the federated start fields
+   * @returns The `/auth/enterprise/start?...` URL to navigate to
+   * @throws {Error} When the SDK has no app id
+   *
+   * @example
+   * ```typescript
+   * const url = passflow.createEnterpriseAuthUrl({
+   *   connection_id: 'c1',
+   *   redirect_url: window.location.origin + '/auth/callback',
+   * });
+   * window.location.assign(url);
+   * ```
+   */
+  createEnterpriseAuthUrl(payload: PassflowEnterpriseAuthPayload): string {
+    return this.authService.createEnterpriseAuthUrl(payload);
+  }
+
+  /**
+   * Starts an enterprise sign-in with a POST and answers the address to navigate to.
+   *
+   * Works on every bot mode: on a `human_only` app the request carries the anti-bot header. The
+   * SDK never navigates; the caller does. No PKCE pair is created.
+   *
+   * @param payload - `connection_id` or `email`, plus the federated start fields
+   * @param options - `agentTool` sends `X-Passflow-Agent-Tool: 1`
+   * @returns `{ auth_url }`, an http or https address
+   * @throws {PassflowError} `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID` when several connections
+   * serve the email's domain (show the picker and start again by `connection_id`),
+   * `ENTERPRISE_NO_CONNECTION_ERROR_ID`, `ENTERPRISE_EMAIL_INVALID_ERROR_ID`,
+   * `ENTERPRISE_START_INPUT_ERROR_ID`, or the federated start's own ids
+   *
+   * @example
+   * ```typescript
+   * try {
+   *   const { auth_url } = await passflow.enterpriseStart({
+   *     email: 'jane@corp.example',
+   *     redirect_url: window.location.origin,
+   *   });
+   *   window.location.assign(auth_url);
+   * } catch (error) {
+   *   if (error instanceof PassflowError && error.id === ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID) {
+   *     // Show the picker from enterpriseResolve(), then start by connection_id
+   *   }
+   * }
+   * ```
+   */
+  async enterpriseStart(
+    payload: PassflowEnterpriseAuthPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowFederatedStartResponse> {
+    try {
+      return await this.authService.enterpriseStart(payload, options);
+    } catch (error) {
+      this.handleError(error, 'enterprise.start', 'Enterprise start');
+    }
   }
 
   /**

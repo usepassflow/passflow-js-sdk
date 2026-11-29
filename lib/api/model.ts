@@ -96,6 +96,9 @@ export enum PassflowEndpointPaths {
   // Anti-bot proof-of-work challenges: the app's own, and the device verification page's.
   antiBotChallenge = '/auth/anti-bot/challenge',
   deviceAntiBotChallenge = '/oidc/device/anti-bot/challenge',
+  // Enterprise sign-in: which connections serve an email's domain, and the start through one.
+  enterpriseResolve = '/auth/enterprise/resolve',
+  enterpriseStart = '/auth/enterprise/start',
 }
 
 export enum PassflowAdminEndpointPaths {
@@ -403,6 +406,15 @@ export const ANTI_BOT_PROVIDER_FAILED_ERROR_ID = 'error.anti_bot.provider_failed
 /** The built-in proof of work could not be solved: no Web Crypto, a worker error, or no number found. */
 export const ANTI_BOT_SOLVE_FAILED_ERROR_ID = 'error.anti_bot.solve_failed';
 
+/** The email is not one plain address (enterprise resolve and start, 400). */
+export const ENTERPRISE_EMAIL_INVALID_ERROR_ID = 'error.api.enterprise.email_invalid';
+/** The enterprise start named neither or both of `connection_id` and `email` (400). */
+export const ENTERPRISE_START_INPUT_ERROR_ID = 'error.api.enterprise.start_input';
+/** No connection the picker shows serves the email's domain (400). */
+export const ENTERPRISE_NO_CONNECTION_ERROR_ID = 'error.api.enterprise.no_connection';
+/** Several connections serve the email's domain: show the picker and start by `connection_id` (400). */
+export const ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID = 'error.api.enterprise.connection_ambiguous';
+
 /** The sign-in was refused until the user changes the password; no token comes with it. */
 export class PassflowPasswordChangeRequiredError extends PassflowError {
   constructor(error: PassflowResponseError['error'], options?: { cause?: unknown }) {
@@ -692,6 +704,28 @@ export type PassflowFederatedStartResponse = {
   auth_url: string;
 };
 
+/** The identity provider protocol of an enterprise connection. */
+export type PassflowEnterpriseProtocol = 'oidc' | 'saml';
+
+/** One connection a picker can offer: nothing more of the connection is sent. */
+export type PassflowEnterpriseConnection = {
+  connection_id: string;
+  display_name: string;
+  protocol: PassflowEnterpriseProtocol;
+};
+
+/** `POST /auth/enterprise/resolve`. `connections` is always an array, empty when not available. */
+export type PassflowEnterpriseResolveResponse = {
+  available: boolean;
+  connections: PassflowEnterpriseConnection[];
+};
+
+/** Exactly one of a connection id, or an email whose domain has exactly one connection. */
+export type PassflowEnterpriseTarget = { connection_id: string; email?: never } | { email: string; connection_id?: never };
+
+/** `POST /auth/enterprise/start`: the federated start body plus the connection or email. */
+export type PassflowEnterpriseStartBody = PassflowFederatedStartBody & PassflowEnterpriseTarget;
+
 /**
  * A write-only app secret that the admin API clears by name with
  * `DELETE /admin/apps/{id}/secrets/{name}`. The SDK has no admin client, so this route is not
@@ -826,7 +860,15 @@ export type PassflowPasskeyAuthenticateStartExtendedPayload = PassflowPasskeyAut
 };
 
 export type PassflowFederatedAuthPayload = {
-  provider: Providers;
+  /**
+   * A social provider, or `conn_<connection_id>` for an enterprise (OIDC or SAML) connection. The
+   * `connection_id` comes from `enterpriseResolve()`. A "Sign in with SSO" button and its picker
+   * should resolve the email, then run `federatedAuthWithRedirect` or `federatedAuthWithPopup`
+   * with `conn_<connection_id>` (which keep PKCE and the landing exchange), or call
+   * `enterpriseStart()`. They should never use `createEnterpriseAuthUrl()`: a refused GET start
+   * lands on the server's error page, not on the app, and a `human_only` app refuses it with 403.
+   */
+  provider: Providers | `conn_${string}`;
   redirect_url: string;
   scopes?: string[];
   invite_token?: string;
@@ -842,6 +884,9 @@ export type PassflowFederatedAuthPayload = {
 export type PassflowFederatedAuthExtendedPayload = PassflowFederatedAuthPayload & {
   device?: string;
 };
+
+/** An enterprise start: the federated start's fields, with the connection or email instead of a provider. */
+export type PassflowEnterpriseAuthPayload = Omit<PassflowFederatedAuthPayload, 'provider'> & PassflowEnterpriseTarget;
 
 export type PassflowValidatePayload = {
   otp: string;

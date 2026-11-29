@@ -76,6 +76,8 @@ export type PassflowOperation =
   | 'passkey.authenticate'
   | 'federated.popup'
   | 'federated.redirect'
+  | 'enterprise.resolve'
+  | 'enterprise.start'
   | 'auth-redirect.url'
   | 'auth-redirect'
   | 'redirect.check'

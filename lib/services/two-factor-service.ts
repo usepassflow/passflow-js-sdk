@@ -582,6 +582,7 @@ export class TwoFactorService {
         userId: response.userId,
         appId: response.appId,
         scope: '2fa_setup',
+        reset: response.reset === true,
         timestamp: Date.now(),
         expiresAt: Date.now() + (response.expiresIn || 3600) * 1000,
       };
@@ -592,6 +593,7 @@ export class TwoFactorService {
         appId: response.appId,
         expiresIn: response.expiresIn || 3600,
         sessionToken: response.sessionToken,
+        reset: response.reset === true,
       });
     } else if (response.error) {
       // Emit failure event
@@ -801,6 +803,42 @@ export class TwoFactorService {
       await this.twoFactorApi.revokeTrustedDevice(deviceId);
     } catch (error) {
       this.emitErrorAndThrow(error, '2fa.trusted-devices.revoke', 'Revoke trusted device');
+    }
+  }
+
+  /**
+   * The method the user prefers as their second factor on this app, or `null` when there is
+   * none the app can use now.
+   */
+  async getPreferredMethod(): Promise<TwoFactorMethod | null> {
+    try {
+      return await this.twoFactorApi.getPreferredMethod();
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.preferred-method.read', 'Get preferred 2FA method');
+    }
+  }
+
+  /**
+   * Store the user's preferred second factor; resolves the method the server stored.
+   * Rejects with the server's 400 `error.2fa.preferred_method.unavailable` for `recovery_codes`
+   * and for a method the user cannot present at this app.
+   */
+  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+    try {
+      return await this.twoFactorApi.setPreferredMethod(method);
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.preferred-method.set', 'Set preferred 2FA method');
+    }
+  }
+
+  /**
+   * Remove the user's preferred second factor. Resolves also when none was stored.
+   */
+  async clearPreferredMethod(): Promise<void> {
+    try {
+      await this.twoFactorApi.clearPreferredMethod();
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.preferred-method.clear', 'Clear preferred 2FA method');
     }
   }
 }

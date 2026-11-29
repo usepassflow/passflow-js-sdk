@@ -2,6 +2,27 @@
 
 ## Changelog
 
+### Version 0.37.0
+
+- Added: the preferred second factor. `getPreferredTwoFactorMethod()` answers the method the
+  signed-in user prefers on this app, or `null`; `setPreferredTwoFactorMethod(method)` stores one
+  and answers it; `clearPreferredTwoFactorMethod()` removes it. The same calls are on
+  `passflow.twoFactor` as `getPreferredMethod()`, `setPreferredMethod(method)` and
+  `clearPreferredMethod()`. Their `Error` reports carry the operations
+  `2fa.preferred-method.read`, `2fa.preferred-method.set` and `2fa.preferred-method.clear`.
+- Added: `suggested_method` and `account_hint` on `TwoFactorChallengeResponse`, and `account_hint`
+  on `TwoFactorEnrollmentResponse`.
+- Added: `preferred` on `RegisteredTwoFactorMethod`, so `getRegisteredMethods()` marks the
+  preferred method.
+- Added: `reset` on the answer of `validateTwoFactorSetupMagicLink`, on the session from
+  `getMagicLinkSession()` and on the `TwoFactorSetupMagicLinkValidated` payload. It is `true` for a
+  link an administrator sent to replace an enrolled authenticator, otherwise `false`.
+- Changed on the server: a code check for a user with no second factor answers 400
+  `error.2fa.not_enabled` (it was 401). `verifyTwoFactor` and `useTwoFactorRecoveryCode` reject
+  with it, and the session and the pending sign-in are kept.
+- These fields and calls need Passflow server v0.84.1 or later. An older server leaves the fields
+  out, and the preferred-method calls reject with its 404.
+
 ### Version 0.36.1
 
 - Added: `AppSettings.connections` (type `AppSettingsConnection`, `{ id, name, provider }`), the
@@ -958,6 +979,32 @@ switch (enrollment) {
   codes still work until they are regenerated. The SDK checks only the form (letters, digits and
   optional dashes) and upper-cases the code; the server decides whether it is valid. `remaining_recovery_codes` may be
   absent from the answer.
+- **Bypass code.** A bypass code from an administrator has the form `XXXX-XXXX-XXXX` and goes where
+  a recovery code goes: pass it to `useTwoFactorRecoveryCode`. The SDK sends it upper-cased with its
+  dashes. The answer does not say which kind of code it was. `remaining_recovery_codes`, when sent,
+  still counts the user's recovery codes, so `TwoFactorRecoveryCodesLow` or
+  `TwoFactorRecoveryCodesExhausted` can follow a bypass code; without the count neither is raised.
+- **Preferred method.** A signed-in user can choose the factor sign-in offers first:
+
+  ```typescript
+  const preferred = await passflow.getPreferredTwoFactorMethod(); // "totp", or null
+  await passflow.setPreferredTwoFactorMethod("email_otp"); // resolves "email_otp"
+  await passflow.clearPreferredTwoFactorMethod();
+  ```
+
+  `null` means the user has no preference this app can use now. The server refuses `recovery_codes`
+  and a method the user cannot present at this app with 400
+  `error.2fa.preferred_method.unavailable`. Clearing when nothing is stored is no error.
+  `passflow.twoFactor.getRegisteredMethods()` marks the preferred method with `preferred: true`.
+- **Suggested method and account hint.** A v2 challenge carries `suggested_method`, the method
+  sign-in offers first. From `requestChallenge` it equals `method`. From `switchToAlternative`,
+  `method` is the one the user chose and `suggested_method` stays the one offered first.
+  `account_hint`, on the challenge and on `getTwoFactorEnrollment()`, is a masked name of the account
+  signing in: the email (`h***@example.com`), else the phone (`***-***-1234`), else the username
+  (`u***`). It is absent when the user has none. Older servers send neither field.
+- **No second factor.** `verifyTwoFactor` and `useTwoFactorRecoveryCode` reject with 400
+  `error.2fa.not_enabled` when the user has no second factor. The session and the pending sign-in
+  are kept.
 - **Step-up offers what the server lists.** The step-up 403 from `/auth/session/exchange` carries
   `available_factors`, the factors this user can step up with, and the SDK offers exactly those in
   that order. Without it (older servers), TOTP is suggested before passkey. When the list is empty,
@@ -998,6 +1045,10 @@ switch (enrollment) {
 - **The emailed link.** Call `validateTwoFactorSetupMagicLink(token)` on its page. While that session
   is active, `getTwoFactorStatus`, `beginTwoFactorSetup` and `confirmTwoFactorSetup` run on it instead
   of the stored session, and a correct confirm ends it. A used link reads as error code `ALREADY_USED`.
+  On a success, `reset` is `true` for a link an administrator sent to replace an enrolled
+  authenticator: `beginTwoFactorSetup` on that session replaces it once, without a code. Otherwise
+  `reset` is `false`. `getMagicLinkSession()` and the `TwoFactorSetupMagicLinkValidated` payload
+  carry the same `reset`.
 
 ## Token Management
 

@@ -2,6 +2,22 @@
 
 ## Changelog
 
+### Version 0.36.0
+
+- Added: enterprise SSO. `enterpriseResolve(email)` answers which enterprise (OIDC or SAML)
+  connections the app offers for the email's domain, as `{ available, connections }`, each
+  connection with `connection_id`, `display_name` and `protocol`. `enterpriseStart(payload)` starts
+  a sign-in through a connection, given its `connection_id` or an email, with a POST that answers
+  `{ auth_url }` and carries the anti-bot header on a `human_only` app.
+  `createEnterpriseAuthUrl(payload)` builds the same start as a GET address for a plain link.
+  Needs Passflow server v0.79.0 or later. See [docs/enterprise-sso.md](docs/enterprise-sso.md).
+- Added: `federatedAuthWithRedirect` and `federatedAuthWithPopup` take `conn_<connection_id>` as
+  the provider, so a "Sign in with SSO" button keeps PKCE and the landing exchange.
+- Added: the refusal ids `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID`,
+  `ENTERPRISE_NO_CONNECTION_ERROR_ID`, `ENTERPRISE_EMAIL_INVALID_ERROR_ID` and
+  `ENTERPRISE_START_INPUT_ERROR_ID`, matched on `PassflowError.id`. A 429 rejects with the raw HTTP
+  error, as for every other POST.
+
 ### Version 0.35.3
 
 - Fixed: in cookie and BFF mode a call answered 401 refreshes the session once and is sent once
@@ -256,6 +272,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
     - [Sign Out](#sign-out)
     - [Passwordless Authentication](#passwordless-authentication)
     - [Federated Authentication](#federated-authentication)
+    - [Enterprise SSO](#enterprise-sso)
     - [Passkey Authentication](#passkey-authentication)
     - [Password Reset](#password-reset)
     - [Email verification](#email-verification)
@@ -719,6 +736,32 @@ sign-in and the outcome follows by event; `false` means nothing was touched and 
 The federated payload also takes `state` (echoed back on a Simple-mode landing) and
 `parent_challenge_id` (the hosted login's OIDC parent sign-in); both are sent on the start URL. Details:
 [docs/pkce-sign-in.md](docs/pkce-sign-in.md).
+
+### Enterprise SSO
+
+An app can offer enterprise connections (OIDC or SAML) by email domain. `enterpriseResolve` answers
+which connections serve the email; the `connection_id` it returns starts one.
+
+```typescript
+const { connections } = await passflow.enterpriseResolve("jane@corp.example");
+if (connections.length === 1) {
+  passflow.federatedAuthWithRedirect({
+    provider: `conn_${connections[0].connection_id}`,
+    redirect_url: window.location.origin,
+  });
+} else if (connections.length > 1) {
+  // Show a picker (display_name, protocol), then start the chosen connection the same way.
+} else {
+  // No connection serves this domain: SSO is not set up for it.
+}
+```
+
+A "Sign in with SSO" button and its picker use `enterpriseResolve` plus the federated flows with
+`conn_<connection_id>` (which keep PKCE and the landing exchange), or `enterpriseStart`, the POST form
+that answers `{ auth_url }` and rejects with `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID` when the picker is
+needed. They never use `createEnterpriseAuthUrl`, the GET form: a refused GET lands on the server's error
+page, not on the app, and a `human_only` app refuses it with 403. Contract and error ids:
+[docs/enterprise-sso.md](docs/enterprise-sso.md).
 
 ### Passkey Authentication
 
@@ -1315,6 +1358,9 @@ Configuration options:
 | `passwordlessSignInComplete(payload)`                      | Complete passwordless authentication   |
 | `federatedAuthWithPopup(provider, redirectUrl, scopes)`    | Sign in with a provider using popup    |
 | `federatedAuthWithRedirect(provider, redirectUrl, scopes)` | Sign in with a provider using redirect |
+| `enterpriseResolve(email)`                                 | Enterprise connections for the email's domain |
+| `enterpriseStart(payload, options?)`                       | Start an enterprise sign-in; answers `{ auth_url }` |
+| `createEnterpriseAuthUrl(payload)`                         | The GET enterprise start address (not for `human_only` apps) |
 | `passkeyRegister(payload)`                                 | Register a new passkey                 |
 | `passkeyAuthenticate(payload)`                             | Authenticate with a passkey            |
 | `sendPasswordResetEmail(payload)`                          | Send password reset email              |

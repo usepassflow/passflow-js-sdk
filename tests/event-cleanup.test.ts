@@ -11,6 +11,7 @@ import { Passflow } from '../lib/passflow';
 import { PassflowRefreshError, RefreshErrorId } from '../lib/refresh/errors';
 import { type ErrorPayload, PassflowEvent, type PassflowOperation } from '../lib/store';
 import type { Tokens } from '../lib/types';
+import { BOT_FRIENDLY, EMAIL, harness, apiError as serverError } from './anti-bot/harness';
 import { TEST_CONFIG } from './helpers/fixtures';
 import { jwt } from './refresh/jwt';
 
@@ -23,6 +24,25 @@ type Internals = Record<string, Record<string, (...args: unknown[]) => unknown>>
 
 const apiError = (id = 'error.test') =>
   new PassflowError({ id, message: `failed: ${id}`, status: 400, location: '/test', time: new Date().toISOString() });
+
+describe('enterprise Error events', () => {
+  const cases: Array<[PassflowOperation, string, string, (p: Passflow) => Promise<unknown>]> = [
+    ['enterprise.resolve', '/auth/enterprise/resolve', 'error.api.enterprise.email_invalid', (p) => p.enterpriseResolve('bad')],
+    [
+      'enterprise.start',
+      '/auth/enterprise/start',
+      'error.api.enterprise.connection_ambiguous',
+      (p) => p.enterpriseStart({ email: EMAIL, redirect_url: 'https://app.example/callback' }),
+    ],
+  ];
+
+  test.each(cases)('TEST-11 REQ-6 %s reports a server refusal exactly once', async (operation, route, id, call) => {
+    const h = harness(BOT_FRIENDLY);
+    h.reply(route, serverError(id, 400));
+    await expect(call(h.sdk)).rejects.toMatchObject({ id });
+    expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation, code: id })]);
+  });
+});
 
 describe('Error events carry an operation', () => {
   let passflow: Passflow;

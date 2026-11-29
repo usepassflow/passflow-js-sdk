@@ -6,10 +6,14 @@ import {
   PassflowAuthOptions,
   PassflowAuthorizationResponse,
   PassflowEmailCodePayload,
+  PassflowEndpointPaths,
+  PassflowEnterpriseAuthPayload,
+  PassflowEnterpriseStartBody,
   PassflowError,
   PassflowFederatedAuthExtendedPayload,
   PassflowFederatedAuthPayload,
   PassflowFederatedStartBody,
+  PassflowFederatedStartResponse,
   PassflowPasskeyAuthenticateStartPayload,
   PassflowPasskeyRegisterStartPayload,
   PassflowPasswordlessResponse,
@@ -148,6 +152,18 @@ function federatedStartAddress(authUrl: string): string {
   }
   return authUrl;
 }
+
+/**
+ * The connection id or email of an enterprise start: whichever is given, both when both are. The
+ * server judges the input; the types already ask for exactly one.
+ */
+function enterpriseTarget(payload: PassflowEnterpriseAuthPayload): Record<string, string> {
+  const target: Record<string, string> = {};
+  if (payload.connection_id !== undefined) target.connection_id = payload.connection_id;
+  if (payload.email !== undefined) target.email = payload.email;
+  return target;
+}
+
 /** At most this many code challenges are remembered; each resend adds one. The oldest goes first. */
 const MAX_EMAIL_CHALLENGES = 10;
 const VERIFIER_GONE_MESSAGE = 'The sign-in answered with a PKCE code, but its verifier is gone';
@@ -1783,7 +1799,10 @@ export class AuthService {
   }
 
   /** The body of a POST federated start: the same fields the GET start sends as query parameters. */
-  private federatedStartBody(payload: PassflowFederatedAuthExtendedPayload, scopes: string[]): PassflowFederatedStartBody {
+  private federatedStartBody(
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
+    scopes: string[],
+  ): PassflowFederatedStartBody {
     return {
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
       scopes,
@@ -1803,15 +1822,22 @@ export class AuthService {
    * the start there instead.
    */
   createFederatedAuthUrl(payload: PassflowFederatedAuthExtendedPayload): string {
-    const passflowPathWithProvider = `/auth/federated/start/${payload.provider}`;
-
     if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
-    const sscopes = payload.scopes ?? this.scopes;
+    const url = new URL(`/auth/federated/start/${payload.provider}`, this.url);
+    url.search = new URLSearchParams(this.federatedStartQuery(payload, payload.scopes ?? this.scopes, this.appId)).toString();
+    return url.toString();
+  }
 
-    const params: Record<string, string> = {
-      scopes: sscopes.join(' '),
+  /** The query of a GET start: the same fields `federatedStartBody` sends in a POST, as strings. */
+  private federatedStartQuery(
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
+    scopes: string[],
+    appId: string,
+  ): Record<string, string> {
+    return {
+      scopes: scopes.join(' '),
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
-      appId: this.appId,
+      appId,
       ...(payload.invite_token ? { invite_token: payload.invite_token } : {}),
       ...(payload.create_tenant ? { create_tenant: payload.create_tenant.toString() } : {}),
       ...(payload.device ? { device: payload.device } : {}),
@@ -1820,12 +1846,44 @@ export class AuthService {
       ...(payload.state ? { state: payload.state } : {}),
       ...(payload.parent_challenge_id ? { parent_challenge_id: payload.parent_challenge_id } : {}),
     };
+  }
 
-    const url = new URL(passflowPathWithProvider, this.url);
-    const queryParams = new URLSearchParams(params);
-    url.search = queryParams.toString();
-
+  /**
+   * The GET enterprise start, for a top-level navigation. Sends the device id and every field
+   * `createFederatedAuthUrl` sends. A `human_only` app refuses it (403): use `enterpriseStart`.
+   * Its refusals land on the server's error page, not on `redirect_url`. It creates no PKCE pair.
+   * @throws Error when no app id is set
+   */
+  createEnterpriseAuthUrl(payload: PassflowEnterpriseAuthPayload): string {
+    if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
+    const scopes = payload.scopes ?? this.scopes;
+    const device = this.deviceService.getDeviceId();
+    const url = new URL(PassflowEndpointPaths.enterpriseStart, this.url);
+    url.search = new URLSearchParams({
+      ...enterpriseTarget(payload),
+      ...this.federatedStartQuery({ ...payload, device }, scopes, this.appId),
+    }).toString();
     return url.toString();
+  }
+
+  /**
+   * The POST enterprise start. Answers `{auth_url}`, checked to be an http or https address; the
+   * caller navigates to it. Rejects with the server's error otherwise. It creates no PKCE pair.
+   */
+  async enterpriseStart(
+    payload: PassflowEnterpriseAuthPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowFederatedStartResponse> {
+    const scopes = payload.scopes ?? this.scopes;
+    const device = this.deviceService.getDeviceId();
+    const answer = await this.authApi.enterpriseStart(
+      {
+        ...enterpriseTarget(payload),
+        ...this.federatedStartBody({ ...payload, device }, scopes),
+      } as PassflowEnterpriseStartBody,
+      options,
+    );
+    return { auth_url: federatedStartAddress(answer.auth_url) };
   }
 
   async federatedAuthWithPopup(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): Promise<void> {

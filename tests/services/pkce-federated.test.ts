@@ -192,6 +192,41 @@ describe('federated URLs, redirect and popup', () => {
   });
 });
 
+describe('enterprise connection providers', () => {
+  const payload = () => ({ ...fedPayload(), provider: 'conn_org-42' as const });
+
+  test('TEST-13 REQ-8 redirect landing exchanges the code with the verifier for the connection URL', async () => {
+    const h = harness();
+    h.sdk.federatedAuthWithRedirect(payload());
+    await until(() => h.navigations.length === 1);
+    const url = new URL(h.navigations[0]);
+    expect(url.pathname).toBe('/auth/federated/start/conn_org-42');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+
+    h.sdk.dispose();
+    h.land(landing());
+    const returned = h.client({ parseQueryParams: true });
+    await until(() => returned.of(PassflowEvent.SignIn).length > 0);
+    expect(h.wire(PATH.exchange)).toHaveLength(1);
+    await proves(h, url.searchParams.get('code_challenge'));
+    expect(returned.of(PassflowEvent.SignIn)).toEqual([expect.objectContaining({ source: 'federated-landing' })]);
+    expect(returned.sdk.getCachedTokens()?.access_token).toBe(VALID_TOKENS.access_token);
+  });
+
+  test('TEST-14 REQ-8 popup signs in using the verifier for the connection URL', async () => {
+    const h = harness();
+    h.sdk.federatedAuthWithPopup(payload());
+    await until(() => h.of(PassflowEvent.SignIn).length > 0);
+    expect(h.opened).toHaveLength(1);
+    const url = new URL(h.opened[0]);
+    expect(url.pathname).toBe('/auth/federated/start/conn_org-42');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(h.wire(PATH.exchange)).toHaveLength(1);
+    await proves(h, url.searchParams.get('code_challenge'));
+    expect(h.sdk.getCachedTokens()?.access_token).toBe(VALID_TOKENS.access_token);
+  });
+});
+
 describe('federated redirect landing', () => {
   test('TEST-30 REQ-20 REQ-23 default constructor takes slot and later emits sourced SignIn to new subscriber', async () => {
     const h = harness();

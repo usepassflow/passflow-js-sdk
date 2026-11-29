@@ -24,6 +24,7 @@ The SDK adds the header to these requests, and only these:
 | `passkeyAuthenticate` | `POST /auth/passkey/authenticate/start` |
 | `sendPasswordResetEmail` | `POST /auth/password/reset` |
 | `federatedAuthWithPopup`, `federatedAuthWithRedirect` | `POST /auth/federated/start/{provider}` |
+| `enterpriseStart` | `POST /auth/enterprise/start` (operation `federated.start`) |
 
 The value is produced inside the request, so each request gets its own. A second
 `passwordlessSignIn` for "resend code" gets a new one. A value is accepted once.
@@ -101,7 +102,9 @@ it is known. A platform adapter can do the same with
 An `auth_url` that is not an http or https address is never followed: the start fails with an
 `Error` reported as `federated.redirect` or `federated.popup`, and a pending popup is closed.
 
-`createFederatedAuthUrl` still builds the GET start, which a `human_only` app refuses.
+`createFederatedAuthUrl` still builds the GET start, which a `human_only` app refuses. So does
+`createEnterpriseAuthUrl`: use `enterpriseStart` there ([enterprise-sso.md](enterprise-sso.md)).
+`enterpriseResolve` is not covered.
 
 The start answer sets a `SameSite=Lax` cookie the provider's callback needs. A browser keeps it only
 when the page and the Passflow server are on the same site, such as the hosted login page or a

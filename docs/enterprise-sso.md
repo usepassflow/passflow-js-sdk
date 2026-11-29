@@ -1,0 +1,140 @@
+# Enterprise SSO
+
+A login page can sign a user in through an enterprise connection (OIDC or SAML) that the app offers
+for the email's domain. Three methods do it, and the federated flows take a connection too:
+
+| Method | Request |
+|---|---|
+| `enterpriseResolve(email)` | `POST /auth/enterprise/resolve` |
+| `createEnterpriseAuthUrl(payload)` | none: builds a `GET /auth/enterprise/start?...` address |
+| `enterpriseStart(payload, options?)` | `POST /auth/enterprise/start` |
+| `federatedAuthWithRedirect`, `federatedAuthWithPopup` with `provider: 'conn_<connection_id>'` | the federated start of that connection |
+
+On the server, an enterprise start finds the connection, then continues as the federated start
+`/auth/federated/start/conn_<connection_id>`. Every start field (`redirect_url`, `scopes`,
+`invite_token`, `create_tenant`, `code_challenge`, `state`, `parent_challenge_id`) means what it
+means there.
+
+## A "Sign in with SSO" button
+
+1. Take the email and call `enterpriseResolve(email)`.
+2. One connection: start it. More than one: show a picker with each `display_name` (and
+   `protocol`, for an icon), then start the chosen one. None: say SSO is not set up for the domain.
+3. Start with the federated flow and `conn_<connection_id>`, or with `enterpriseStart`.
+
+```typescript
+const { connections } = await passflow.enterpriseResolve(email);
+if (connections.length === 1) {
+  passflow.federatedAuthWithRedirect({
+    provider: `conn_${connections[0].connection_id}`,
+    redirect_url: window.location.origin,
+  });
+}
+```
+
+Never drive the button with `createEnterpriseAuthUrl`. A refused GET start lands on the server's
+error page, not on the app, so the app cannot show the picker. A `human_only` app refuses the GET
+start with 403.
+
+## Resolve
+
+`enterpriseResolve(email)` sends `{ "email": <email as given> }`. The SDK does not trim or check it.
+The request carries the app id header and never the anti-bot header.
+
+It answers:
+
+```typescript
+{
+  available: boolean; // true when connections is not empty
+  connections: { connection_id: string; display_name: string; protocol: 'oidc' | 'saml' }[];
+}
+```
+
+`connections` is always an array, in the server's order (by display name).
+
+## The federated flow with `conn_<connection_id>`
+
+`PassflowFederatedAuthPayload.provider` takes `conn_<connection_id>` as well as a social provider.
+`federatedAuthWithRedirect` and `federatedAuthWithPopup` then start that connection with everything
+they do for a social provider: the PKCE pair and its landing exchange, the device id, the POST start
+with the anti-bot header on a `human_only` app, and `agentTool`. The landing is the federated
+landing, so `SignIn` with `source: "federated-landing"`, `TwoFactorRequired` or an `Error` reported
+as `federated.redirect` or `federated.popup` follows. See [pkce-sign-in.md](pkce-sign-in.md).
+
+This is the form a sign-in button should use on a PKCE app: only these flows keep the verifier.
+
+## Start as a POST
+
+`enterpriseStart(payload, options?)` sends, with credentials:
+
+- `connection_id` or `email`, as given
+- `redirect_url`: as given, else the page's origin, else `''`
+- `scopes`: as an array, the payload's or the SDK's
+- `device`: the SDK's device id
+- `create_tenant`, `invite_token`, `parent_challenge_id`, `code_challenge`, `code_challenge_method`,
+  `state`: each only when given
+
+The app id rides in the header, not the body. On a `human_only` app the request carries
+`X-Passflow-Anti-Bot`, as the federated start does; the anti-bot operation is `federated.start`, and
+its identifier is the email when the start is by email. `{ agentTool: true }` adds
+`X-Passflow-Agent-Tool: 1`.
+
+It answers `{ auth_url }` when that is an http or https address, and rejects otherwise. The SDK
+never navigates: the caller goes to `auth_url`. No PKCE pair is created, so on a PKCE app pass your
+own `code_challenge` and exchange the landing code yourself, or use the federated flow above.
+
+## Start as a URL
+
+`createEnterpriseAuthUrl(payload)` sends nothing and emits no event. It throws when the SDK has no
+app id. The address carries `connection_id` or `email`, `scopes` (joined with a space),
+`redirect_url`, `appId` and `device`, and `invite_token`, `create_tenant`, `code_challenge`,
+`code_challenge_method`, `state` and `parent_challenge_id` when given.
+
+Use it for plain links or server-rendered pages on a `bot_friendly` app. Pass `connection_id`
+rather than `email`: an email in the address ends up in browser history and access logs. On
+navigation:
+
+- Success: 307 to the identity provider.
+- A refusal of the enterprise start itself (`start_input`, `email_invalid`, `no_connection`,
+  `connection_ambiguous`, no app): 307 to the server's error page with `?error=<id>&message=<text>`,
+  not to `redirect_url`.
+- A refusal after the hand-off to the federated start follows the federated rules: `redirect_url`
+  with `?error=…`.
+- 429, and the 403 of a `human_only` app: a JSON answer shown in the tab.
+
+## Errors
+
+Rejections are `PassflowError`, compared by `id`:
+
+| Constant | Id | When |
+|---|---|---|
+| `ENTERPRISE_EMAIL_INVALID_ERROR_ID` | `error.api.enterprise.email_invalid` | The email is not one plain address (resolve and start) |
+| `ENTERPRISE_START_INPUT_ERROR_ID` | `error.api.enterprise.start_input` | The start named neither or both of `connection_id` and `email` |
+| `ENTERPRISE_NO_CONNECTION_ERROR_ID` | `error.api.enterprise.no_connection` | No connection serves the email's domain |
+| `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID` | `error.api.enterprise.connection_ambiguous` | Several connections serve it: show the picker and start by `connection_id` |
+
+```typescript
+try {
+  const { auth_url } = await passflow.enterpriseStart({ email, redirect_url: window.location.origin });
+  window.location.assign(auth_url);
+} catch (error) {
+  if (error instanceof PassflowError && error.id === ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID) {
+    showPicker((await passflow.enterpriseResolve(email)).connections);
+  }
+}
+```
+
+The federated start's own ids (for example `error.federated.connection.unavailable`) and the
+anti-bot ids ([anti-bot.md](anti-bot.md#errors)) reach the start unchanged. A 429 rejects with the
+raw HTTP error, as every SDK POST does: `error.response.status` is 429 and
+`error.response.headers['retry-after']` holds seconds. It is not retried.
+
+Every rejection emits one `Error` event, with operation `enterprise.resolve` or `enterprise.start`.
+
+## Cookie site
+
+The start answer sets a cookie the identity provider's callback needs. As with federated sign-in on
+a `human_only` app, the browser keeps it only when the page and the Passflow server share a site.
+See [anti-bot.md](anti-bot.md#federated-sign-in).
+
+The user's new token pair is issued at the landing, as for any federated sign-in.

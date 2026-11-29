@@ -9,6 +9,9 @@ import { challenge, observed, promptDriver } from './pass2-fixtures';
 
 test.each([
   { id: UpgradeErrorIds.tokenInvalid, invalid: true },
+  { id: UpgradeErrorIds.grantPredatesCredentialReset, invalid: true },
+  { id: UpgradeErrorIds.tokenAccessEnded, invalid: true },
+  { id: UpgradeErrorIds.userNotFound, invalid: true },
   { id: UpgradeErrorIds.twoFactorNotEnabled, invalid: false },
   { id: 'error.qa.previously_unseen', invalid: false },
   { id: '', invalid: false },
@@ -92,7 +95,14 @@ test.each([UpgradeErrorIds.twoFactorCodeInvalid])(
   },
 );
 
-test.each([UpgradeErrorIds.twoFactorNotEnabled, 'error.qa.future', UpgradeErrorIds.tokenInvalid])(
+const SESSION_ENDING_IDS: string[] = [
+  UpgradeErrorIds.tokenInvalid,
+  UpgradeErrorIds.grantPredatesCredentialReset,
+  UpgradeErrorIds.tokenAccessEnded,
+  UpgradeErrorIds.userNotFound,
+];
+
+test.each([UpgradeErrorIds.twoFactorNotEnabled, 'error.qa.future', ...SESSION_ENDING_IDS])(
   'REQ-74 REQ-75 REQ-91 REQ-92 terminal 401 %s clears the flight without a second prompt',
   async (id) => {
     const driver = promptDriver();
@@ -120,6 +130,6 @@ test.each([UpgradeErrorIds.twoFactorNotEnabled, 'error.qa.future', UpgradeErrorI
     expect(await result).toMatchObject({ ok: false, error: { code: 'upgrade_session_changed' } });
     await vi.waitFor(() => expect(controller.active).toBe(false));
     expect(driver.requests).toHaveLength(1);
-    expect(authenticated).toBe(id !== UpgradeErrorIds.tokenInvalid);
+    expect(authenticated).toBe(!SESSION_ENDING_IDS.includes(id));
   },
 );

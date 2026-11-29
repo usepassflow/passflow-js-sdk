@@ -134,7 +134,7 @@ const operationError = (operation: string) => ({
 });
 
 describe('preferred second factor', () => {
-  test.each(['totp', null])('TEST-1 REQ-1: reads %s from the response with the stored bearer', async (preferredMethod) => {
+  test.each(['totp', null])('reads %s from the response with the stored bearer', async (preferredMethod) => {
     const { passflow, requests } = setup(PREFERRED_METHOD, ok({ preferred_method: preferredMethod }), { storedSession: true });
 
     await expect(passflow.getPreferredTwoFactorMethod()).resolves.toBe(preferredMethod);
@@ -143,7 +143,7 @@ describe('preferred second factor', () => {
     expectRequest(requests[0], 'get', PREFERRED_METHOD, STORED_BEARER);
   });
 
-  test('TEST-2 REQ-1: puts exactly the selected method and returns the stored choice', async () => {
+  test('puts exactly the selected method and returns the stored choice', async () => {
     const { passflow, requests } = setup(PREFERRED_METHOD, ok({ preferred_method: 'email_otp' }), { storedSession: true });
 
     await expect(passflow.setPreferredTwoFactorMethod('email_otp')).resolves.toBe('email_otp');
@@ -152,7 +152,7 @@ describe('preferred second factor', () => {
     expectRequest(requests[0], 'put', PREFERRED_METHOD, STORED_BEARER, { method: 'email_otp' });
   });
 
-  test('TEST-3 REQ-1: clear resolves to void even when called again without a preference', async () => {
+  test('clear resolves to void even when called again without a preference', async () => {
     const { passflow, requests } = setup(PREFERRED_METHOD, ok({ preferred_method: null }), { storedSession: true });
 
     await expect(passflow.clearPreferredTwoFactorMethod()).resolves.toBeUndefined();
@@ -167,7 +167,7 @@ describe('preferred second factor', () => {
     ['an unknown method', 'unknown_method'],
     ['recovery_codes', 'recovery_codes'],
     ['a known method unavailable at this app', 'sms_otp'],
-  ])('TEST-4 REQ-1: forwards %s and reports the 400 without signing out', async (_description, method) => {
+  ])('forwards %s and reports the 400 without signing out', async (_description, method) => {
     const id = 'error.2fa.preferred_method.unavailable';
     const { passflow, requests } = setup(PREFERRED_METHOD, refusal(400, id), { storedSession: true });
     const events = captureEvents(passflow, PassflowEvent.Error, PassflowEvent.SignOut);
@@ -193,7 +193,7 @@ describe('preferred second factor', () => {
     test.each([
       [501, 'error.not.implemented'],
       [401, 'error.token.expired'],
-    ])('TEST-5 REQ-1: surfaces %i and reports one operation error', async (status, id) => {
+    ])('surfaces %i and reports one operation error', async (status, id) => {
       const { passflow, requests } = setup(PREFERRED_METHOD, refusal(status, id), { storedSession: true });
       const events = captureEvents(passflow, PassflowEvent.Error);
       expect(localStorage.getItem(SESSION_STATE_KEY)).not.toBe('invalid');
@@ -231,7 +231,7 @@ describe('challenge and enrolment answers', () => {
     test.each([
       { label: 'v0.84.1 fields', fields: { suggested_method: 'totp', account_hint: 'h***@example.com' } },
       { label: 'older-server fields only', fields: {} },
-    ])('TEST-6 REQ-2: returns $label and emits the challenge event', async ({ fields }) => {
+    ])('returns $label and emits the challenge event', async ({ fields }) => {
       const answer = {
         challenge_id: 'challenge-2',
         method,
@@ -260,7 +260,7 @@ describe('challenge and enrolment answers', () => {
   });
 
   test.each(['h***@example.com', '***@example.com', '***-***-1234', 'u***', undefined])(
-    'TEST-7 REQ-2: enrolment preserves an account_hint of %s',
+    'enrolment preserves an account_hint of %s',
     async (hint) => {
       const route = '/auth/2fa/enrollment';
       const answer = { enrollment: 'verify', totp_digits: 8, ...(hint === undefined ? {} : { account_hint: hint }) };
@@ -295,7 +295,7 @@ describe('registered second factors', () => {
     { label: 'true and false flags', data: { registered_methods: methods, total_count: 2 }, expected: methods },
     { label: 'an absent flag', data: { registered_methods: olderMethods, total_count: 1 }, expected: olderMethods },
     { label: 'no list', data: { total_count: 0 }, expected: [] },
-  ])('TEST-8 REQ-3: preserves discovery with $label', async ({ data, expected }) => {
+  ])('preserves discovery with $label', async ({ data, expected }) => {
     const route = '/v2/user/2fa/methods';
     const { passflow, requests } = setup(route, ok(data), { storedSession: true });
 
@@ -313,7 +313,7 @@ describe('setup-link validation', () => {
     { label: 'reset link', wire: { reset: true }, reset: true, appId: undefined },
     { label: 'non-reset link', wire: { reset: false, app_id: CONFIG.appId }, reset: false, appId: CONFIG.appId },
     { label: 'older-server link', wire: {}, reset: false, appId: undefined },
-  ])('TEST-9 REQ-4: exposes reset=$reset for a valid $label', async ({ wire, reset, appId }) => {
+  ])('exposes reset=$reset for a valid $label', async ({ wire, reset, appId }) => {
     const server = { valid: true, user_id: 'user-1', session_token: 'setup.session.token', expires_in: 3600, ...wire };
     const { passflow, requests } = setup(SETUP_LINK, ok(server), { storedSession: true });
     const events = captureEvents(passflow, PassflowEvent.TwoFactorSetupMagicLinkValidated);
@@ -331,7 +331,7 @@ describe('setup-link validation', () => {
   test.each([
     { label: 'valid: false', answer: ok({ valid: false }) },
     { label: 'an HTTP refusal', answer: refusal(400, 'error.2fa.setup.token.expired') },
-  ])('TEST-10 REQ-4: $label resolves as a failure without reset', async ({ answer }) => {
+  ])('$label resolves as a failure without reset', async ({ answer }) => {
     const { passflow, requests } = setup(SETUP_LINK, answer);
     const events = captureEvents(passflow, PassflowEvent.TwoFactorSetupMagicLinkValidated);
 
@@ -370,7 +370,7 @@ describe('a pending sign-in', () => {
   ];
 
   test.each(completions)(
-    'TEST-11 REQ-5: a not_enabled 400 from $route does not retry, invalidate or sign out',
+    'a not_enabled 400 from $route does not retry, invalidate or sign out',
     async ({ route, operation, payload, call }) => {
       const id = 'error.2fa.not_enabled';
       const { passflow, requests } = await pendingSignIn(route, refusal(400, id), { storedSession: true });
@@ -392,34 +392,31 @@ describe('a pending sign-in', () => {
     { label: 'uppercase', code: BYPASS_CODE, options: undefined, trust: {} },
     { label: 'lowercase', code: 'abcd-efgh-jkmn', options: { trustDevice: false }, trust: {} },
     { label: 'padded lowercase', code: ' abcd-efgh-jkmn ', options: { trustDevice: true }, trust: { trust_device: true } },
-  ])(
-    'TEST-12 REQ-6: an accepted $label bypass code completes sign-in without count warnings',
-    async ({ code, options, trust }) => {
-      const route = '/auth/2fa/recovery';
-      const { passflow, requests } = await pendingSignIn(route, ok(VALID_TOKENS));
-      const events = captureEvents(
-        passflow,
-        PassflowEvent.TwoFactorRecoveryUsed,
-        PassflowEvent.TwoFactorVerified,
-        PassflowEvent.SignIn,
-        PassflowEvent.TwoFactorRecoveryCodesLow,
-        PassflowEvent.TwoFactorRecoveryCodesExhausted,
-      );
+  ])('an accepted $label bypass code completes sign-in without count warnings', async ({ code, options, trust }) => {
+    const route = '/auth/2fa/recovery';
+    const { passflow, requests } = await pendingSignIn(route, ok(VALID_TOKENS));
+    const events = captureEvents(
+      passflow,
+      PassflowEvent.TwoFactorRecoveryUsed,
+      PassflowEvent.TwoFactorVerified,
+      PassflowEvent.SignIn,
+      PassflowEvent.TwoFactorRecoveryCodesLow,
+      PassflowEvent.TwoFactorRecoveryCodesExhausted,
+    );
 
-      const result = await passflow.useTwoFactorRecoveryCode(code, options);
+    const result = await passflow.useTwoFactorRecoveryCode(code, options);
 
-      expect(result).toMatchObject({ access_token: VALID_TOKENS.access_token });
-      expect(result.remaining_recovery_codes).toBeUndefined();
-      expect(passflow.isTwoFactorVerificationRequired()).toBe(false);
-      expect(requests).toHaveLength(1);
-      expectRequest(requests[0], 'post', route, PENDING_BEARER, { recovery_code: BYPASS_CODE, ...trust });
-      expect(requests[0].withCredentials).toBe(true);
-      expect(events.map(({ event }) => event)).toEqual([
-        PassflowEvent.TwoFactorRecoveryUsed,
-        PassflowEvent.TwoFactorVerified,
-        PassflowEvent.SignIn,
-      ]);
-      expect((events[0]?.payload as { remainingCodes?: number } | undefined)?.remainingCodes).toBeUndefined();
-    },
-  );
+    expect(result).toMatchObject({ access_token: VALID_TOKENS.access_token });
+    expect(result.remaining_recovery_codes).toBeUndefined();
+    expect(passflow.isTwoFactorVerificationRequired()).toBe(false);
+    expect(requests).toHaveLength(1);
+    expectRequest(requests[0], 'post', route, PENDING_BEARER, { recovery_code: BYPASS_CODE, ...trust });
+    expect(requests[0].withCredentials).toBe(true);
+    expect(events.map(({ event }) => event)).toEqual([
+      PassflowEvent.TwoFactorRecoveryUsed,
+      PassflowEvent.TwoFactorVerified,
+      PassflowEvent.SignIn,
+    ]);
+    expect((events[0]?.payload as { remainingCodes?: number } | undefined)?.remainingCodes).toBeUndefined();
+  });
 });

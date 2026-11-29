@@ -53,16 +53,16 @@ describe('2FA answer types', () => {
     expectTypeOf<TwoFactorConfirmResponse['recovery_codes']>().toEqualTypeOf<string[] | undefined>();
   });
 
-  test('TEST-13 REQ-1: preference has a nullable wire answer and typed public methods', () => {
+  test('preference has a nullable wire answer and typed public methods', () => {
     expectTypeOf<TwoFactorPreferredMethodResponse>().toEqualTypeOf<{ preferred_method: TwoFactorMethod | null }>();
     expectTypeOf<Passflow['getPreferredTwoFactorMethod']>().toEqualTypeOf<() => Promise<TwoFactorMethod | null>>();
     expectTypeOf<Passflow['setPreferredTwoFactorMethod']>().toEqualTypeOf<
-      (method: TwoFactorMethod) => Promise<TwoFactorMethod | null>
+      (method: TwoFactorMethod) => Promise<TwoFactorMethod>
     >();
     expectTypeOf<Passflow['clearPreferredTwoFactorMethod']>().toEqualTypeOf<() => Promise<void>>();
   });
 
-  test('TEST-14 REQ-2: challenge and enrolment fields are optional for older servers', () => {
+  test('challenge and enrolment fields are optional for older servers', () => {
     expectTypeOf<Pick<TwoFactorChallengeResponse, 'suggested_method' | 'account_hint'>>().toEqualTypeOf<{
       suggested_method?: TwoFactorMethod;
       account_hint?: string;
@@ -70,11 +70,11 @@ describe('2FA answer types', () => {
     expectTypeOf<Pick<TwoFactorEnrollmentResponse, 'account_hint'>>().toEqualTypeOf<{ account_hint?: string }>();
   });
 
-  test('TEST-15 REQ-3: registered methods can expose a boolean preference marker', () => {
+  test('registered methods can expose a boolean preference marker', () => {
     expectTypeOf<Pick<RegisteredTwoFactorMethod, 'preferred'>>().toEqualTypeOf<{ preferred?: boolean }>();
   });
 
-  test('TEST-16 REQ-4: reset is optional on validation and boolean in the active session', () => {
+  test('reset is optional on validation and boolean in the active session', () => {
     expectTypeOf<TwoFactorSetupMagicLinkValidationResponse['reset']>().toEqualTypeOf<boolean | undefined>();
     type ActiveSetupSession = NonNullable<ReturnType<Passflow['getMagicLinkSession']>>;
     expectTypeOf<Pick<ActiveSetupSession, 'reset'>>().toEqualTypeOf<{ reset: boolean }>();

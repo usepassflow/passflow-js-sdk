@@ -70,14 +70,17 @@ export const UpgradeErrorIds = {
   twoFactorNotEnabled: 'error.2fa.not_enabled',
   notImplemented: 'error.not.implemented',
   tokenInvalid: 'error.api.request.token.invalid',
+  grantPredatesCredentialReset: 'error.grant.predates_credential_reset',
+  tokenAccessEnded: 'error.token.access_ended',
+  userNotFound: 'error.user.not_found',
 } as const;
 
 /**
- * **Every** error `refreshErrorStatus` maps to a 401 on the commit path, as
- * enumerated by `src/web/api/refresh_token.go:157-178`.
+ * The errors `refreshErrorStatus` (`src/web/api/refresh_token.go`) maps to a 401 on the commit
+ * path that are the upgrade protocol talking. The same function answers 401 for three more ids,
+ * which end the session: see `SESSION_INVALIDATING_COMMIT_ERROR_IDS`.
  *
- * All five are "recoverable" in the session sense: every one of them is the
- * upgrade protocol talking, so none of them means the session died. Note that
+ * All five are "recoverable" in the session sense: none of them means the session died. Note that
  * `challenge_too_many_attempts` is in here yet is NOT retryable — it ends the
  * elevation while leaving the session intact. The two axes are independent and
  * are deliberately not collapsed.
@@ -108,8 +111,17 @@ export const RECOVERABLE_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
  * feature's governing rule. A client-side miss costs a stale session that the
  * next ordinary 401 clears; a false positive costs the user their session in
  * the middle of proving who they are.
+ *
+ * Besides the invalid token, the server answers 401 on the commit path for three ids that end the
+ * session: a session from before a credential reset, a token from before the user's access was
+ * ended, and a user who is gone. After each of them the user signs in again.
  */
-export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([UpgradeErrorIds.tokenInvalid]);
+export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
+  UpgradeErrorIds.tokenInvalid,
+  UpgradeErrorIds.grantPredatesCredentialReset,
+  UpgradeErrorIds.tokenAccessEnded,
+  UpgradeErrorIds.userNotFound,
+]);
 
 /** Kinds the user can recover from by answering again, possibly with another factor. */
 const RETRYABLE_KINDS: readonly UpgradeErrorKind[] = Object.freeze([

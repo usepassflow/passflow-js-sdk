@@ -958,10 +958,10 @@ import { PassflowEvent } from "@passflow/core";
 const isAuthenticated = passflow.isAuthenticated();
 
 // Get current tokens
-const tokens = passflow.getTokensCache();
+const tokens = passflow.getCachedTokens();
 
 // Get parsed tokens (decoded JWT payload)
-const parsedTokens = passflow.getParsedTokenCache();
+const parsedTokens = passflow.getParsedTokens();
 
 // Manually refresh token
 const refreshToken = async () => {
@@ -1331,8 +1331,8 @@ Configuration options:
 | Method                     | Description                    |
 | -------------------------- | ------------------------------ |
 | `isAuthenticated()`        | Check if user is authenticated |
-| `getTokensCache()`         | Get current tokens             |
-| `getParsedTokenCache()`    | Get parsed tokens              |
+| `getCachedTokens()`        | Get current tokens             |
+| `getParsedTokens()`        | Get parsed tokens              |
 | `refreshToken()`           | Refresh the access token       |
 | `setTokens(tokens)`        | Replace the stored tokens      |
 | `handleTokensRedirect()`   | Handle tokens from redirect    |
@@ -1636,29 +1636,44 @@ document
 
 ### Multi-tenant Application
 
+`getParsedTokens()` returns every tenant the user belongs to in `access_token.membership.tenants`, and your app chooses which one to use.
+
 ```javascript
-import { Passflow, PassflowEvent } from "passflow-js";
+import { Passflow, PassflowEvent } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
   appId: "your-app-id",
 });
 
-// Track current tenant
-let currentTenant = null;
+// The tenant this app works in
+let currentTenant;
+
+// Every tenant the user belongs to, from the parsed access token
+function getTenants() {
+  return passflow.getParsedTokens()?.access_token?.membership?.tenants ?? [];
+}
+
+// Your app chooses the tenant. This example takes the first one.
+function chooseTenant(tenants) {
+  return tenants[0] ?? null;
+}
+
+function showTenant() {
+  currentTenant = chooseTenant(getTenants());
+  if (currentTenant) {
+    updateTenantUI();
+  } else {
+    showCreateTenantUI();
+  }
+}
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
-    const parsedTokens = passflow.getParsedTokenCache();
-    if (parsedTokens?.access_token?.membership?.tenants?.length > 0) {
-      currentTenant = parsedTokens.access_token.membership.tenants[0];
-      updateTenantUI();
-    } else {
-      showCreateTenantUI();
-    }
+  createSession: async () => {
+    showTenant();
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     currentTenant = null;
     showLoginUI();
   },
@@ -1672,13 +1687,7 @@ passflow.subscribe({
       eventType === PassflowEvent.SignIn ||
       eventType === PassflowEvent.Register
     ) {
-      const parsedTokens = passflow.getParsedTokenCache();
-      if (parsedTokens?.access_token?.membership?.tenants?.length > 0) {
-        currentTenant = parsedTokens.access_token.membership.tenants[0];
-        updateTenantUI();
-      } else {
-        showCreateTenantUI();
-      }
+      showTenant();
     }
   },
 });
@@ -1687,10 +1696,13 @@ passflow.subscribe({
 async function createNewTenant() {
   const tenantName = document.getElementById("tenant-name").value;
   try {
-    await passflow.createTenant(tenantName, true);
-    const parsedTokens = passflow.getParsedTokenCache();
-    currentTenant = parsedTokens.access_token.membership.tenants[0];
-    updateTenantUI();
+    // true refreshes the tokens, so the new tenant is in the membership
+    const created = await passflow.createTenant(tenantName, true);
+    currentTenant =
+      getTenants().find((m) => m.tenant.id === created.tenant_id) ?? null;
+    if (currentTenant) {
+      updateTenantUI();
+    }
   } catch (error) {
     console.error("Failed to create tenant", error);
     alert(`Failed to create tenant: ${error.message}`);

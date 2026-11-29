@@ -592,11 +592,24 @@ export type AppType = 'web' | 'spa' | 'bff' | 'android' | 'ios' | 'desktop' | 'm
 
 export type TokenDeliveryMethod = 'json_body' | 'cookie' | '';
 
+/** One connection in `AppSettings.connections`. */
+export type AppSettingsConnection = {
+  /**
+   * The bare connection id. The provider for `federatedAuthWithRedirect` and
+   * `federatedAuthWithPopup` is `conn_<id>`: pass `` `conn_${id}` ``.
+   */
+  id: string;
+  /** What the sign-in button shows. */
+  name: string;
+  /** The identity provider's kind. */
+  provider: string;
+};
+
 /**
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * and `defaults` when the server has them; the rest come with admin reads.
+ * `connections` and `defaults` when the server has them; the rest come with admin reads.
  */
 export type AppSettings = {
   id: string;
@@ -621,6 +634,11 @@ export type AppSettings = {
    * on servers that do not report it.
    */
   public_client?: boolean;
+  /**
+   * The enabled, verified connections a sign-in button may offer for this app. Empty when the app
+   * has none; absent when the server has no connection storage.
+   */
+  connections?: AppSettingsConnection[];
   custom_sms_messages?: boolean;
   registration_allowed: boolean;
   invite_only_registration?: boolean;

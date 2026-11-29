@@ -289,7 +289,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
 ### Basic Initialization
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 // Minimal initialization with just the required appId
 const passflow = new Passflow({
@@ -298,8 +298,8 @@ const passflow = new Passflow({
 
 // Simple session setup
 passflow.session({
-  createSession: () => console.log("User is authenticated"),
-  expiredSession: () => console.log("User session expired"),
+  createSession: async () => console.log("User is authenticated"),
+  expiredSession: async () => console.log("User session expired"),
 });
 ```
 
@@ -461,9 +461,9 @@ Passflow JavaScript SDK is a client library for interacting with the Passflow au
 ## Installation
 
 ```bash
-npm install passflow-js
+npm install @passflow/core
 # or
-yarn add passflow-js
+yarn add @passflow/core
 ```
 
 ## Getting Started
@@ -473,7 +473,7 @@ yarn add passflow-js
 Import and initialize the Passflow client with your configuration:
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 const passflow = new Passflow({
   url: "https://auth.passflow.cloud", // or your custom URL
@@ -499,11 +499,11 @@ Setup session management to handle authentication state:
 
 ```javascript
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     console.log("Session created", tokens);
     // Set your app's authenticated state
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     console.log("Session expired");
     // Clear your app's authenticated state
   },
@@ -1510,7 +1510,7 @@ Write, keep and clear rules: [docs/admin-secrets.md](docs/admin-secrets.md).
 ### Complete Sign In Flow
 
 ```javascript
-import { Passflow, PassflowError } from "passflow-js";
+import { Passflow, PassflowError } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -1520,7 +1520,7 @@ const passflow = new Passflow({
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     // Store authentication state
     localStorage.setItem("isAuthenticated", "true");
 
@@ -1528,7 +1528,7 @@ passflow.session({
     document.getElementById("login-form").style.display = "none";
     document.getElementById("user-dashboard").style.display = "block";
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     // Clear authentication state
     localStorage.removeItem("isAuthenticated");
 
@@ -1577,7 +1577,7 @@ window.addEventListener("load", () => {
 ### Authentication with Passkeys
 
 ```javascript
-import { Passflow } from "passflow-js";
+import { Passflow } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -1586,10 +1586,10 @@ const passflow = new Passflow({
 
 // Set up session management
 passflow.session({
-  createSession: (tokens) => {
+  createSession: async (tokens) => {
     console.log("Session created", tokens);
   },
-  expiredSession: () => {
+  expiredSession: async () => {
     console.log("Session expired");
   },
   doRefresh: true,

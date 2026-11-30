@@ -4,9 +4,11 @@
 
 ### Version 0.37.1
 
-- Fixed: a step-up commit answered 401 with `error.grant.predates_credential_reset`,
-  `error.token.access_ended` or `error.user.not_found` ends the session at once. These ids mean
-  the user must sign in again; before, the session was kept until the next refresh failed.
+- Changed: a step-up commit answered 401 with `error.grant.predates_credential_reset`,
+  `error.token.access_ended` or `error.user.not_found` marks the session invalid, as
+  `error.api.request.token.invalid` already did. In cookie mode `isAuthenticated()` then answers
+  `false`. In JSON mode the mark is not read: the tokens stay and no `SignOut` is raised until the
+  next refresh fails.
 - Changed: `setPreferredTwoFactorMethod(method)` and `passflow.twoFactor.setPreferredMethod(method)`
   are typed to answer the method, without `null`. The server always answers the method it stored.
 - Docs: `suggested_method` from `switchToAlternative` is worked out again at the switch and can

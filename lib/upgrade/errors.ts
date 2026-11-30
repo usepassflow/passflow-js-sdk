@@ -115,6 +115,9 @@ export const RECOVERABLE_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
  * Besides the invalid token, the server answers 401 on the commit path for three ids that end the
  * session: a session from before a credential reset, a token from before the user's access was
  * ended, and a user who is gone. After each of them the user signs in again.
+ *
+ * Invalidating sets the stored session state. Cookie mode reads it (`isAuthenticated()` turns
+ * false); JSON mode does not, and there the tokens stay until the next refresh fails.
  */
 export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
   UpgradeErrorIds.tokenInvalid,
@@ -386,11 +389,11 @@ const kindFromStatus = (status: number | undefined, endpoint: UpgradeEndpoint): 
   if (status === 401 || status === 403) {
     // On the prepare round an unrecognised 401 is the challenge going stale, and
     // a fresh prepare fixes it. On the commit round an unrecognised id is a
-    // server this SDK does not know: the five ids `refreshErrorStatus` can emit
-    // as a 401 are all mapped by `kindFromErrorId`, so nothing enumerated
-    // reaches here. The elevation ends — there is no sane way to continue it —
-    // but the SESSION does not: `invalidatesSessionOnCommit` is a positive list
-    // and says nothing about an id it has never seen.
+    // server this SDK does not know, or one of the three session-ending ids
+    // (credential reset, ended access, user gone), which `kindFromErrorId`
+    // does not map. The elevation ends — there is no sane way to continue it.
+    // Whether the session is marked invalid is `invalidatesSessionOnCommit`'s
+    // decision: a positive list that says nothing about an id it has never seen.
     return endpoint === 'start' ? 'challenge_spent' : 'session_changed';
   }
   if (status >= 500) {

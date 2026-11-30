@@ -161,10 +161,11 @@ export const createUpgradeTransport = (deps: UpgradeTransportDeps): UpgradeTrans
       //
       // The commit path's 401s are not ambiguous: `LocalizedRouter.HTTPError`
       // always writes a `PassflowError.id` into the body, and
-      // `refreshErrorStatus` (`src/web/api/refresh_token.go:157-178`) returns
-      // 401 for exactly five enumerated ids, every one of them the upgrade
-      // protocol talking. A dead or refused refresh token is NOT among them —
-      // it falls to that switch's `default: http.StatusInternalServerError`.
+      // `refreshErrorStatus` (`src/web/api/refresh_token.go`) returns 401 for
+      // eight enumerated ids: five are the upgrade protocol talking, three end
+      // the session (a credential reset, ended access, a user who is gone) and
+      // are on the invalidating list. A refused refresh token is NOT among
+      // them — it falls to that switch's `default: http.StatusInternalServerError`.
       //
       // So the old "anything else on a 401 is a real expiry" reasoning was
       // defending against a response this server cannot send, while admitting

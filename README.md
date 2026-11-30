@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.37.1
+
+- Changed: a step-up commit answered 401 with `error.grant.predates_credential_reset`,
+  `error.token.access_ended` or `error.user.not_found` marks the session invalid, as
+  `error.api.request.token.invalid` already did. In cookie mode `isAuthenticated()` then answers
+  `false`. In JSON mode the mark is not read: the tokens stay and no `SignOut` is raised until the
+  next refresh fails.
+- Changed: `setPreferredTwoFactorMethod(method)` and `passflow.twoFactor.setPreferredMethod(method)`
+  are typed to answer the method, without `null`. The server always answers the method it stored.
+- Docs: `suggested_method` from `switchToAlternative` is worked out again at the switch and can
+  differ from the first challenge's.
+
 ### Version 0.37.0
 
 - Added: the preferred second factor. `getPreferredTwoFactorMethod()` answers the method the
@@ -998,7 +1010,8 @@ switch (enrollment) {
   `passflow.twoFactor.getRegisteredMethods()` marks the preferred method with `preferred: true`.
 - **Suggested method and account hint.** A v2 challenge carries `suggested_method`, the method
   sign-in offers first. From `requestChallenge` it equals `method`. From `switchToAlternative`,
-  `method` is the one the user chose and `suggested_method` stays the one offered first.
+  `method` is the one the user chose and `suggested_method` is the one sign-in would offer first
+  now: the server works it out again at the switch, so it can differ from the first challenge's.
   `account_hint`, on the challenge and on `getTwoFactorEnrollment()`, is a masked name of the account
   signing in: the email (`h***@example.com`), else the phone (`***-***-1234`), else the username
   (`u***`). It is absent when the user has none. Older servers send neither field.

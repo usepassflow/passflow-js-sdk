@@ -2373,6 +2373,22 @@ export class Passflow {
   }
 
   /**
+   * The id that identifies this browser or device to Passflow.
+   * It is the same value the SDK sends with every request. It is read from storage;
+   * on first use it is minted and stored, so later calls and page loads return the same id.
+   *
+   * @returns The device id
+   *
+   * @example
+   * ```typescript
+   * const deviceId = passflow.getDeviceId();
+   * ```
+   */
+  getDeviceId(): string {
+    return this.deviceService.getDeviceId();
+  }
+
+  /**
    * Restore and validate session for cookie mode on page load.
    * Only applicable when using cookie-based token delivery.
    * Validates that HttpOnly cookies are still valid with the server.

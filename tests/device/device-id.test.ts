@@ -107,6 +107,50 @@ describe('device id', () => {
     });
   });
 
+  describe('Passflow.getDeviceId', () => {
+    test('returns the id already in storage without minting one', () => {
+      storage.setItem(LEGACY_KEY, 'stored-id');
+      const passflow = build();
+
+      expect(passflow.getDeviceId()).toBe('stored-id');
+      expect(randomUUID).not.toHaveBeenCalled();
+    });
+
+    test('with empty storage it mints an id, stores it, and repeated calls return the same value', () => {
+      const passflow = build();
+
+      const deviceId = passflow.getDeviceId();
+
+      expect(typeof deviceId).toBe('string');
+      expect(deviceId).not.toBe('');
+      expect(storage.getItem(LEGACY_KEY)).toBe(deviceId);
+      expect(passflow.getDeviceId()).toBe(deviceId);
+      expect(passflow.getDeviceId()).toBe(deviceId);
+      expect(randomUUID).toHaveBeenCalledTimes(1);
+    });
+
+    test('equals the device id header on a request, whether read before or after it', async () => {
+      const passflow = build();
+
+      const before = passflow.getDeviceId();
+      await passflow.getSettingsAll();
+
+      expect(sent).toHaveLength(1);
+      expect(deviceHeader(sent[0])).toBe(before);
+      expect(passflow.getDeviceId()).toBe(before);
+    });
+
+    test('after a request minted the id, it returns the id that request carried', async () => {
+      const passflow = build();
+
+      await passflow.getSettingsAll();
+
+      expect(sent).toHaveLength(1);
+      expect(passflow.getDeviceId()).toBe(deviceHeader(sent[0]));
+      expect(randomUUID).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('StorageManager device id key', () => {
     test('with prefix "myapp" the device id is stored under myapp_passflowDeviceId', () => {
       const storageManager = new StorageManager({ storage, prefix: 'myapp' });

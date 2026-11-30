@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.38.0
+
+- Added: `getDeviceId()` returns the id that identifies this browser or device to Passflow, the
+  same value the SDK sends with every request. It is read from storage, and minted and stored on
+  first use.
+
 ### Version 0.37.0
 
 - Added: the preferred second factor. `getPreferredTwoFactorMethod()` answers the method the
@@ -1466,6 +1472,12 @@ Configuration options:
 | `renameUserPasskey(name, passkeyId)` | Rename a passkey              |
 | `deleteUserPasskey(passkeyId)`       | Delete a passkey              |
 | `addUserPasskey(options)`            | Add a passkey to user account |
+
+**Device Methods**
+
+| Method          | Description                                                   |
+| --------------- | ------------------------------------------------------------- |
+| `getDeviceId()` | The id that identifies this browser or device, sent with every request |
 
 **Event Methods**
 

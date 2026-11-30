@@ -52,6 +52,47 @@ It answers:
 
 `connections` is always an array, in the server's order (by display name).
 
+## The app's connections
+
+`getAppSettings()` answers `AppSettings.connections`: the enabled, verified connections a sign-in
+button may offer for the app, without asking for an email. Each entry is an `AppSettingsConnection`,
+`{ id, name, provider }`:
+
+- `id`: the bare connection id, no prefix.
+- `name`: the display name, shown on the button.
+- `provider`: the connection's kind: `oidc`, `saml`, `auth0`, `clerk`, `firebase` or `cognito`. The
+  SDK types it as `string`, not a closed union. It is not the `provider` of a federated start.
+
+The federated `provider` that starts the sign-in is `conn_` followed by `id`. One button per
+connection:
+
+```typescript
+const settings = await passflow.getAppSettings();
+for (const { id, name } of settings.connections ?? []) {
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.onclick = () =>
+    passflow.federatedAuthWithRedirect({
+      provider: `conn_${id}`, // the same for federatedAuthWithPopup
+      redirect_url: window.location.origin,
+    });
+  document.body.append(button);
+}
+```
+
+The field is absent when the server has no connection storage, and `[]` when the app has no
+connection.
+
+The names differ from the resolve answer:
+
+| `AppSettings.connections` | `enterpriseResolve` |
+|---|---|
+| `id` | `connection_id` |
+| `name` | `display_name` |
+| `provider`: the kind, as above | `protocol`: `oidc` or `saml` |
+
+`provider` and `protocol` are not the same value set.
+
 ## The federated flow with `conn_<connection_id>`
 
 `PassflowFederatedAuthPayload.provider` takes `conn_<connection_id>` as well as a social provider.

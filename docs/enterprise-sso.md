@@ -80,8 +80,8 @@ for (const { id, name } of settings.connections ?? []) {
 }
 ```
 
-The field is absent when the server has no connection storage, and `[]` when the app has no
-connection.
+The field is absent when the server has no connection storage. `[]` means the server has no
+connection to offer: the app has none, or the server could not list them.
 
 The names differ from the resolve answer:
 

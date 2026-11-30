@@ -224,7 +224,7 @@ test.each(['enterprise.resolve', 'enterprise.start'] as const)(
   async (op) => {
     const h = harness(BOT_FRIENDLY);
     const path = op === 'enterprise.resolve' ? resolve : start;
-    const data = { error: { id: 'error.2fa.rate_limit_exceeded', status: 429, message: 'slow down' } };
+    const data = { error: { id: 'error.api.rate_limited', status: 429, message: 'slow down' } };
     h.reply(path, fault(429, data, { 'retry-after': '17' }));
 
     const error = await outcome(

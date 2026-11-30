@@ -516,12 +516,12 @@ export class TwoFactorApiClient {
    * Answers the stored method. The server refuses `recovery_codes` and a method the user
    * cannot present at this app with 400 `error.2fa.preferred_method.unavailable`.
    */
-  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod> {
     const response = await this.axiosClient.put<TwoFactorPreferredMethodResponse, { method: TwoFactorMethod }>(
       PassflowEndpointPaths.TwoFactorPreferredMethod,
       { method },
     );
-    return response?.preferred_method ?? null;
+    return response?.preferred_method ?? method;
   }
 
   /**

@@ -70,14 +70,17 @@ export const UpgradeErrorIds = {
   twoFactorNotEnabled: 'error.2fa.not_enabled',
   notImplemented: 'error.not.implemented',
   tokenInvalid: 'error.api.request.token.invalid',
+  grantPredatesCredentialReset: 'error.grant.predates_credential_reset',
+  tokenAccessEnded: 'error.token.access_ended',
+  userNotFound: 'error.user.not_found',
 } as const;
 
 /**
- * **Every** error `refreshErrorStatus` maps to a 401 on the commit path, as
- * enumerated by `src/web/api/refresh_token.go:157-178`.
+ * The errors `refreshErrorStatus` (`src/web/api/refresh_token.go`) maps to a 401 on the commit
+ * path that are the upgrade protocol talking. The same function answers 401 for three more ids,
+ * which end the session: see `SESSION_INVALIDATING_COMMIT_ERROR_IDS`.
  *
- * All five are "recoverable" in the session sense: every one of them is the
- * upgrade protocol talking, so none of them means the session died. Note that
+ * All five are "recoverable" in the session sense: none of them means the session died. Note that
  * `challenge_too_many_attempts` is in here yet is NOT retryable — it ends the
  * elevation while leaving the session intact. The two axes are independent and
  * are deliberately not collapsed.
@@ -108,8 +111,20 @@ export const RECOVERABLE_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
  * feature's governing rule. A client-side miss costs a stale session that the
  * next ordinary 401 clears; a false positive costs the user their session in
  * the middle of proving who they are.
+ *
+ * Besides the invalid token, the server answers 401 on the commit path for three ids that end the
+ * session: a session from before a credential reset, a token from before the user's access was
+ * ended, and a user who is gone. After each of them the user signs in again.
+ *
+ * Invalidating sets the stored session state. Cookie mode reads it (`isAuthenticated()` turns
+ * false); JSON mode does not, and there the tokens stay until the next refresh fails.
  */
-export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([UpgradeErrorIds.tokenInvalid]);
+export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
+  UpgradeErrorIds.tokenInvalid,
+  UpgradeErrorIds.grantPredatesCredentialReset,
+  UpgradeErrorIds.tokenAccessEnded,
+  UpgradeErrorIds.userNotFound,
+]);
 
 /** Kinds the user can recover from by answering again, possibly with another factor. */
 const RETRYABLE_KINDS: readonly UpgradeErrorKind[] = Object.freeze([
@@ -374,11 +389,11 @@ const kindFromStatus = (status: number | undefined, endpoint: UpgradeEndpoint): 
   if (status === 401 || status === 403) {
     // On the prepare round an unrecognised 401 is the challenge going stale, and
     // a fresh prepare fixes it. On the commit round an unrecognised id is a
-    // server this SDK does not know: the five ids `refreshErrorStatus` can emit
-    // as a 401 are all mapped by `kindFromErrorId`, so nothing enumerated
-    // reaches here. The elevation ends — there is no sane way to continue it —
-    // but the SESSION does not: `invalidatesSessionOnCommit` is a positive list
-    // and says nothing about an id it has never seen.
+    // server this SDK does not know, or one of the three session-ending ids
+    // (credential reset, ended access, user gone), which `kindFromErrorId`
+    // does not map. The elevation ends — there is no sane way to continue it.
+    // Whether the session is marked invalid is `invalidatesSessionOnCommit`'s
+    // decision: a positive list that says nothing about an id it has never seen.
     return endpoint === 'start' ? 'challenge_spent' : 'session_changed';
   }
   if (status >= 500) {

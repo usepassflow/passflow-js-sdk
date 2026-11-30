@@ -2738,7 +2738,7 @@ export class Passflow {
    * await passflow.setPreferredTwoFactorMethod('totp');
    * ```
    */
-  async setPreferredTwoFactorMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+  async setPreferredTwoFactorMethod(method: TwoFactorMethod): Promise<TwoFactorMethod> {
     try {
       return await this.twoFactorService.setPreferredMethod(method);
     } catch (error) {

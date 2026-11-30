@@ -823,7 +823,7 @@ export class TwoFactorService {
    * Rejects with the server's 400 `error.2fa.preferred_method.unavailable` for `recovery_codes`
    * and for a method the user cannot present at this app.
    */
-  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod | null> {
+  async setPreferredMethod(method: TwoFactorMethod): Promise<TwoFactorMethod> {
     try {
       return await this.twoFactorApi.setPreferredMethod(method);
     } catch (error) {

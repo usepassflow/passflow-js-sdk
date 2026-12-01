@@ -55,7 +55,7 @@ A call that sends a code can be refused with 429. Two of those refusals reject a
 | Error | id | Meaning |
 |---|---|---|
 | `PassflowSmsQuotaExceededError` | `error.2fa.sms.quota.exceeded` (`TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID`) | The user's monthly text quota is spent. The server's message: "Too many text messages were sent to this account this month. Use another method or try again next month." |
-| `PassflowSendLimitError` | `error.2fa.rate_limit_exceeded` (`TWO_FACTOR_SEND_LIMIT_ERROR_ID`) | The app's send limit (per user and method) or the challenge budget is spent. `retryAfter` holds the seconds from `Retry-After`, or `undefined` when the server sent none. |
+| `PassflowSendLimitError` | `error.2fa.rate_limit_exceeded` (`TWO_FACTOR_SEND_LIMIT_ERROR_ID`) | The app's send limit (per user and method) or the challenge budget is spent. `retryAfter` holds the seconds from `Retry-After`, or `undefined` when the server sent none. On `updateProfile` it can also come from the proof check: too many wrong codes, not a spent send limit. |
 
 The calls that reject with them: `requestChallenge`, `switchToAlternative`,
 `startRecoveryCodesByCode`, `completeRecoveryCodesByCode`, `requestAddressChangeProof` and

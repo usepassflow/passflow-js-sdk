@@ -447,7 +447,10 @@ export class PassflowSmsQuotaExceededError extends PassflowError {
   }
 }
 
-/** No code was sent: the app's send limit or the challenge budget is spent (429). */
+/**
+ * No code was sent: the app's send limit or the challenge budget is spent (429). On `updateProfile`
+ * it can also come from the proof check: too many wrong codes, not a spent send limit.
+ */
 export class PassflowSendLimitError extends PassflowError {
   /** Seconds to wait, from `Retry-After`; undefined when the server sent none. */
   readonly retryAfter?: number;

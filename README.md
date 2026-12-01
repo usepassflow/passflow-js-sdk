@@ -2,6 +2,15 @@
 
 ## Changelog
 
+### Version 0.39.1
+
+- Changed: errors the SDK passes on carry no request data. A rejected `AxiosError` that reaches the
+  caller, or the `Error` event as `originalError`, keeps its url, method, status and answer; its
+  `config` has no `data` and no headers, and `request` is `undefined`. A credential in the request
+  path is replaced by a placeholder in the error's url and in `PassflowError.location`
+  (`/auth/2fa-setup/:token`, `/cli/auth/status/:sessionId`).
+- Docs: `PassflowSendLimitError` on `updateProfile` can also come from the proof check.
+
 ### Version 0.39.0
 
 - Added: emailed and texted second-factor codes (`email_otp`, `sms_otp`). `resend` on
@@ -1420,7 +1429,8 @@ A call that sends a code (`requestChallenge`, `switchToAlternative`, `startRecov
   method.
 - `PassflowSendLimitError` (id `error.2fa.rate_limit_exceeded`, `TWO_FACTOR_SEND_LIMIT_ERROR_ID`):
   the app's send limit is spent. `retryAfter` is the seconds to wait, or `undefined` when the server
-  sent no `Retry-After`.
+  sent no `Retry-After`. On `updateProfile` it can also come from the proof check: too many wrong
+  codes, not a spent send limit.
 
 Any other 429 on these calls rejects with the raw axios error, as on every other call.
 

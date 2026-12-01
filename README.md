@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.39.4
+
+- Changed: a sign-in that lands with `#tfa_token=` also removes `user_state` from the address bar,
+  as the token and federated landings do. Nothing reads it after that landing: `verifyTwoFactor`
+  uses the adopted token.
+
 ### Version 0.39.3
 
 - Changed: a sign-in that lands with tokens in the URL also removes `user_state` from the address

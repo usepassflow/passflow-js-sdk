@@ -37,8 +37,9 @@ describe('handleTokensRedirect — #tfa_token fragment', () => {
     window.history.replaceState = replaceState;
   });
 
-  test('adopts the token, saves no session and strips the fragment', () => {
-    landOn('?user_state=xyz', `#tfa_token=${TFA_TOKEN}`);
+  test('adopts the token, saves no session and strips the fragment and user_state', () => {
+    // No leading `?`: tests/setup.ts swaps in a URLSearchParams that does not strip it.
+    landOn('user_state=xyz&tab=home', `#tfa_token=${TFA_TOKEN}`);
     const passflow = new Passflow({ ...TEST_CONFIG, parseQueryParams: false });
     const events: PassflowEvent[] = [];
     passflow.subscribe({ onAuthChange: (event) => events.push(event) });
@@ -50,7 +51,7 @@ describe('handleTokensRedirect — #tfa_token fragment', () => {
     expect(events).not.toContain(PassflowEvent.SignIn);
     expect(localStorage.getItem('access')).toBeNull();
     expect(passflow.isTwoFactorVerificationRequired()).toBe(true);
-    expect(replaceState).toHaveBeenCalledWith({}, expect.anything(), '/callback?user_state=xyz');
+    expect(replaceState).toHaveBeenCalledWith({}, expect.anything(), '/callback?tab=home');
   });
 
   test('parseQueryParams: true adopts it on construction', () => {

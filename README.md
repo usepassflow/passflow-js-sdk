@@ -2,6 +2,13 @@
 
 ## Changelog
 
+### Version 0.39.2
+
+- Added: `challenge` on `PassflowSmsQuotaExceededError` and `PassflowSendLimitError`
+  (`TwoFactorSendRefusalChallenge`: `challenge_id`, `suggested_method`, `alternative_methods`) when
+  the refused send's 429 body carries a `challenge_id`, so the sign-in can go on with another
+  method. Undefined otherwise.
+
 ### Version 0.39.1
 
 - Changed: errors the SDK passes on carry no request data. A rejected `AxiosError` that reaches the

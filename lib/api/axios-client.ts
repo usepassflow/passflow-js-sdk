@@ -1,4 +1,11 @@
-import axios, { AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
+import axios, {
+  AxiosError,
+  AxiosHeaders,
+  AxiosInstance,
+  AxiosRequestConfig,
+  AxiosResponse,
+  InternalAxiosRequestConfig,
+} from 'axios';
 import type { AntiBotHeader } from '../anti-bot/anti-bot';
 import { type AntiBotMark, readAntiBotMark } from '../anti-bot/markers';
 import {
@@ -145,6 +152,25 @@ const serviceUnavailable = (e: AxiosError, status: number): PassflowError => {
     },
     { cause },
   );
+};
+
+/**
+ * An `AxiosError` as the SDK passes it on: its `config` (also on `response`) is a copy without the
+ * request body and headers, and the request objects are gone. The url, method, the SDK's own config
+ * keys, the status and the answer stay. The request's own config object is not changed, so a retry or
+ * a replay still sends the whole request. Anything else is returned as it is.
+ */
+export const withoutRequestData = (error: unknown): unknown => {
+  if (!axios.isAxiosError(error)) return error;
+  if (error.config) {
+    const { data: _data, headers: _headers, ...rest } = error.config;
+    const config = { ...rest, headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
+    error.config = config;
+    if (error.response) error.response.config = config;
+  }
+  error.request = undefined;
+  if (error.response) error.response.request = undefined;
+  return error;
 };
 
 /** `/auth/refresh` (also under a prefix such as `/admin`). */
@@ -378,99 +404,105 @@ export class AxiosClient {
 
     this.instance.interceptors.response.use(
       (response: AxiosResponse) => response,
-      async (e: AxiosError) => {
-        // Mark the session invalid on a 401 — unless this particular request
-        // carries positive evidence that the 401 is part of an elevation.
-        //
-        // Evidence, both per-request and both necessary:
-        //
-        //   1. the failed request is one of the upgrade transaction's two rounds
-        //      (`/auth/upgrade/start`, or the committing `/auth/refresh`). Those
-        //      401s mean "wrong code" or "spent challenge" and carry NO RFC 9470
-        //      vocabulary at all, so the response cannot be used to recognise
-        //      them. Without this limb a mistyped TOTP digit logs the user out
-        //      mid-prompt, which is the defect this feature exists to fix.
-        //   2. the response itself carried a parseable challenge, which covers a
-        //      challenge arriving outside any elevation.
-        //
-        // On neither, the 401 invalidates exactly as it always has. That matters
-        // as much as the suppression: keying on the ABSENCE of challenge
-        // vocabulary would mean an expired or revoked session never invalidates,
-        // leaving the user in a broken "authenticated" UI — the mirror image of
-        // the same bug. Scoping to the one request that failed also keeps a
-        // genuine expiry on an unrelated background request invalidating
-        // normally while a prompt is open.
-        //
-        // A 401 from `/auth/refresh` itself never invalidates here: the refresh controller
-        // classifies it and invalidates only at a real session end.
-        // A 401 from the hosted session's endpoints is about the cookie session and never marks the
-        // stored token session invalid.
-        if (
-          e.response?.status === HttpStatuses.unauthorized &&
-          !isRefreshEndpoint(e.config?.url) &&
-          !isHostedSessionEndpoint(e.config?.url) &&
-          !hasOwnBearer(e.config) &&
-          !this.isUpgradeTransactionError(e)
-        ) {
-          // Cookie and BFF mode: the access cookie cannot be read, so its expiry shows as this 401.
-          if (e.config && (await this.refreshedAfterUnauthorized(e.config))) {
-            return this.instance.request(e.config);
-          }
-          this.tokenDeliveryManager.setSessionInvalid();
-        }
-
-        // A spent or expired built-in proof of work (also after a server key change): one resend,
-        // and the request interceptor fetches and solves a new challenge for it. A provider's
-        // token is not asked for again: the same callback most often gives the same answer.
-        const antiBotMark = readAntiBotMark(e.config);
-        if (
-          e.config &&
-          e.response?.status === HttpStatuses.forbidden &&
-          responseErrorId(e) === ANTI_BOT_FAILED_ERROR_ID &&
-          antiBotMark?.builtin &&
-          !antiBotMark.retried
-        ) {
-          antiBotMark.retried = true;
-          return this.instance.request(e.config);
-        }
-
-        // An elevation seam, consulted here because a later-registered
-        // interceptor would only ever see the `PassflowError` below. The token session's step-up
-        // seam does not act on the hosted session's calls.
-        if (e.response && this.upgradeHandler && !isHostedSessionEndpoint(e.config?.url)) {
-          const challenge = readUpgradeChallengeFrom(e.response);
-          if (challenge) {
-            try {
-              return await this.upgradeHandler(e, challenge);
-            } catch (upgradeError) {
-              // The core DECLINED to act — `not-a-challenge`, `out-of-scope` or
-              // `replay-unsupported` all settle by re-rejecting the error we
-              // handed in. Returning that rejection would hand an SDK caller a
-              // raw `AxiosError` where every existing consumer pattern-matches
-              // on `PassflowError.id`, and it would skip the rate-limit path
-              // below as well. The identity comparison is the whole test: the
-              // same object back means "not mine", anything else is a genuine
-              // step-up outcome and belongs to the caller untouched.
-              //
-              // Reachable in a configuration, not just in theory: with no `url`
-              // configured, domain 1 is `null`, so Passflow's own challenges are
-              // all out of scope and every one of them took this path.
-              if (upgradeError !== e) {
-                throw upgradeError;
-              }
-            }
-          }
-        }
-
-        // Handle rate limiting with retry logic. A call that sends a code gets its send refusals typed.
-        if (e.response?.status === HttpStatuses.tooManyRequests) {
-          const refusal = hasSendRefusalMarker(e.config) ? sendRefusal(e) : undefined;
-          if (refusal) return Promise.reject(refusal);
-          return await this.handleRateLimitError(e);
-        }
-        return this.handleAxiosError(e);
-      },
+      (e: AxiosError) => this.onResponseError(e).catch((error: unknown) => Promise.reject(withoutRequestData(error))),
     );
+  }
+
+  /**
+   * Settles a failed response: a retry, a replay after a step-up, or the rejection the caller gets.
+   * The interceptor above takes the request data off a rejected `AxiosError` once this is done.
+   */
+  private async onResponseError(e: AxiosError): Promise<unknown> {
+    // Mark the session invalid on a 401 — unless this particular request
+    // carries positive evidence that the 401 is part of an elevation.
+    //
+    // Evidence, both per-request and both necessary:
+    //
+    //   1. the failed request is one of the upgrade transaction's two rounds
+    //      (`/auth/upgrade/start`, or the committing `/auth/refresh`). Those
+    //      401s mean "wrong code" or "spent challenge" and carry NO RFC 9470
+    //      vocabulary at all, so the response cannot be used to recognise
+    //      them. Without this limb a mistyped TOTP digit logs the user out
+    //      mid-prompt, which is the defect this feature exists to fix.
+    //   2. the response itself carried a parseable challenge, which covers a
+    //      challenge arriving outside any elevation.
+    //
+    // On neither, the 401 invalidates exactly as it always has. That matters
+    // as much as the suppression: keying on the ABSENCE of challenge
+    // vocabulary would mean an expired or revoked session never invalidates,
+    // leaving the user in a broken "authenticated" UI — the mirror image of
+    // the same bug. Scoping to the one request that failed also keeps a
+    // genuine expiry on an unrelated background request invalidating
+    // normally while a prompt is open.
+    //
+    // A 401 from `/auth/refresh` itself never invalidates here: the refresh controller
+    // classifies it and invalidates only at a real session end.
+    // A 401 from the hosted session's endpoints is about the cookie session and never marks the
+    // stored token session invalid.
+    if (
+      e.response?.status === HttpStatuses.unauthorized &&
+      !isRefreshEndpoint(e.config?.url) &&
+      !isHostedSessionEndpoint(e.config?.url) &&
+      !hasOwnBearer(e.config) &&
+      !this.isUpgradeTransactionError(e)
+    ) {
+      // Cookie and BFF mode: the access cookie cannot be read, so its expiry shows as this 401.
+      if (e.config && (await this.refreshedAfterUnauthorized(e.config))) {
+        return this.instance.request(e.config);
+      }
+      this.tokenDeliveryManager.setSessionInvalid();
+    }
+
+    // A spent or expired built-in proof of work (also after a server key change): one resend,
+    // and the request interceptor fetches and solves a new challenge for it. A provider's
+    // token is not asked for again: the same callback most often gives the same answer.
+    const antiBotMark = readAntiBotMark(e.config);
+    if (
+      e.config &&
+      e.response?.status === HttpStatuses.forbidden &&
+      responseErrorId(e) === ANTI_BOT_FAILED_ERROR_ID &&
+      antiBotMark?.builtin &&
+      !antiBotMark.retried
+    ) {
+      antiBotMark.retried = true;
+      return this.instance.request(e.config);
+    }
+
+    // An elevation seam, consulted here because a later-registered
+    // interceptor would only ever see the `PassflowError` below. The token session's step-up
+    // seam does not act on the hosted session's calls.
+    if (e.response && this.upgradeHandler && !isHostedSessionEndpoint(e.config?.url)) {
+      const challenge = readUpgradeChallengeFrom(e.response);
+      if (challenge) {
+        try {
+          return await this.upgradeHandler(e, challenge);
+        } catch (upgradeError) {
+          // The core DECLINED to act — `not-a-challenge`, `out-of-scope` or
+          // `replay-unsupported` all settle by re-rejecting the error we
+          // handed in. Returning that rejection would hand an SDK caller a
+          // raw `AxiosError` where every existing consumer pattern-matches
+          // on `PassflowError.id`, and it would skip the rate-limit path
+          // below as well. The identity comparison is the whole test: the
+          // same object back means "not mine", anything else is a genuine
+          // step-up outcome and belongs to the caller untouched.
+          //
+          // Reachable in a configuration, not just in theory: with no `url`
+          // configured, domain 1 is `null`, so Passflow's own challenges are
+          // all out of scope and every one of them took this path.
+          if (upgradeError !== e) {
+            throw upgradeError;
+          }
+        }
+      }
+    }
+
+    // Handle rate limiting with retry logic. A call that sends a code gets its send refusals typed.
+    if (e.response?.status === HttpStatuses.tooManyRequests) {
+      const refusal = hasSendRefusalMarker(e.config) ? sendRefusal(e) : undefined;
+      if (refusal) return Promise.reject(refusal);
+      return await this.handleRateLimitError(e);
+    }
+    return this.handleAxiosError(e);
   }
 
   /**

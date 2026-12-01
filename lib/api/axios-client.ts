@@ -50,6 +50,8 @@ import {
   SERVICE_UNAVAILABLE_MESSAGE,
   TWO_FACTOR_SEND_LIMIT_ERROR_ID,
   TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID,
+  type TwoFactorMethod,
+  type TwoFactorSendRefusalChallenge,
   type UpgradeDomain,
 } from './model';
 
@@ -244,16 +246,29 @@ const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefi
   return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
 };
 
+/** The challenge beside a refused login-code send, or undefined when the body has no `challenge_id`. */
+const refusalChallenge = (body: Record<string, unknown>): TwoFactorSendRefusalChallenge | undefined => {
+  const { challenge_id, suggested_method, alternative_methods } = body;
+  if (typeof challenge_id !== 'string' || challenge_id === '') return undefined;
+  const challenge: TwoFactorSendRefusalChallenge = { challenge_id };
+  if (typeof suggested_method === 'string') challenge.suggested_method = suggested_method as TwoFactorMethod;
+  if (Array.isArray(alternative_methods)) {
+    challenge.alternative_methods = alternative_methods.filter((m): m is TwoFactorMethod => typeof m === 'string');
+  }
+  return challenge;
+};
+
 /** The typed error for a 2FA send refusal, or undefined for any other 429. */
 const sendRefusal = (e: AxiosError): PassflowError | undefined => {
   const data = e.response?.data;
   if (!hasPassflowError(data)) return undefined;
   const { error } = data as PassflowResponseError;
+  const challenge = refusalChallenge(data as Record<string, unknown>);
   switch (error.id) {
     case TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID:
-      return new PassflowSmsQuotaExceededError(error);
+      return new PassflowSmsQuotaExceededError(error, { challenge });
     case TWO_FACTOR_SEND_LIMIT_ERROR_ID:
-      return new PassflowSendLimitError(error, retryAfterSeconds(e.response));
+      return new PassflowSendLimitError(error, retryAfterSeconds(e.response), { challenge });
     default:
       return undefined;
   }

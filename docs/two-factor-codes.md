@@ -62,6 +62,16 @@ The calls that reject with them: `requestChallenge`, `switchToAlternative`,
 `updateProfile`. Any other 429 on these calls, and every 429 on any other call (`verifyV2` included),
 rejects as before: a POST with the raw axios error (`error.response.status`), not retried.
 
+A refused login code (`requestChallenge`, `switchToAlternative`, a resend) also says how the sign-in
+goes on: both errors carry `challenge` (`TwoFactorSendRefusalChallenge`) when the 429 body has a
+`challenge_id`, and `undefined` otherwise.
+
+| Field | Meaning |
+|---|---|
+| `challenge_id` | The challenge to go on with: the live code, if one was sent before, still verifies against it. |
+| `suggested_method` | The method to suggest. |
+| `alternative_methods` | The methods to switch to with `switchToAlternative`. Never the refused method; `undefined` when there are none. |
+
 ```typescript
 import { PassflowSendLimitError, PassflowSmsQuotaExceededError } from '@passflow/core';
 

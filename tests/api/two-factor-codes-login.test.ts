@@ -361,6 +361,64 @@ describe('REQ-7 other 429s keep what callers got before', () => {
   });
 });
 
+describe('REQ-10 the challenge beside a refused login-code send', () => {
+  const refusingCalls = [
+    ...sendingCalls,
+    {
+      label: 'requestChallenge with resend',
+      route: CHALLENGE,
+      operation: '2fa.challenge.request',
+      call: (pf: Passflow) => pf.twoFactor.requestChallenge({ resend: true }),
+    },
+  ];
+  const refusals = [
+    { kind: 'text quota', id: SMS_QUOTA_ID, message: SMS_QUOTA_MESSAGE, type: PassflowSmsQuotaExceededError },
+    { kind: 'send limit', id: SEND_LIMIT_ID, message: SEND_LIMIT_MESSAGE, type: PassflowSendLimitError },
+  ];
+  const cases = refusingCalls.flatMap((c) => refusals.map((r) => ({ ...c, ...r })));
+
+  const withChallenge = (id: string, message: string, extra: Record<string, unknown>): Answer => {
+    const answer = refusal(429, id, message, id === SEND_LIMIT_ID ? { 'retry-after': '30' } : undefined);
+    return { ...answer, data: { ...(answer.data as object), ...extra } };
+  };
+
+  test.each(cases)('TEST-15 $label, $kind: challenge_id, suggested and alternative methods', async (c) => {
+    const body = { challenge_id: 'challenge-live', suggested_method: 'sms_otp', alternative_methods: ['totp', 'email_otp'] };
+    const { passflow } = await pendingSignIn({ [c.route]: withChallenge(c.id, c.message, body) });
+
+    const error = await rejection(c.call(passflow));
+
+    expect(error).toBeInstanceOf(c.type);
+    const typed = error as PassflowSmsQuotaExceededError | PassflowSendLimitError;
+    expect(typed.id).toBe(c.id);
+    expect(typed.message).toBe(c.message);
+    expect(typed.challenge).toEqual(body);
+    if (typed instanceof PassflowSendLimitError) expect(typed.retryAfter).toBe(30);
+  });
+
+  test.each(cases)('TEST-16 $label, $kind: no alternative_methods leaves them undefined', async (c) => {
+    const body = { challenge_id: 'challenge-live', suggested_method: 'sms_otp' };
+    const { passflow } = await pendingSignIn({ [c.route]: withChallenge(c.id, c.message, body) });
+
+    const error = (await rejection(c.call(passflow))) as PassflowSmsQuotaExceededError | PassflowSendLimitError;
+
+    expect(error).toBeInstanceOf(c.type);
+    expect(error.challenge).toEqual({ challenge_id: 'challenge-live', suggested_method: 'sms_otp' });
+    expect(error.challenge?.alternative_methods).toBeUndefined();
+  });
+
+  test.each(cases)('TEST-17 $label, $kind: no challenge_id leaves challenge undefined', async (c) => {
+    const { passflow } = await pendingSignIn({
+      [c.route]: withChallenge(c.id, c.message, { suggested_method: 'sms_otp', alternative_methods: ['totp'] }),
+    });
+
+    const error = (await rejection(c.call(passflow))) as PassflowSmsQuotaExceededError | PassflowSendLimitError;
+
+    expect(error).toBeInstanceOf(c.type);
+    expect(error.challenge).toBeUndefined();
+  });
+});
+
 describe('REQ-8 existing TOTP behaviour', () => {
   test('TEST-13 a TOTP challenge answer is returned unchanged without code fields', async () => {
     const answer = {

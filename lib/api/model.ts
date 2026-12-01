@@ -437,13 +437,28 @@ export const RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID = 'error.2fa.recovery_code
 export const ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID = 'error.user.address.change.proof.required';
 
 /**
+ * What a refused login-code send answers beside the error: the challenge the sign-in goes on with
+ * (the live code, if one was sent before), the method to suggest, and the methods to switch to. The
+ * refused method is never among `alternative_methods`, which is absent when there are none.
+ */
+export type TwoFactorSendRefusalChallenge = {
+  challenge_id: string;
+  suggested_method?: TwoFactorMethod;
+  alternative_methods?: TwoFactorMethod[];
+};
+
+/**
  * No code was sent: the user's monthly text quota is spent (429). Use another method or try again
  * next month.
  */
 export class PassflowSmsQuotaExceededError extends PassflowError {
-  constructor(error: PassflowResponseError['error'], options?: { cause?: unknown }) {
+  /** The sign-in's challenge to go on with; undefined when the answer carried no `challenge_id`. */
+  readonly challenge?: TwoFactorSendRefusalChallenge;
+
+  constructor(error: PassflowResponseError['error'], options?: { cause?: unknown; challenge?: TwoFactorSendRefusalChallenge }) {
     super(error, options);
     this.name = 'PassflowSmsQuotaExceededError';
+    this.challenge = options?.challenge;
   }
 }
 
@@ -454,11 +469,18 @@ export class PassflowSmsQuotaExceededError extends PassflowError {
 export class PassflowSendLimitError extends PassflowError {
   /** Seconds to wait, from `Retry-After`; undefined when the server sent none. */
   readonly retryAfter?: number;
+  /** The sign-in's challenge to go on with; undefined when the answer carried no `challenge_id`. */
+  readonly challenge?: TwoFactorSendRefusalChallenge;
 
-  constructor(error: PassflowResponseError['error'], retryAfter?: number, options?: { cause?: unknown }) {
+  constructor(
+    error: PassflowResponseError['error'],
+    retryAfter?: number,
+    options?: { cause?: unknown; challenge?: TwoFactorSendRefusalChallenge },
+  ) {
     super(error, options);
     this.name = 'PassflowSendLimitError';
     this.retryAfter = retryAfter;
+    this.challenge = options?.challenge;
   }
 }
 

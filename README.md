@@ -4,8 +4,9 @@
 
 ### Version 0.39.3
 
-- Fixed: a sign-in that lands with tokens in the URL also removes `user_state` from the address
-  bar, as the federated landing already did.
+- Changed: a sign-in that lands with tokens in the URL also removes `user_state` from the address
+  bar, as the federated landing already did. An app that read `user_state` from the URL after
+  `handleTokensRedirect()` no longer finds it there.
 - Docs: after `confirmTwoFactorEnrollment`, `verifyTwoFactor` takes the next authenticator code; the
   server accepts each code only once.
 

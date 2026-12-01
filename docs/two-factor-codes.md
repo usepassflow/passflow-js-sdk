@@ -1,0 +1,175 @@
+# Emailed and texted second-factor codes
+
+A user's verified email or phone number can be a second factor: the server sends a code there
+(`email_otp`, `sms_otp`), and the user types it in. This page covers the calls that send or use such
+a code:
+
+| Call | Request |
+|---|---|
+| `passflow.twoFactor.requestChallenge(payload)` | `POST /v2/auth/2fa/challenge` |
+| `passflow.twoFactor.switchToAlternative(payload)` | `POST /v2/auth/2fa/alternative` |
+| `passflow.twoFactor.verifyV2(payload)` | `POST /v2/auth/2fa/verify` |
+| `passflow.twoFactor.startRecoveryCodesByCode(via)` | `POST /v2/user/2fa/setup/start` |
+| `passflow.twoFactor.completeRecoveryCodesByCode(setupId, code)` | `POST /v2/user/2fa/setup/complete` |
+| `passflow.requestAddressChangeProof(method)` | `POST /v2/user/address-change/proof` |
+| `passflow.updateProfile(patch, proof?)` | `PATCH /user/profile` |
+| `passflow.twoFactor.getRegisteredMethods(query?)` | `GET /v2/user/2fa/methods` |
+
+These need Passflow server v0.114.0 or later.
+
+## Codes at sign-in
+
+A sign-in waiting on its second factor asks for a challenge. When the challenged method is
+`email_otp` or `sms_otp`, the answer says where the code went and for how long it holds:
+
+```typescript
+const challenge = await passflow.twoFactor.requestChallenge({});
+// challenge.method: 'email_otp'
+// challenge.code_sent_to: 'j***@e***.com'  (masked)
+// challenge.expires_in_minutes: 5          (whole minutes, at least 1)
+
+await passflow.twoFactor.verifyV2({
+  challenge_id: challenge.challenge_id,
+  method: challenge.method,
+  response: code,
+});
+```
+
+- **Asking again sends nothing.** Without `resend`, a challenge request while this sign-in's code is
+  still live answers that same challenge again (same `challenge_id`), and no new code is sent. A
+  page reload can call `requestChallenge` safely.
+- **"Send a new code"** is `requestChallenge({ resend: true })`, or
+  `switchToAlternative({ challenge_id, method, resend: true })` for another method. A new code is
+  sent, the answer has a new `challenge_id`, and the previous code stops working.
+- **A wrong code** answers 401 `error.api.request.2fa_code.invalid`. Each code allows four tries.
+- **A spent, replaced or used-up code** answers 401 `error.otp.expired`. Ask for a new code with
+  `resend: true`; the SDK never does it on its own.
+- `getTwoFactorEnrollment()` may answer `{ enrollment: 'unavailable', verify_address: true }`: the
+  only way on is an email or phone number the user has not verified yet.
+
+## Send refusals
+
+A call that sends a code can be refused with 429. Two of those refusals reject as typed errors, both
+`PassflowError` subclasses with the server's `id`, `message` and `status`:
+
+| Error | id | Meaning |
+|---|---|---|
+| `PassflowSmsQuotaExceededError` | `error.2fa.sms.quota.exceeded` (`TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID`) | The user's monthly text quota is spent. The server's message: "Too many text messages were sent to this account this month. Use another method or try again next month." |
+| `PassflowSendLimitError` | `error.2fa.rate_limit_exceeded` (`TWO_FACTOR_SEND_LIMIT_ERROR_ID`) | The app's send limit (per user and method) or the challenge budget is spent. `retryAfter` holds the seconds from `Retry-After`, or `undefined` when the server sent none. |
+
+The calls that reject with them: `requestChallenge`, `switchToAlternative`,
+`startRecoveryCodesByCode`, `completeRecoveryCodesByCode`, `requestAddressChangeProof` and
+`updateProfile`. Any other 429 on these calls, and every 429 on any other call (`verifyV2` included),
+rejects as before: a POST with the raw axios error (`error.response.status`), not retried.
+
+```typescript
+import { PassflowSendLimitError, PassflowSmsQuotaExceededError } from '@passflow/core';
+
+try {
+  await passflow.twoFactor.requestChallenge({ resend: true });
+} catch (e) {
+  if (e instanceof PassflowSendLimitError) showMessage(`Try again in ${e.retryAfter ?? 60} seconds.`);
+  else if (e instanceof PassflowSmsQuotaExceededError) showMessage(e.message);
+  else throw e;
+}
+```
+
+A 503 `error.rate_limit.unavailable` (the limit could not be counted, with `Retry-After`) stays a
+plain `PassflowError` with that id.
+
+## Recovery codes for code users
+
+A user whose second factor is an emailed or texted code gets recovery codes by proving a code sent
+to that address. The session must be at level 2 (acr `"2"`).
+
+```typescript
+const { setup_id, code_sent_to } = await passflow.twoFactor.startRecoveryCodesByCode('email_otp');
+// ask the user for the code sent to code_sent_to
+const { recovery_codes } = await passflow.twoFactor.completeRecoveryCodesByCode(setup_id, code);
+// show the 8 codes once; they replace any older ones
+```
+
+Neither call raises a success event. A failure raises one `Error` event with the operation
+`2fa.recovery-codes.start` or `2fa.recovery-codes.complete`.
+
+**Below level 2** both answer 403 `error.2fa.recovery_codes.step_up_required` with
+`WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values="2"`. What the caller
+gets depends on the step-up seam:
+
+1. **No step-up installed** (`passflow.upgrade.enable()` never called, the default): the call rejects
+   with `PassflowRecoveryCodesStepUpRequiredError`. Its `challenge` is the parsed RFC 9470
+   challenge, at least `{ acrValues: '2', requiredLevel: 2, status: 403 }`; that minimum also applies
+   when a cross-origin answer does not expose `WWW-Authenticate`. Step up or sign in again, then
+   repeat the call.
+2. **Step-up installed but it does not act**: no `url` in `PassflowConfig`, an unreadable header, or
+   a replay policy that refuses POST (`replay: 'idempotent-only'`). The call rejects with the same
+   `PassflowRecoveryCodesStepUpRequiredError`.
+3. **Step-up installed and in scope**: the prompt opens. On success the request is sent once more
+   with the same body and the call resolves with the setup answer (the server refuses before any
+   code is sent, so this is safe). A cancelled or failed step-up rejects with the upgrade error
+   (`UpgradeCancelledError`, `UpgradeUnsatisfiableError`, `UpgradeInsufficientError`, ...).
+
+The SDK's step-up factors do not include `email_otp` or `sms_otp`. A user whose only factor is an
+emailed or texted code cannot finish case 3 in the SDK prompt: sign that user in again (the sign-in's
+second factor reaches level 2), then repeat the call.
+
+Other refusals, as plain `PassflowError`:
+
+- 400 `error.2fa.method.not_supported`: `via` is not a code method.
+- 400 `error.2fa.method.not_enabled`: that address is not a second factor on this app.
+- 400 `error.api.request.2fa.already_enabled`: the user has TOTP; use `regenerateRecoveryCodes`.
+- 400 `error.api.request.2fa_code.invalid` or `error.otp.expired` on complete.
+
+## Changing the email or phone number
+
+A profile save that changes `email` or `phone_number` carries a proof:
+
+```typescript
+// an emailed or texted code, sent to the CURRENT address
+const { challenge_id } = await passflow.requestAddressChangeProof('sms_otp');
+await passflow.updateProfile(
+  { phone_number: '+15550100' },
+  { method: 'sms_otp', challenge_id, code: '123456' },
+);
+
+// or a TOTP or recovery code, with no challenge
+await passflow.updateProfile({ email: 'new@example.com' }, { method: 'totp', code: '123456' });
+```
+
+- `requestAddressChangeProof(method)` sends a code to the user's current verified email or phone; it
+  holds for 10 minutes. It answers 400 `error.2fa.method.not_supported` when that address cannot get
+  codes, and the send refusals above.
+- `challenge_id` goes with `email_otp` and `sms_otp` only; the `AddressChangeProof` type enforces it.
+- A recovery code used as the proof is spent by the change.
+- Without a proof that holds, the save rejects with `PassflowAddressChangeProofRequiredError` (403,
+  `error.user.address.change.proof.required`, `ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID`).
+- No proof is needed after a sign-in or step-up with a second factor (AAL2) in the last 15 minutes,
+  or when the user has nothing to prove with.
+- `updateProfile(patch)` writes only the fields in `patch` and answers the saved user. Without
+  `proof`, the body has no `proof` key.
+
+Failures raise one `Error` event with the operation `profile.address-proof` or `profile.update`.
+
+## Discovery
+
+`getRegisteredMethods()` lists the user's factors in the order sign-in challenges them. Verified
+addresses appear as `email_otp` and `sms_otp` items. An optional query narrows it; keys left
+`undefined` are not sent, and with no keys the request has no query:
+
+```typescript
+const methods = await passflow.twoFactor.getRegisteredMethods({ purpose: 'upgrade', required_acr: '2', max_age: 300 });
+```
+
+Each item may carry:
+
+| Field | Meaning |
+|---|---|
+| `reaches_acr_max` | The highest acr a step-up with this factor reaches (`'1'`, `'2'`, `'3'`); `''` without a session |
+| `requires_prepare` | The client asks for a challenge first (every method but `totp` and `recovery_codes`) |
+| `code_sent_to_hint` | The masked address of an `email_otp` or `sms_otp` item; `''` otherwise |
+| `recommended` | `true` on the first item |
+| `preferred` | The user's preferred method; not sent with `purpose: 'upgrade'` |
+
+`purpose: 'upgrade'` or `required_acr` without an active session answers 400
+`error.upgrade.no_session`; a bad query answers 400. Failures raise one `Error` event with the
+operation `2fa.methods.registered`.

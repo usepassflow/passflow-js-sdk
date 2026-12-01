@@ -2,6 +2,8 @@ import type { AxiosInstance } from 'axios';
 import { type AntiBot, createAntiBot } from './anti-bot/anti-bot';
 import type { AntiBotTokenProvider, AntiBotTokenRequest } from './anti-bot/types';
 import {
+  type AddressChangeProof,
+  type AddressChangeProofResponse,
   AppAPI,
   type AppSettings,
   AuthAPI,
@@ -24,8 +26,10 @@ import {
   type PassflowPasswordlessSignInCompletePayload,
   type PassflowPasswordlessSignInPayload,
   type PassflowPasswordPolicySettings,
+  type PassflowProfileUpdate,
   type PassflowRevokeOtherSessionsResponse,
   type PassflowSendPasswordResetEmailPayload,
+  type PassflowSessionUser,
   type PassflowSettingsAll,
   type PassflowSignInPayload,
   type PassflowSignUpPayload,
@@ -40,6 +44,7 @@ import {
   SettingAPI,
   TenantAPI,
   TwoFactorApiClient,
+  type TwoFactorCodeMethod,
   type TwoFactorCompletionOptions,
   type TwoFactorConfirmResponse,
   type TwoFactorDisableResponse,
@@ -2120,6 +2125,57 @@ export class Passflow {
       return await this.userService.signOutOtherSessions();
     } catch (error) {
       this.handleError(error, 'session.revoke-others', 'Sign out other sessions');
+    }
+  }
+
+  /**
+   * Send a code to the user's current verified email or phone. Its `challenge_id` and the code the
+   * user received are the proof `updateProfile` carries to change the email or phone number.
+   *
+   * @param method - `'email_otp'` or `'sms_otp'`: which current address gets the code
+   * @returns Promise with the `challenge_id` and the masked address the code went to
+   * @throws {PassflowSendLimitError} If the app's send limit is spent (`retryAfter` in seconds)
+   * @throws {PassflowSmsQuotaExceededError} If the user's monthly text quota is spent
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * const { challenge_id, code_sent_to } = await passflow.requestAddressChangeProof('sms_otp');
+   * ```
+   */
+  async requestAddressChangeProof(method: TwoFactorCodeMethod): Promise<AddressChangeProofResponse> {
+    try {
+      return await this.userService.requestAddressChangeProof(method);
+    } catch (error) {
+      this.handleError(error, 'profile.address-proof', 'Request address change proof');
+    }
+  }
+
+  /**
+   * Write the given fields of the current user's profile; fields left out stay as they are.
+   * A change of `email` or `phone_number` needs `proof`, unless the session signed in or stepped up
+   * with a second factor in the last 15 minutes, or the user has nothing to prove with.
+   *
+   * @param patch - The profile fields to write
+   * @param proof - A code from `requestAddressChangeProof`, a TOTP code or a recovery code
+   * @returns Promise with the saved user
+   * @throws {PassflowAddressChangeProofRequiredError} If the change needs a proof the call did not carry
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * const { challenge_id } = await passflow.requestAddressChangeProof('sms_otp');
+   * await passflow.updateProfile(
+   *   { phone_number: '+15550100' },
+   *   { method: 'sms_otp', challenge_id, code: '123456' },
+   * );
+   * ```
+   */
+  async updateProfile(patch: PassflowProfileUpdate, proof?: AddressChangeProof): Promise<PassflowSessionUser> {
+    try {
+      return await this.userService.updateProfile(patch, proof);
+    } catch (error) {
+      this.handleError(error, 'profile.update', 'Update profile');
     }
   }
 

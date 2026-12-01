@@ -23,18 +23,26 @@ import { parseUpgradeChallenge } from '../upgrade/challenge';
 import { hasUpgradeTransactionMarker } from '../upgrade/markers';
 
 import {
+  ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID,
   ANTI_BOT_FAILED_ERROR_ID,
   PASSWORD_CHANGE_REQUIRED_ERROR_ID,
+  PassflowAddressChangeProofRequiredError,
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowError,
   PassflowPasswordChangeRequiredError,
+  PassflowRecoveryCodesStepUpRequiredError,
   PassflowResponseError,
+  PassflowSendLimitError,
+  PassflowSmsQuotaExceededError,
+  RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID,
   RequestMethod,
   RequestOptions,
   resolveUpgradeDomain,
   SERVICE_UNAVAILABLE_ERROR_ID,
   SERVICE_UNAVAILABLE_MESSAGE,
+  TWO_FACTOR_SEND_LIMIT_ERROR_ID,
+  TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID,
   type UpgradeDomain,
 } from './model';
 
@@ -166,6 +174,50 @@ export const withOwnBearer = (token?: string): AxiosRequestConfig =>
   token
     ? ({ headers: { [AUTHORIZATION_HEADER_KEY]: `Bearer ${token}` }, [OWN_BEARER_MARKER]: true } as AxiosRequestConfig)
     : {};
+
+/** Config key marking a request whose 2FA send refusals reject as typed errors. Never sent on the wire. */
+const SEND_REFUSAL_MARKER = '__passflowSendRefusal';
+
+const hasSendRefusalMarker = (config: unknown): boolean =>
+  typeof config === 'object' && config !== null && (config as Record<string, unknown>)[SEND_REFUSAL_MARKER] === true;
+
+/**
+ * Request config for a call that sends the user a code: its 429 `error.2fa.sms.quota.exceeded` and
+ * `error.2fa.rate_limit_exceeded` reject as `PassflowSmsQuotaExceededError` and
+ * `PassflowSendLimitError`. Any other 429 rejects as it does without the marker.
+ */
+export const withSendRefusals = (config: AxiosRequestConfig = {}): AxiosRequestConfig =>
+  ({ ...config, [SEND_REFUSAL_MARKER]: true }) as AxiosRequestConfig;
+
+/** Seconds from a `Retry-After` header: delta-seconds, or an HTTP date from now (never below 0). */
+const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefined => {
+  const value = response ? axiosHeaderReader(response)('Retry-After')?.trim() : undefined;
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number.parseInt(value, 10);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
+};
+
+/** The typed error for a 2FA send refusal, or undefined for any other 429. */
+const sendRefusal = (e: AxiosError): PassflowError | undefined => {
+  const data = e.response?.data;
+  if (!hasPassflowError(data)) return undefined;
+  const { error } = data as PassflowResponseError;
+  switch (error.id) {
+    case TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID:
+      return new PassflowSmsQuotaExceededError(error);
+    case TWO_FACTOR_SEND_LIMIT_ERROR_ID:
+      return new PassflowSendLimitError(error, retryAfterSeconds(e.response));
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * The challenge of a recovery-code 403 whose `WWW-Authenticate` header cannot be read (a
+ * cross-origin answer that does not expose it): the error id alone says the route needs level 2.
+ */
+const LEVEL_2_CHALLENGE: UpgradeChallenge = { acrValues: '2', requiredLevel: 2, status: HttpStatuses.forbidden };
 
 export class AxiosClient {
   private instance: AxiosInstance;
@@ -410,8 +462,10 @@ export class AxiosClient {
           }
         }
 
-        // Handle rate limiting with retry logic
+        // Handle rate limiting with retry logic. A call that sends a code gets its send refusals typed.
         if (e.response?.status === HttpStatuses.tooManyRequests) {
+          const refusal = hasSendRefusalMarker(e.config) ? sendRefusal(e) : undefined;
+          if (refusal) return Promise.reject(refusal);
           return await this.handleRateLimitError(e);
         }
         return this.handleAxiosError(e);
@@ -600,10 +654,21 @@ export class AxiosClient {
     if ('error' in errorData && typeof errorData.error === 'object' && errorData.error !== null) {
       const { error } = errorData as PassflowResponseError;
 
-      if (error.id === PASSWORD_CHANGE_REQUIRED_ERROR_ID) {
-        return Promise.reject(new PassflowPasswordChangeRequiredError(error));
+      switch (error.id) {
+        case PASSWORD_CHANGE_REQUIRED_ERROR_ID:
+          return Promise.reject(new PassflowPasswordChangeRequiredError(error));
+        case ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID:
+          return Promise.reject(new PassflowAddressChangeProofRequiredError(error));
+        case RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID:
+          return Promise.reject(
+            new PassflowRecoveryCodesStepUpRequiredError(
+              error,
+              readUpgradeChallengeFrom(e.response) ?? { ...LEVEL_2_CHALLENGE },
+            ),
+          );
+        default:
+          return Promise.reject(new PassflowError(error));
       }
-      return Promise.reject(new PassflowError(error));
     }
 
     // For non-Passflow format errors, create a generic PassflowError

@@ -941,9 +941,9 @@ export class Passflow {
   }
 
   /**
-   * When a token appears in the query or the fragment, removes every token and `client_challenge`
-   * from the query, and the tokens, `client_challenge` and `state` from whichever part carried the
-   * tokens, in one history replace. Other params stay, in the query and in the fragment.
+   * When a token appears in the query or the fragment, removes every token, `client_challenge` and
+   * `user_state` from the query, and those and `state` from whichever part carried the tokens, in
+   * one history replace. Other params stay, in the query and in the fragment.
    */
   private cleanupUrlParams(url: CurrentUrlInfo | null): void {
     if (!url) return; // no URL context (SSR or unsupported environment)
@@ -955,11 +955,12 @@ export class Passflow {
     const hashHasTokens = names.some((name) => hash.get(name));
     if (!hashHasTokens && !queryHasTokens) return;
 
-    for (const name of [...names, 'client_challenge', ...(queryHasTokens ? ['state'] : [])]) query.delete(name);
+    const landing = [...names, 'client_challenge', 'user_state'];
+    for (const name of [...landing, ...(queryHasTokens ? ['state'] : [])]) query.delete(name);
     const rest = query.toString();
     let fragment = url.hash ?? '';
     if (hashHasTokens) {
-      for (const name of [...names, 'client_challenge', 'state']) hash.delete(name);
+      for (const name of [...landing, 'state']) hash.delete(name);
       const hashRest = hash.toString();
       fragment = hashRest ? `#${hashRest}` : '';
     }
@@ -2586,7 +2587,7 @@ export class Passflow {
 
   /**
    * Confirm 2FA setup on the pending sign-in. The sign-in stays pending: show the recovery codes,
-   * then `verifyTwoFactor` with the same code finishes it.
+   * then `verifyTwoFactor` with the next authenticator code finishes it.
    *
    * @param code - TOTP code from the authenticator app
    * @returns Promise with the recovery codes the user must save

@@ -189,7 +189,7 @@ export class TwoFactorApiClient {
   }
 
   /**
-   * Confirm 2FA setup on the sign-in itself; `verify` with the same code then finishes it
+   * Confirm 2FA setup on the sign-in itself; `verify` with the next authenticator code then finishes it
    * POST /auth/2fa/setup/confirm
    */
   confirmEnrollment(tfaToken: string, payload: TwoFactorConfirmRequest): Promise<TwoFactorConfirmResponse> {

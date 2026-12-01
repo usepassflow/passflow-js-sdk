@@ -377,26 +377,31 @@ describe('federated redirect landing', () => {
     await proves(h, second.searchParams.get('code_challenge'));
   });
 
-  test.each([false, true])('TEST-38 REQ-24 defer=%s leaves token landing behavior and user_state intact', async (defer) => {
-    // Core accepts URL tokens only for apps in Simple mode.
-    const h = harness({ pkce: false, config: { deferFederatedLanding: defer } });
-    const issued = await serveSigned(h);
-    await startRedirect(h);
-    const search = new URLSearchParams({
-      access_token: issued.access_token,
-      id_token: issued.id_token,
-      user_state: 'legacy-state',
-      code: CODE,
-      appid: 'test-app-id',
-    });
-    h.land('https://app.example/callback?' + search);
-    h.sdk.handleTokensRedirect();
-    await until(() => h.of(PassflowEvent.SignIn).length === 1);
-    expect(h.sdk.getCachedTokens()?.access_token).toBe(issued.access_token);
-    expect(h.url().searchParams.get('user_state')).toBe('legacy-state');
-    expect(h.wire(PATH.exchange)).toEqual([]);
-    for (const event of h.of(PassflowEvent.SignIn)) expect(event).toHaveProperty('source', 'tokens-in-url');
-  });
+  test.each([false, true])(
+    'TEST-38 REQ-24 defer=%s leaves token landing behavior intact and removes user_state',
+    async (defer) => {
+      // Core accepts URL tokens only for apps in Simple mode.
+      const h = harness({ pkce: false, config: { deferFederatedLanding: defer } });
+      const issued = await serveSigned(h);
+      await startRedirect(h);
+      const search = new URLSearchParams({
+        access_token: issued.access_token,
+        id_token: issued.id_token,
+        user_state: 'legacy-state',
+        code: CODE,
+        appid: 'test-app-id',
+      });
+      h.land('https://app.example/callback?' + search);
+      h.sdk.handleTokensRedirect();
+      await until(() => h.of(PassflowEvent.SignIn).length === 1);
+      expect(h.sdk.getCachedTokens()?.access_token).toBe(issued.access_token);
+      expect(h.url().searchParams.get('user_state')).toBeNull();
+      expect(h.url().searchParams.get('code')).toBe(CODE);
+      expect(h.url().searchParams.get('appid')).toBe('test-app-id');
+      expect(h.wire(PATH.exchange)).toEqual([]);
+      for (const event of h.of(PassflowEvent.SignIn)) expect(event).toHaveProperty('source', 'tokens-in-url');
+    },
+  );
 
   test.each([false, true])('TEST-38 REQ-24 defer=%s still handles #tfa_token without a federated proof', (defer) => {
     const h = harness({ config: { deferFederatedLanding: defer } });

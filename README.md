@@ -30,7 +30,9 @@
   `profile.update` and `profile.address-proof`.
 - Changed: `requestChallenge` and `switchToAlternative` reject a 429 `error.2fa.sms.quota.exceeded`
   or `error.2fa.rate_limit_exceeded` with the typed errors above instead of the raw axios error.
-  Other 429s on them, and every 429 on any other call, are unchanged.
+  Other 429s on them, and every 429 on any other call, are unchanged. Code that caught these two
+  429s as an `AxiosError` (`error.response.status === 429`) now gets a `PassflowError` subclass:
+  read `error.status` and `error.id` instead. This holds for TOTP challenges too.
 - These need Passflow server v0.114.0 or later.
 
 ### Version 0.38.0

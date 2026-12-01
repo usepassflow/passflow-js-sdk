@@ -14,8 +14,13 @@ export * from './api';
 export { CLIAuthAPI } from './api/cli-auth';
 // Re-export Two-Factor Authentication types (explicitly for clarity)
 export type {
+  AddressChangeProof,
+  AddressChangeProofResponse,
   CLIAuthCompleteRequest,
   CLIAuthStatusResponse,
+  PassflowProfileUpdate,
+  RegisteredTwoFactorMethodsQuery,
+  TwoFactorCodeMethod,
   TwoFactorCompletionOptions,
   TwoFactorConfirmRequest,
   TwoFactorConfirmResponse,
@@ -26,6 +31,8 @@ export type {
   TwoFactorErrorCode,
   TwoFactorPolicy,
   TwoFactorPreferredMethodResponse,
+  TwoFactorRecoveryCodesByCodeCompleteResponse,
+  TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryRequest,
   TwoFactorRecoveryResponse,
   TwoFactorRegenerateRequest,

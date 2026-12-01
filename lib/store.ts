@@ -133,7 +133,12 @@ export type PassflowOperation =
   | '2fa.trusted-devices.revoke'
   | '2fa.preferred-method.read'
   | '2fa.preferred-method.set'
-  | '2fa.preferred-method.clear';
+  | '2fa.preferred-method.clear'
+  | '2fa.recovery-codes.start'
+  | '2fa.recovery-codes.complete'
+  // profile
+  | 'profile.update'
+  | 'profile.address-proof';
 
 /**
  * Error payload interface for structured error information

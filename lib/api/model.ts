@@ -9,6 +9,7 @@ import type { AxiosRequestConfig } from 'axios';
 import type { PlatformAdapter } from '../platform';
 import type { RefreshCoordination } from '../refresh/types';
 import type { Tokens } from '../types';
+import type { UpgradeChallenge } from '../upgrade/challenge';
 import type { UpgradeAssertion, UpgradeFactor } from '../upgrade/factors';
 
 export type RequestOptions<D> = {
@@ -54,6 +55,8 @@ export enum PassflowEndpointPaths {
   completeAddUserPasskey = `${PassflowEndpointPaths.userPasskey}/add/complete`,
   userSessions = '/user/sessions',
   userSessionsRevokeOthers = `${PassflowEndpointPaths.userSessions}/revoke-others`,
+  userProfile = '/user/profile',
+  AddressChangeProof = '/v2/user/address-change/proof',
   joinInvitation = '/user/tenant/join',
   tenantPath = '/user/tenant',
   invitationsPath = '/user/tenant/:tenantID/invitations',
@@ -421,6 +424,61 @@ export class PassflowPasswordChangeRequiredError extends PassflowError {
   constructor(error: PassflowResponseError['error'], options?: { cause?: unknown }) {
     super(error, options);
     this.name = 'PassflowPasswordChangeRequiredError';
+  }
+}
+
+/** Id of the 429 a code send answers with when the user's monthly text quota is spent. */
+export const TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID = 'error.2fa.sms.quota.exceeded';
+/** Id of the 429 a code send answers with when the app's send limit or the challenge budget is spent. */
+export const TWO_FACTOR_SEND_LIMIT_ERROR_ID = 'error.2fa.rate_limit_exceeded';
+/** Id of the 403 recovery-code setup answers with below level 2. */
+export const RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID = 'error.2fa.recovery_codes.step_up_required';
+/** Id of the 403 a profile save answers with when a change of email or phone number needs a proof. */
+export const ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID = 'error.user.address.change.proof.required';
+
+/**
+ * No code was sent: the user's monthly text quota is spent (429). Use another method or try again
+ * next month.
+ */
+export class PassflowSmsQuotaExceededError extends PassflowError {
+  constructor(error: PassflowResponseError['error'], options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowSmsQuotaExceededError';
+  }
+}
+
+/** No code was sent: the app's send limit or the challenge budget is spent (429). */
+export class PassflowSendLimitError extends PassflowError {
+  /** Seconds to wait, from `Retry-After`; undefined when the server sent none. */
+  readonly retryAfter?: number;
+
+  constructor(error: PassflowResponseError['error'], retryAfter?: number, options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowSendLimitError';
+    this.retryAfter = retryAfter;
+  }
+}
+
+/**
+ * Recovery codes need a session at level 2 (403). Step up to `challenge`, or sign in again, then
+ * repeat the call.
+ */
+export class PassflowRecoveryCodesStepUpRequiredError extends PassflowError {
+  /** The RFC 9470 challenge; at least `{ acrValues: '2', requiredLevel: 2, status: 403 }`. */
+  readonly challenge: UpgradeChallenge;
+
+  constructor(error: PassflowResponseError['error'], challenge: UpgradeChallenge, options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowRecoveryCodesStepUpRequiredError';
+    this.challenge = challenge;
+  }
+}
+
+/** A change of email or phone number needs a proof the save did not carry (403). */
+export class PassflowAddressChangeProofRequiredError extends PassflowError {
+  constructor(error: PassflowResponseError['error'], options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowAddressChangeProofRequiredError';
   }
 }
 
@@ -1263,6 +1321,11 @@ export type TwoFactorEnrollmentResponse = {
    * Absent when the user has none, and from servers that do not send it.
    */
   account_hint?: string;
+  /**
+   * With `enrollment: 'unavailable'`: the only way on is an email or phone number the user has not
+   * verified yet.
+   */
+  verify_address?: boolean;
 };
 
 /** POST /auth/2fa/enrollment/email-link */
@@ -1405,12 +1468,20 @@ export type TwoFactorSetupMagicLinkSession = {
  */
 export type TwoFactorMethod = 'totp' | 'email_otp' | 'sms_otp' | 'passkey' | 'push_fcm' | 'push_webpush' | 'recovery_codes';
 
+/** The second factors that send a code to the user's email or phone. */
+export type TwoFactorCodeMethod = 'email_otp' | 'sms_otp';
+
 /**
  * Challenge Request for v2 2FA flow
  */
 export interface TwoFactorChallengeRequest {
   first_factor_method?: string;
   trust_device?: boolean;
+  /**
+   * Send a new code. The answer has a new `challenge_id` and the previous code stops working.
+   * Without it, a live code of this sign-in is answered again and nothing is sent.
+   */
+  resend?: boolean;
 }
 
 /**
@@ -1428,7 +1499,10 @@ export interface TwoFactorChallengeResponse {
   /** Other methods the user can switch to. Absent when there are none. */
   alternative_methods?: TwoFactorMethod[];
   expires_at: string;
-  code_sent_to?: string; // Masked email/phone for OTP
+  /** The masked email or phone the code went to. Emailed and texted codes only. */
+  code_sent_to?: string;
+  /** Minutes the code stays valid, whole and at least 1. Emailed and texted codes only. */
+  expires_in_minutes?: number;
   webauthn_options?: unknown; // For passkey
   /** Digits in the TOTP code. TOTP challenges only. */
   totp_digits?: 6 | 8;
@@ -1486,7 +1560,38 @@ export interface RegisteredTwoFactorMethod {
   created_at?: string;
   updated_at?: string;
   last_used_at?: string;
+  /** The highest acr a step-up with this factor reaches; `''` without a session. */
+  reaches_acr_max?: '1' | '2' | '3' | '';
+  /** `true` when the client asks for a challenge first (every method but totp and recovery_codes). */
+  requires_prepare?: boolean;
+  /** The masked email or phone for `email_otp` / `sms_otp`; `''` otherwise. */
+  code_sent_to_hint?: string;
+  /** `true` on the first item. */
+  recommended?: boolean;
 }
+
+/** Query of GET /v2/user/2fa/methods. Keys left undefined are not sent. */
+export type RegisteredTwoFactorMethodsQuery = {
+  purpose?: 'two_factor' | 'upgrade';
+  required_acr?: string;
+  /** Seconds. */
+  max_age?: number;
+};
+
+/** POST /v2/user/2fa/setup/start with method `recovery_codes` and a code method as `via`. */
+export type TwoFactorRecoveryCodesByCodeStartResponse = {
+  setup_id: string;
+  method: 'recovery_codes';
+  /** The masked email or phone the code went to. */
+  code_sent_to: string;
+};
+
+/** POST /v2/user/2fa/setup/complete with method `recovery_codes`. The codes are shown once. */
+export type TwoFactorRecoveryCodesByCodeCompleteResponse = {
+  confirmed: boolean;
+  /** The new codes; they replace any older ones. */
+  recovery_codes: string[];
+};
 
 /**
  * Alternative Method Request
@@ -1494,7 +1599,49 @@ export interface RegisteredTwoFactorMethod {
 export interface TwoFactorAlternativeRequest {
   challenge_id: string;
   method: TwoFactorMethod;
+  /** Send a new code; the answer has a new `challenge_id` and the previous code stops working. */
+  resend?: boolean;
 }
+
+// ============================================
+// Profile and address change
+// ============================================
+
+/** POST /v2/user/address-change/proof: a code went to the user's current address. */
+export type AddressChangeProofResponse = {
+  challenge_id: string;
+  /** The masked email or phone the code went to. */
+  code_sent_to: string;
+};
+
+/**
+ * What a profile save that changes `email` or `phone_number` carries. An emailed or texted code
+ * names the `challenge_id` of `requestAddressChangeProof`; a TOTP or recovery code needs none. A
+ * recovery code is spent by the change.
+ */
+export type AddressChangeProof =
+  | { method: TwoFactorCodeMethod; challenge_id: string; code: string }
+  | { method: 'totp' | 'recovery_codes'; code: string; challenge_id?: never };
+
+/** The fields a user can write with PATCH /user/profile. Only the keys present are written. */
+export type PassflowProfileUpdate = {
+  username?: string;
+  email?: string;
+  phone_number?: string;
+  given_name?: string;
+  family_name?: string;
+  middle_name?: string;
+  nickname?: string;
+  preferred_username?: string;
+  profile?: string;
+  picture?: string;
+  website?: string;
+  gender?: string;
+  /** RFC 3339 date-time. */
+  birthday?: string;
+  timezone?: string;
+  locale?: string;
+};
 
 // ============================================
 // CLI Authentication Types

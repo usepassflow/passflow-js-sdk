@@ -3,17 +3,22 @@ import type { RegistrationResponseJSON } from '@simplewebauthn/browser';
 import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
-import { AxiosClient } from './axios-client';
+import { AxiosClient, withSendRefusals } from './axios-client';
 import {
+  AddressChangeProof,
+  AddressChangeProofResponse,
   OS,
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowPasskeyRegisterPayload,
   PassflowPasskeyStart,
+  PassflowProfileUpdate,
   PassflowRevokeOtherSessionsResponse,
+  PassflowSessionUser,
   PassflowSuccessResponse,
   PassflowUserPasskey,
   PassflowUserSessionList,
+  TwoFactorCodeMethod,
 } from './model';
 
 export class UserAPI {
@@ -87,6 +92,30 @@ export class UserAPI {
   revokeOtherUserSessions(): Promise<PassflowRevokeOtherSessionsResponse> {
     return this.axiosClient.post<PassflowRevokeOtherSessionsResponse, undefined>(
       PassflowEndpointPaths.userSessionsRevokeOthers,
+    );
+  }
+
+  /**
+   * Send a code to the user's current verified email or phone, to prove an address change with
+   * POST /v2/user/address-change/proof
+   */
+  requestAddressChangeProof(method: TwoFactorCodeMethod): Promise<AddressChangeProofResponse> {
+    return this.axiosClient.post<AddressChangeProofResponse, { method: TwoFactorCodeMethod }>(
+      PassflowEndpointPaths.AddressChangeProof,
+      { method },
+      withSendRefusals(),
+    );
+  }
+
+  /**
+   * Write the given profile fields; `proof` goes along only when given
+   * PATCH /user/profile
+   */
+  updateProfile(patch: PassflowProfileUpdate, proof?: AddressChangeProof): Promise<PassflowSessionUser> {
+    return this.axiosClient.patch<PassflowSessionUser, PassflowProfileUpdate & { proof?: AddressChangeProof }>(
+      PassflowEndpointPaths.userProfile,
+      { ...patch, ...(proof ? { proof } : {}) },
+      withSendRefusals(),
     );
   }
 }

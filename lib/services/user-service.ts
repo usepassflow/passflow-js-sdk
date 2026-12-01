@@ -1,8 +1,13 @@
 import {
+  AddressChangeProof,
+  AddressChangeProofResponse,
   getOSFromDeviceType,
+  PassflowProfileUpdate,
   PassflowRevokeOtherSessionsResponse,
+  PassflowSessionUser,
   PassflowSuccessResponse,
   PassflowUserSession,
+  TwoFactorCodeMethod,
   UserAPI,
 } from '../api';
 import type { PlatformAdapter } from '../platform';
@@ -100,6 +105,25 @@ export class UserService {
    */
   signOutOtherSessions(): Promise<PassflowRevokeOtherSessionsResponse> {
     return this.userAPI.revokeOtherUserSessions();
+  }
+
+  /**
+   * Send a code to the user's current email or phone, to prove an address change with
+   * @param method Where the code goes
+   * @returns Promise with the challenge id and the masked address
+   */
+  requestAddressChangeProof(method: TwoFactorCodeMethod): Promise<AddressChangeProofResponse> {
+    return this.userAPI.requestAddressChangeProof(method);
+  }
+
+  /**
+   * Write the given profile fields
+   * @param patch The fields to write
+   * @param proof Needed when the patch changes email or phone_number
+   * @returns Promise with the saved user
+   */
+  updateProfile(patch: PassflowProfileUpdate, proof?: AddressChangeProof): Promise<PassflowSessionUser> {
+    return this.userAPI.updateProfile(patch, proof);
   }
 }
 

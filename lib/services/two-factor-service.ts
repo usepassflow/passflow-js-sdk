@@ -1,13 +1,17 @@
 import {
   RegisteredTwoFactorMethod,
+  RegisteredTwoFactorMethodsQuery,
   TwoFactorAlternativeRequest,
   TwoFactorChallengeRequest,
   TwoFactorChallengeResponse,
+  TwoFactorCodeMethod,
   TwoFactorCompletionOptions,
   TwoFactorConfirmResponse,
   TwoFactorDisableResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
+  TwoFactorRecoveryCodesByCodeCompleteResponse,
+  TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryResponse,
   TwoFactorRegenerateResponse,
   TwoFactorSetupLinkResponse,
@@ -673,13 +677,37 @@ export class TwoFactorService {
   }
 
   /**
-   * Get registered 2FA methods for current user
+   * Get registered 2FA methods for current user, in the order sign-in challenges them.
+   * `query` narrows the answer to a purpose; without it the request is the plain list.
    */
-  async getRegisteredMethods(): Promise<RegisteredTwoFactorMethod[]> {
+  async getRegisteredMethods(query?: RegisteredTwoFactorMethodsQuery): Promise<RegisteredTwoFactorMethod[]> {
     try {
-      return await this.twoFactorApi.getRegisteredMethods();
+      return await this.twoFactorApi.getRegisteredMethods(query);
     } catch (error) {
       this.emitErrorAndThrow(error, '2fa.methods.registered', 'Get registered 2FA methods');
+    }
+  }
+
+  /**
+   * Send a code to the user's verified email or phone, to issue recovery codes with.
+   * Needs a session at level 2; below it rejects with `PassflowRecoveryCodesStepUpRequiredError`.
+   */
+  async startRecoveryCodesByCode(via: TwoFactorCodeMethod): Promise<TwoFactorRecoveryCodesByCodeStartResponse> {
+    try {
+      return await this.twoFactorApi.startRecoveryCodesByCode(via);
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.recovery-codes.start', 'Start recovery codes by code');
+    }
+  }
+
+  /**
+   * Exchange the sent code for new recovery codes. They replace any older ones and are shown once.
+   */
+  async completeRecoveryCodesByCode(setupId: string, code: string): Promise<TwoFactorRecoveryCodesByCodeCompleteResponse> {
+    try {
+      return await this.twoFactorApi.completeRecoveryCodesByCode(setupId, code);
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.recovery-codes.complete', 'Complete recovery codes by code');
     }
   }
 

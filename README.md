@@ -2,6 +2,37 @@
 
 ## Changelog
 
+### Version 0.39.0
+
+- Added: emailed and texted second-factor codes (`email_otp`, `sms_otp`). `resend` on
+  `TwoFactorChallengeRequest` and `TwoFactorAlternativeRequest` sends a new code (new
+  `challenge_id`, the previous code stops working); without it a live code is answered again and
+  nothing is sent. `expires_in_minutes` on `TwoFactorChallengeResponse`, next to `code_sent_to`.
+  `verify_address` on `TwoFactorEnrollmentResponse`. See
+  [docs/two-factor-codes.md](docs/two-factor-codes.md).
+- Added: `PassflowSmsQuotaExceededError` (429 `error.2fa.sms.quota.exceeded`) and
+  `PassflowSendLimitError` (429 `error.2fa.rate_limit_exceeded`, with `retryAfter` in seconds) on
+  the calls that send a code, with the ids exported as `TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID` and
+  `TWO_FACTOR_SEND_LIMIT_ERROR_ID`.
+- Added: recovery codes for a user whose factor is an emailed or texted code:
+  `passflow.twoFactor.startRecoveryCodesByCode(via)` and
+  `passflow.twoFactor.completeRecoveryCodesByCode(setupId, code)`. Below level 2 they reject with
+  `PassflowRecoveryCodesStepUpRequiredError` (403 `error.2fa.recovery_codes.step_up_required`,
+  `RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID`), whose `challenge` holds the level to step up to.
+- Added: `requestAddressChangeProof(method)` and `updateProfile(patch, proof?)` (`PATCH
+  /user/profile`), the `AddressChangeProof` and `PassflowProfileUpdate` types, and
+  `PassflowAddressChangeProofRequiredError` (403 `error.user.address.change.proof.required`,
+  `ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID`).
+- Added: `getRegisteredMethods(query?)` takes an optional `{ purpose, required_acr, max_age }`
+  query, and `RegisteredTwoFactorMethod` carries `reaches_acr_max`, `requires_prepare`,
+  `code_sent_to_hint` and `recommended`.
+- Added: the `Error` operations `2fa.recovery-codes.start`, `2fa.recovery-codes.complete`,
+  `profile.update` and `profile.address-proof`.
+- Changed: `requestChallenge` and `switchToAlternative` reject a 429 `error.2fa.sms.quota.exceeded`
+  or `error.2fa.rate_limit_exceeded` with the typed errors above instead of the raw axios error.
+  Other 429s on them, and every 429 on any other call, are unchanged.
+- These need Passflow server v0.114.0 or later.
+
 ### Version 0.38.0
 
 - Added: `getDeviceId()` returns the id that identifies this browser or device to Passflow, the
@@ -1059,8 +1090,15 @@ switch (enrollment) {
 - **The sign-in is over** on a 401 `error.tfa.token.invalid` or `error.otp.already.used`: sign in again.
 - **Rate limits are per user.** `sendTwoFactorSetupLink`, `beginTwoFactorEnrollment`,
   `requestChallenge` and `switchToAlternative` share 3 requests in 5 minutes, then a 10-minute
-  lockout. `confirmTwoFactorEnrollment` and `verifyTwoFactor` share 5 in 15 minutes. These 429s
-  reject with the raw axios error (`error.response.status`).
+  lockout. `confirmTwoFactorEnrollment` and `verifyTwoFactor` share 5 in 15 minutes. On
+  `requestChallenge` and `switchToAlternative`, a 429 `error.2fa.rate_limit_exceeded` rejects with
+  `PassflowSendLimitError` (`retryAfter` in seconds) and a 429 `error.2fa.sms.quota.exceeded` with
+  `PassflowSmsQuotaExceededError`. Every other 429 rejects with the raw axios error
+  (`error.response.status`).
+- **Emailed and texted codes.** `email_otp` and `sms_otp` challenges carry `code_sent_to` and
+  `expires_in_minutes`; `resend: true` sends a new code. Recovery codes for these users, the
+  address-change proof and the discovery fields are in
+  [docs/two-factor-codes.md](docs/two-factor-codes.md).
 - **The emailed link.** Call `validateTwoFactorSetupMagicLink(token)` on its page. While that session
   is active, `getTwoFactorStatus`, `beginTwoFactorSetup` and `confirmTwoFactorSetup` run on it instead
   of the stored session, and a correct confirm ends it. A used link reads as error code `ALREADY_USED`.
@@ -1369,6 +1407,35 @@ A password sign-in for a user who must change the password first rejects with
 `PassflowPasswordChangeRequiredError` (a `PassflowError`, status 403, id
 `error.api.password.change.required`, exported as `PASSWORD_CHANGE_REQUIRED_ERROR_ID`). No token
 comes with it.
+
+### Code send refused
+
+A call that sends a code (`requestChallenge`, `switchToAlternative`, `startRecoveryCodesByCode`,
+`completeRecoveryCodesByCode`, `requestAddressChangeProof`, `updateProfile`) can be refused with 429:
+
+- `PassflowSmsQuotaExceededError` (id `error.2fa.sms.quota.exceeded`,
+  `TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID`): the user's monthly text quota is spent. Offer another
+  method.
+- `PassflowSendLimitError` (id `error.2fa.rate_limit_exceeded`, `TWO_FACTOR_SEND_LIMIT_ERROR_ID`):
+  the app's send limit is spent. `retryAfter` is the seconds to wait, or `undefined` when the server
+  sent no `Retry-After`.
+
+Any other 429 on these calls rejects with the raw axios error, as on every other call.
+
+### Recovery codes step-up required
+
+`startRecoveryCodesByCode` and `completeRecoveryCodesByCode` below level 2 reject with
+`PassflowRecoveryCodesStepUpRequiredError` (status 403, id
+`error.2fa.recovery_codes.step_up_required`, `RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID`), unless an
+installed step-up handles it. Its `challenge` is the RFC 9470 challenge, at least
+`{ acrValues: '2', requiredLevel: 2, status: 403 }`. Step up or sign in again, then repeat the call.
+
+### Address change proof required
+
+`updateProfile` that changes `email` or `phone_number` without a proof that holds rejects with
+`PassflowAddressChangeProofRequiredError` (status 403, id
+`error.user.address.change.proof.required`, `ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID`). Get a code
+with `requestAddressChangeProof`, or use a TOTP or recovery code, and save again with the proof.
 
 ### Service unavailable
 

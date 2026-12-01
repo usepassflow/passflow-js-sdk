@@ -2,16 +2,18 @@ import type { AxiosRequestConfig } from 'axios';
 import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
-import { AxiosClient, withOwnBearer } from './axios-client';
+import { AxiosClient, withOwnBearer, withSendRefusals } from './axios-client';
 import {
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowError,
   pathWithParams,
   RegisteredTwoFactorMethod,
+  RegisteredTwoFactorMethodsQuery,
   TwoFactorAlternativeRequest,
   TwoFactorChallengeRequest,
   TwoFactorChallengeResponse,
+  TwoFactorCodeMethod,
   TwoFactorConfirmRequest,
   TwoFactorConfirmResponse,
   TwoFactorDisableRequest,
@@ -19,6 +21,8 @@ import {
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
   TwoFactorPreferredMethodResponse,
+  TwoFactorRecoveryCodesByCodeCompleteResponse,
+  TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryRequest,
   TwoFactorRecoveryResponse,
   TwoFactorRegenerateRequest,
@@ -389,11 +393,17 @@ export class TwoFactorApiClient {
   }
 
   /**
-   * Get registered 2FA methods for current user
+   * Get registered 2FA methods for current user, in the order sign-in challenges them
    * GET /v2/user/2fa/methods
+   *
+   * Only the query keys that are not `undefined` are sent; without any, the request has no query.
    */
-  async getRegisteredMethods(): Promise<RegisteredTwoFactorMethod[]> {
-    const response = await this.axiosClient.get<RegisteredMethodsResponse>(PassflowEndpointPaths.TwoFactorMethodsRegistered);
+  async getRegisteredMethods(query?: RegisteredTwoFactorMethodsQuery): Promise<RegisteredTwoFactorMethod[]> {
+    const params = Object.fromEntries(Object.entries(query ?? {}).filter(([, value]) => value !== undefined));
+    const response = await this.axiosClient.get<RegisteredMethodsResponse>(
+      PassflowEndpointPaths.TwoFactorMethodsRegistered,
+      Object.keys(params).length > 0 ? { params } : undefined,
+    );
     return response?.registered_methods ?? [];
   }
 
@@ -423,6 +433,30 @@ export class TwoFactorApiClient {
   }
 
   /**
+   * Send a code to the user's verified email or phone, to issue recovery codes with
+   * POST /v2/user/2fa/setup/start
+   *
+   * Needs a session at level 2.
+   */
+  startRecoveryCodesByCode(via: TwoFactorCodeMethod): Promise<TwoFactorRecoveryCodesByCodeStartResponse> {
+    return this.axiosClient.post<
+      TwoFactorRecoveryCodesByCodeStartResponse,
+      { method: 'recovery_codes'; via: TwoFactorCodeMethod }
+    >(PassflowEndpointPaths.TwoFactorSetupStart, { method: 'recovery_codes', via }, withSendRefusals());
+  }
+
+  /**
+   * Exchange the sent code for new recovery codes, which replace any older ones
+   * POST /v2/user/2fa/setup/complete
+   */
+  completeRecoveryCodesByCode(setupId: string, code: string): Promise<TwoFactorRecoveryCodesByCodeCompleteResponse> {
+    return this.axiosClient.post<
+      TwoFactorRecoveryCodesByCodeCompleteResponse,
+      { method: 'recovery_codes'; setup_id: string; code: string }
+    >(PassflowEndpointPaths.TwoFactorSetupComplete, { method: 'recovery_codes', setup_id: setupId, code }, withSendRefusals());
+  }
+
+  /**
    * Remove registered 2FA method
    * DELETE /v2/user/2fa/methods/:id
    */
@@ -440,7 +474,7 @@ export class TwoFactorApiClient {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorChallengeRequest>(
       PassflowEndpointPaths.TwoFactorChallenge,
       payload,
-      bearer(tfaToken),
+      withSendRefusals(bearer(tfaToken)),
     );
   }
 
@@ -469,7 +503,7 @@ export class TwoFactorApiClient {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorAlternativeRequest>(
       PassflowEndpointPaths.TwoFactorAlternative,
       payload,
-      bearer(tfaToken),
+      withSendRefusals(bearer(tfaToken)),
     );
   }
 

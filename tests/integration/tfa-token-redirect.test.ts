@@ -5,7 +5,8 @@
  * The token is adopted for the TwoFactorService, nothing is saved as a
  * session, and the fragment leaves the URL.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { URLSearchParams as NodeURLSearchParams } from 'node:url';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Passflow } from '../../lib/passflow';
 import { PassflowEvent } from '../../lib/store';
 import { TEST_CONFIG, VALID_ACCESS_TOKEN } from '../helpers/fixtures';
@@ -103,5 +104,26 @@ describe('handleTokensRedirect — #tfa_token fragment', () => {
     await passflow.verifyTwoFactor('123456', { trustDevice: true });
 
     expect(verify).toHaveBeenCalledWith({ code: '123456', tfa_token: TFA_TOKEN, trust_device: true });
+  });
+
+  describe('with the platform URLSearchParams', () => {
+    // tests/setup.ts keeps parameters in a Map, which cannot hold a repeated key.
+    const mocked = globalThis.URLSearchParams;
+    beforeEach(() => {
+      globalThis.URLSearchParams = NodeURLSearchParams as unknown as typeof URLSearchParams;
+    });
+    afterEach(() => {
+      globalThis.URLSearchParams = mocked;
+    });
+
+    test('repeated and empty params survive in the query and the fragment', () => {
+      landOn('?a=1&a=2&empty=&user_state=x&user_state=y', `#tfa_token=${TFA_TOKEN}&tab=1&tab=2&e=`);
+      const passflow = new Passflow({ ...TEST_CONFIG, parseQueryParams: false });
+
+      passflow.handleTokensRedirect();
+
+      expect(passflow.isTwoFactorVerificationRequired()).toBe(true);
+      expect(replaceState).toHaveBeenCalledWith({}, expect.anything(), '/callback?a=1&a=2&empty=#tab=1&tab=2&e=');
+    });
   });
 });

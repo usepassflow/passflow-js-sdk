@@ -6,7 +6,8 @@
 
 - Changed: a sign-in that lands with `#tfa_token=` also removes `user_state` from the address bar,
   as the token and federated landings do. Nothing reads it after that landing: `verifyTwoFactor`
-  uses the adopted token.
+  uses the adopted token. The landing now re-serialises the query through `URLSearchParams`, as the
+  other landings do: a bare `flag` becomes `flag=`, and `%20` becomes `+`.
 
 ### Version 0.39.3
 

@@ -213,7 +213,7 @@ export class TwoFactorService {
 
   /**
    * Confirm 2FA setup on the sign-in itself (`direct`). The sign-in stays pending:
-   * show the recovery codes, then `verify` with the same code finishes it.
+   * show the recovery codes, then `verify` with the next authenticator code finishes it.
    */
   async confirmEnrollment(code: string): Promise<TwoFactorConfirmResponse> {
     this.assertTotpCode(code);

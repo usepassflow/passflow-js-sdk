@@ -2,6 +2,13 @@
 
 ## Changelog
 
+### Version 0.39.3
+
+- Fixed: a sign-in that lands with tokens in the URL also removes `user_state` from the address
+  bar, as the federated landing already did.
+- Docs: after `confirmTwoFactorEnrollment`, `verifyTwoFactor` takes the next authenticator code; the
+  server accepts each code only once.
+
 ### Version 0.39.2
 
 - Added: `challenge` on `PassflowSmsQuotaExceededError` and `PassflowSendLimitError`
@@ -1023,7 +1030,7 @@ switch (enrollment) {
   case "direct": { // no factor, no validated email: enrol on this sign-in
     const setup = await passflow.beginTwoFactorEnrollment(); // setup.secret, setup.qr_code (base64 PNG)
     const { recovery_codes } = await passflow.confirmTwoFactorEnrollment(code); // show these once
-    await passflow.verifyTwoFactor(code); // the same code finishes the sign-in
+    await passflow.verifyTwoFactor(nextCode); // the next authenticator code finishes the sign-in
     break;
   }
   case "unavailable": // no way to enrol here: tell the user to contact the administrator
@@ -1180,8 +1187,8 @@ const handleRedirect = () => {
 };
 ```
 
-`handleTokensRedirect()` returns nothing. It removes the tokens (and their `state`) from the URL at
-once; the other query and fragment params stay. Core accepts URL tokens only for apps in Simple mode:
+`handleTokensRedirect()` returns nothing. It removes the tokens (and their `state`), `client_challenge`
+and `user_state` from the URL at once; the other query and fragment params stay. Core accepts URL tokens only for apps in Simple mode:
 it reads the app settings first, and an app in SDK mode, an instance with no app id, or a failed read
 ends in `Error` with operation `tokens.from-url` and code `TOKENS_IN_URL_NOT_ALLOWED`, with nothing
 saved. For a Simple app it then verifies the tokens in the background before saving them: each signature against the keys at

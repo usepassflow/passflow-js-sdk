@@ -901,7 +901,7 @@ export class Passflow {
   /**
    * Adopts a `#tfa_token=` fragment: the 2FA token goes to the TwoFactorService
    * through `TwoFactorRequired`, exactly as a password sign-in's does, and the
-   * fragment is stripped from the URL. Nothing is saved as a session.
+   * token and `user_state` leave the URL. Nothing is saved as a session.
    *
    * @returns true when the URL carried a 2FA token
    */
@@ -913,7 +913,10 @@ export class Passflow {
 
     hashParams.delete('tfa_token');
     const rest = hashParams.toString();
-    this.platform.replaceUrl(currentUrl.pathname + currentUrl.search + (rest ? `#${rest}` : ''));
+    const query = new URLSearchParams(currentUrl.search);
+    query.delete('user_state');
+    const search = query.toString();
+    this.platform.replaceUrl(currentUrl.pathname + (search ? `?${search}` : '') + (rest ? `#${rest}` : ''));
 
     if (!isValidJWTFormat(tfaToken)) {
       const errorPayload: OperationErrorPayload = {

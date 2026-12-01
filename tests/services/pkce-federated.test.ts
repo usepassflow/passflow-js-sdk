@@ -412,7 +412,7 @@ describe('federated redirect landing', () => {
     expect(h.sdk.isTwoFactorVerificationRequired()).toBe(true);
     expect(h.of(PassflowEvent.TwoFactorRequired)).toHaveLength(1);
     expect(h.url().hash).toBe('#tab=security');
-    expect(h.url().searchParams.get('user_state')).toBe('keep');
+    expect(h.url().searchParams.get('user_state')).toBeNull();
     noSession(h);
   });
 

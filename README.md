@@ -6,7 +6,9 @@
 
 - Changed: errors the SDK passes on carry no request data. A rejected `AxiosError` that reaches the
   caller, or the `Error` event as `originalError`, keeps its url, method, status and answer; its
-  `config` has no `data` and no headers, and `request` is `undefined`.
+  `config` has no `data` and no headers, and `request` is `undefined`. A credential in the request
+  path is replaced by a placeholder in the error's url and in `PassflowError.location`
+  (`/auth/2fa-setup/:token`, `/cli/auth/status/:sessionId`).
 - Docs: `PassflowSendLimitError` on `updateProfile` can also come from the proof check.
 
 ### Version 0.39.0

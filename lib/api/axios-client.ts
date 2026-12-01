@@ -154,17 +154,37 @@ const serviceUnavailable = (e: AxiosError, status: number): PassflowError => {
   );
 };
 
+/** Paths whose last segment is a credential, with the placeholder that stands for it in an error. */
+const CREDENTIAL_PATHS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/(\/auth\/2fa-setup\/)[^/?#]+/g, '$1:token'],
+  [/(\/cli\/auth\/status\/)[^/?#]+/g, '$1:sessionId'],
+];
+
+/** `url` with every credential path segment replaced by its placeholder. */
+export const withoutPathCredentials = (url: string): string =>
+  CREDENTIAL_PATHS.reduce((result, [pattern, placeholder]) => result.replace(pattern, placeholder), url);
+
 /**
- * An `AxiosError` as the SDK passes it on: its `config` (also on `response`) is a copy without the
- * request body and headers, and the request objects are gone. The url, method, the SDK's own config
- * keys, the status and the answer stay. The request's own config object is not changed, so a retry or
- * a replay still sends the whole request. Anything else is returned as it is.
+ * An error as the SDK passes it on. An `AxiosError`'s `config` (also on `response`) is a copy without
+ * the request body and headers, and the request objects are gone; the url, method, the SDK's own
+ * config keys, the status and the answer stay. A credential in the url, in the `AxiosError`'s config
+ * or in a `PassflowError`'s `location`, is replaced by a placeholder. The request's own config object
+ * is not changed, so a retry or a replay still sends the whole request. Anything else is returned as
+ * it is.
  */
 export const withoutRequestData = (error: unknown): unknown => {
+  if (error instanceof PassflowError) {
+    error.location = withoutPathCredentials(error.location);
+    return error;
+  }
   if (!axios.isAxiosError(error)) return error;
   if (error.config) {
-    const { data: _data, headers: _headers, ...rest } = error.config;
-    const config = { ...rest, headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
+    const { data: _data, headers: _headers, url, ...rest } = error.config;
+    const config = {
+      ...rest,
+      ...(url === undefined ? {} : { url: withoutPathCredentials(url) }),
+      headers: new AxiosHeaders(),
+    } as InternalAxiosRequestConfig;
     error.config = config;
     if (error.response) error.response.config = config;
   }

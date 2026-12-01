@@ -6,7 +6,8 @@
  */
 import axios, { type AxiosAdapter, AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { Passflow, PassflowEvent } from '../../lib/index';
+import { AxiosClient } from '../../lib/api/axios-client';
+import { Passflow, PassflowError, PassflowEvent } from '../../lib/index';
 import { TEST_CONFIG, VALID_TOKENS } from '../helpers/fixtures';
 
 const CONFIG = {
@@ -146,4 +147,53 @@ describe.each(cases)('$label failing with an untyped error', ({ route, secrets, 
       expect(sent[0]?.headers.get('Authorization')).toBeTruthy();
     },
   );
+});
+
+describe('a credential in the request path stays out of the error', () => {
+  const SECRET = 'link-secret-4f2a9c';
+
+  function client(answer: 'passflow-404' | 'untyped-429') {
+    const sent: string[] = [];
+    const adapter: AxiosAdapter = async (config) => {
+      sent.push(axios.getUri(config));
+      const path = new URL(axios.getUri(config)).pathname;
+      const status = answer === 'passflow-404' ? 404 : 429;
+      const data =
+        answer === 'passflow-404'
+          ? { error: { id: 'error.not.found', status, message: 'Not found.', location: path, time: '2026-12-01T00:00:00Z' } }
+          : { error: { id: 'error.unrelated.limit', status, message: 'Slow down.', time: '2026-12-01T00:00:00Z' } };
+      const response = { config, data, headers: new AxiosHeaders(), status, statusText: '' };
+      throw new AxiosError('HTTP ' + status, AxiosError.ERR_BAD_REQUEST, config, {}, response);
+    };
+    const create = axios.create.bind(axios);
+    vi.spyOn(axios, 'create').mockImplementation((config) => create({ ...config, adapter }));
+    return { api: new AxiosClient(CONFIG), sent };
+  }
+
+  test.each([
+    ['/auth/2fa-setup/' + SECRET, '/auth/2fa-setup/:token'],
+    ['/cli/auth/status/' + SECRET, '/cli/auth/status/:sessionId'],
+  ])('%s: a PassflowError location and an AxiosError url hold the placeholder', async (path, placeholder) => {
+    const typed = client('passflow-404');
+    const passflowError = await rejection(typed.api.get(path));
+    expect(passflowError).toBeInstanceOf(PassflowError);
+    expect((passflowError as PassflowError).location).toBe(placeholder);
+    expect(JSON.stringify(passflowError)).not.toContain(SECRET);
+    expect(typed.sent).toEqual([CONFIG.url + path]);
+
+    vi.restoreAllMocks();
+    const raw = client('untyped-429');
+    const axiosError = await rejection(raw.api.post(path, { any: 'body' }));
+    expect(axios.isAxiosError(axiosError)).toBe(true);
+    expect((axiosError as AxiosError).config?.url).toBe(placeholder);
+    expect(JSON.stringify((axiosError as AxiosError).toJSON())).not.toContain(SECRET);
+    // The request that went out kept its path.
+    expect(raw.sent).toEqual([CONFIG.url + path]);
+  });
+
+  test('a path without a credential is kept as it is', async () => {
+    const { api } = client('passflow-404');
+    const error = await rejection(api.get('/user/passkey/passkey-1'));
+    expect((error as PassflowError).location).toBe('/user/passkey/passkey-1');
+  });
 });

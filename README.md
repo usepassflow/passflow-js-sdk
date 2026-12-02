@@ -6,7 +6,8 @@
 
 - Added: `login_hint` on `PassflowFederatedAuthPayload`, the email the user typed. The federated
   start sends it, in the GET query or the POST body, for a `conn_<connection_id>` provider only;
-  PKCE and the landing are unchanged. A server that does not forward it yet ignores it.
+  PKCE and the landing are unchanged. It needs Passflow server v0.136.9 or later; an older server
+  ignores it.
 - Added: `logOut()` resolves with `{ samlLogoutUrl }` when the logout answer carries
   `saml_logout_url` (a SAML connection with SP-initiated logout), after the local session is
   cleared; `{}` otherwise. `logOut({ followSamlLogout: true })` also navigates there. Without the

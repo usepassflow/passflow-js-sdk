@@ -107,7 +107,7 @@ This is the form a sign-in button should use on a PKCE app: only these flows kee
 `login_hint` passes the email the user typed to the identity provider, so it need not ask again.
 It goes in the start's query (GET) or body (POST) for a `conn_<connection_id>` provider only; a
 social provider never sends it, and `enterpriseStart` and `createEnterpriseAuthUrl` do not take it.
-A server older than the one that forwards it ignores the field.
+It needs Passflow server v0.136.9 or later; an older server ignores the field.
 
 ```typescript
 passflow.federatedAuthWithRedirect({

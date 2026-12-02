@@ -2,6 +2,17 @@
 
 ## Changelog
 
+### Version 0.40.0
+
+- Added: `login_hint` on `PassflowFederatedAuthPayload`, the email the user typed. The federated
+  start sends it, in the GET query or the POST body, for a `conn_<connection_id>` provider only;
+  PKCE and the landing are unchanged. A server that does not forward it yet ignores it.
+- Added: `logOut()` resolves with `{ samlLogoutUrl }` when the logout answer carries
+  `saml_logout_url` (a SAML connection with SP-initiated logout), after the local session is
+  cleared; `{}` otherwise. `logOut({ followSamlLogout: true })` also navigates there. Without the
+  option nothing new navigates. `PassflowLogoutResponse.saml_logout_url` and `LogOutResult` are
+  new types. See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
+
 ### Version 0.39.4
 
 - Changed: a sign-in that lands with `#tfa_token=` also removes `user_state` from the address bar,
@@ -477,6 +488,10 @@ not run then. A sign-in made in the app itself never navigates.
 ```javascript
 await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-out" });
 ```
+
+A session from a SAML connection can also end at the identity provider: `logOut()` resolves with
+`{ samlLogoutUrl }` when the server returns one, and `logOut({ followSamlLogout: true })` goes there.
+See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
 
 ### Quick Passwordless Authentication
 

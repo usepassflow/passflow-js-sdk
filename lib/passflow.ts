@@ -75,6 +75,7 @@ import {
   AuthService,
   InvitationService,
   type LogOutOptions,
+  type LogOutResult,
   TenantService,
   TokenCacheService,
   TwoFactorService,
@@ -1400,9 +1401,18 @@ export class Passflow {
    * sign-in landed on. Code after `await logOut()` may then not run. A sign-in made in the app
    * itself never navigates.
    *
+   * A session from a SAML connection with SP-initiated logout also has a session at the identity
+   * provider. The server then answers with its logout address, returned as `samlLogoutUrl` after
+   * the local session is cleared. With `followSamlLogout: true` the page goes there after the one
+   * `SignOut`; otherwise nothing navigates for it. A hosted sign-in's `/oidc/end_session` visit
+   * takes precedence over it.
+   *
    * @param options.postLogoutRedirectUri - where to return after a hosted sign-out; must match one
    * of the app's registered redirect URLs
-   * @returns Promise that resolves when sign-out is complete
+   * @param options.followSamlLogout - navigate to the SAML identity provider's logout address when
+   * the server returns one
+   * @returns `{ samlLogoutUrl }` when the server returned the identity provider's logout address,
+   * `{}` otherwise
    * @throws {PassflowError} If sign-out request fails
    *
    * @example
@@ -1416,11 +1426,12 @@ export class Passflow {
    * }
    * ```
    */
-  async logOut(options: LogOutOptions = {}): Promise<void> {
+  async logOut(options: LogOutOptions = {}): Promise<LogOutResult> {
     try {
       const endSessionUrl = this.authService.hostedEndSessionUrl(options.postLogoutRedirectUri);
       // Under the refresh lock: logs out the newest token, deletes storage, clears the cache.
-      const userId = await this.authService.logOut();
+      const { userId, samlLogoutUrl } = await this.authService.logOut();
+      const leaveTo = endSessionUrl ?? (options.followSamlLogout ? samlLogoutUrl : undefined);
       try {
         this.twoFactorService.clearPartialAuthState();
         // Exactly one SignOut, after the cache is cleared; also when the session had already ended.
@@ -1429,8 +1440,9 @@ export class Passflow {
       } finally {
         // A hosted sign-in also left a session on the hosted login; only a visit there ends it.
         // The record it is built from is already deleted, so it goes even when app code threw.
-        if (endSessionUrl) this.platform.navigateTo(endSessionUrl);
+        if (leaveTo) this.platform.navigateTo(leaveTo);
       }
+      return samlLogoutUrl ? { samlLogoutUrl } : {};
     } catch (error) {
       this.handleError(error, 'log-out', 'Log out');
     }

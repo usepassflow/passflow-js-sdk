@@ -104,6 +104,35 @@ as `federated.redirect` or `federated.popup` follows. See [pkce-sign-in.md](pkce
 
 This is the form a sign-in button should use on a PKCE app: only these flows keep the verifier.
 
+`login_hint` passes the email the user typed to the identity provider, so it need not ask again.
+It goes in the start's query (GET) or body (POST) for a `conn_<connection_id>` provider only; a
+social provider never sends it, and `enterpriseStart` and `createEnterpriseAuthUrl` do not take it.
+A server older than the one that forwards it ignores the field.
+
+```typescript
+passflow.federatedAuthWithRedirect({
+  provider: `conn_${connectionId}`,
+  redirect_url: window.location.origin,
+  login_hint: email,
+});
+```
+
+## Single logout (SAML)
+
+For a session from a SAML connection with SP-initiated logout, the server's logout answer carries
+`saml_logout_url`, the identity provider's logout address. `logOut()` resolves with it as
+`{ samlLogoutUrl }` once the local session is cleared and `SignOut` has run, and with `{}`
+otherwise. Only an http or https address is returned.
+
+Nothing navigates by default. `logOut({ followSamlLogout: true })` sends the browser there, so the
+identity provider ends its session too; code after `await logOut()` may then not run. After a
+hosted sign-in the `/oidc/end_session` visit goes first and the SAML address is only returned.
+
+```typescript
+const { samlLogoutUrl } = await passflow.logOut();
+if (samlLogoutUrl) showSignedOutOfAppOnly(samlLogoutUrl); // or logOut({ followSamlLogout: true })
+```
+
 ## Start as a POST
 
 `enterpriseStart(payload, options?)` sends, with credentials:

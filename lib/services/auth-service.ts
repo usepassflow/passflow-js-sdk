@@ -121,6 +121,22 @@ export type LogOutOptions = {
    * user on the Passflow server's start page. Default: the address the hosted sign-in landed on.
    */
   postLogoutRedirectUri?: string;
+  /**
+   * When the logout answer carries `saml_logout_url` (a session from a SAML connection with
+   * SP-initiated logout), send the browser there after the local sign-out, so the identity
+   * provider ends its session too. Default false: the URL is only returned. A hosted sign-in's
+   * `/oidc/end_session` visit takes precedence; the URL is still returned then.
+   */
+  followSamlLogout?: boolean;
+};
+
+/** What `logOut()` resolves with. */
+export type LogOutResult = {
+  /**
+   * The SAML identity provider's logout address, when the server returned one: an http or https
+   * URL. The local session is already cleared; visiting it ends the session at the provider.
+   */
+  samlLogoutUrl?: string;
 };
 
 /** How this instance's refresh controller coordinates (architecture §3.3, §3.4). */
@@ -151,6 +167,22 @@ function federatedStartAddress(authUrl: string): string {
     throw new Error('The federated start returned an address that is not http or https');
   }
   return authUrl;
+}
+
+/** `value` when it is an http or https URL; undefined otherwise. */
+function httpAddress(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const { protocol } = new URL(value);
+    return protocol === 'https:' || protocol === 'http:' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The login hint of a federated start: sent only for an enterprise connection, `conn_<id>`. */
+function connectionLoginHint(payload: { provider?: string; login_hint?: string }): string | undefined {
+  return payload.provider?.startsWith('conn_') ? payload.login_hint : undefined;
 }
 
 /**
@@ -1279,18 +1311,20 @@ export class AuthService {
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
-   * @returns the `sub` of the session that ended, when known
+   * @returns the `sub` of the session that ended, when known, and the SAML identity provider's
+   * logout address when the logout answer carried one
    */
-  async logOut(): Promise<string | undefined> {
+  async logOut(): Promise<{ userId?: string; samlLogoutUrl?: string }> {
     const userId = this.refresh.identity();
+    let samlLogoutUrl: string | undefined;
     await this.refresh.signOut(async (newest) => {
-      await this.callLogoutApi(newest);
+      samlLogoutUrl = await this.callLogoutApi(newest);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();
       this.clearLocalSession();
     });
-    return userId;
+    return { userId, samlLogoutUrl };
   }
 
   /**
@@ -1326,8 +1360,12 @@ export class AuthService {
     return `${this.url.replace(/\/+$/, '')}/oidc/end_session?${new URLSearchParams(params)}`;
   }
 
-  /** The logout API call. Server-side cleanup is best effort: every failure is ignored. */
-  private async callLogoutApi(newestRefreshToken: string | undefined): Promise<void> {
+  /**
+   * The logout API call. Server-side cleanup is best effort: every failure is ignored.
+   *
+   * @returns the answer's `saml_logout_url` when it is an http or https URL
+   */
+  private async callLogoutApi(newestRefreshToken: string | undefined): Promise<string | undefined> {
     // BFF mode: call BFF logout endpoint to clear httpOnly cookies
     if (this.tokenDeliveryManager.isBFFMode() && this.tokenExchangeConfig?.logoutUrl) {
       try {
@@ -1338,7 +1376,7 @@ export class AuthService {
       } catch (_error) {
         // Network error during logout - ignore and continue with local cleanup
       }
-      return;
+      return undefined;
     }
     // Regular mode: cookie mode sends no token (the server reads the HttpOnly cookie); JSON mode
     // sends the newest stored refresh token, read under the lock.
@@ -1349,8 +1387,10 @@ export class AuthService {
       if (response.status !== 'ok') {
         throw new Error('Logout failed');
       }
+      return httpAddress(response.saml_logout_url);
     } catch (_error) {
       // Logout API call failed - ignore and continue with local cleanup
+      return undefined;
     }
   }
 
@@ -1800,9 +1840,10 @@ export class AuthService {
 
   /** The body of a POST federated start: the same fields the GET start sends as query parameters. */
   private federatedStartBody(
-    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'> & { provider?: string },
     scopes: string[],
   ): PassflowFederatedStartBody {
+    const loginHint = connectionLoginHint(payload);
     return {
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
       scopes,
@@ -1813,6 +1854,7 @@ export class AuthService {
       ...(payload.code_challenge ? { code_challenge: payload.code_challenge } : {}),
       ...(payload.code_challenge_method ? { code_challenge_method: payload.code_challenge_method } : {}),
       ...(payload.state ? { state: payload.state } : {}),
+      ...(loginHint ? { login_hint: loginHint } : {}),
     };
   }
 
@@ -1830,10 +1872,11 @@ export class AuthService {
 
   /** The query of a GET start: the same fields `federatedStartBody` sends in a POST, as strings. */
   private federatedStartQuery(
-    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'> & { provider?: string },
     scopes: string[],
     appId: string,
   ): Record<string, string> {
+    const loginHint = connectionLoginHint(payload);
     return {
       scopes: scopes.join(' '),
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
@@ -1845,6 +1888,7 @@ export class AuthService {
       ...(payload.code_challenge_method ? { code_challenge_method: payload.code_challenge_method } : {}),
       ...(payload.state ? { state: payload.state } : {}),
       ...(payload.parent_challenge_id ? { parent_challenge_id: payload.parent_challenge_id } : {}),
+      ...(loginHint ? { login_hint: loginHint } : {}),
     };
   }
 

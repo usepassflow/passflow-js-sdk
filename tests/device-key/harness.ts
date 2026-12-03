@@ -5,6 +5,7 @@
  */
 import 'fake-indexeddb/auto';
 import { createHash, webcrypto } from 'node:crypto';
+import { setTimeout as realDelay } from 'node:timers/promises';
 import { URLSearchParams as NativeURLSearchParams } from 'node:url';
 import axios, { type AxiosAdapter, AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { IDBFactory } from 'fake-indexeddb';
@@ -151,11 +152,16 @@ export async function settle(rounds = 30): Promise<void> {
   }
 }
 
-/** Yields until `check` holds; fails the test when it never does. No wall-clock wait. */
-export async function until(check: () => boolean | Promise<boolean>, rounds = 400): Promise<void> {
+/**
+ * Yields until `check` holds; fails the test when it never does. Returns as soon as it holds.
+ * WebCrypto signs on a worker thread, so a proof takes real time, not a number of event-loop
+ * turns: each round yields one real millisecond (node:timers, untouched by fake timers), for
+ * about 5 s at most.
+ */
+export async function until(check: () => boolean | Promise<boolean>, rounds = 5000): Promise<void> {
   for (let i = 0; i < rounds; i += 1) {
     if (await check()) return;
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await realDelay(1);
     if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
   }
   expect(await check(), 'the observable result never settled').toBe(true);

@@ -32,6 +32,14 @@ export class UserAPI {
     this.axiosClient.setAppId(appId);
   }
 
+  /**
+   * Enrols this browser's device key for the signed-in session: `proof` is a `use: "enrol"` device
+   * proof. Answers 200 (the current key) or 201 (a new key replaced the device's old one).
+   */
+  enrolDeviceKey(body: { proof: string; key_storage: 'software' }): Promise<unknown> {
+    return this.axiosClient.post<unknown, typeof body>(PassflowEndpointPaths.userDeviceKey, body);
+  }
+
   getUserPasskeys() {
     return this.axiosClient.get<PassflowUserPasskey[]>(PassflowEndpointPaths.userPasskey);
   }

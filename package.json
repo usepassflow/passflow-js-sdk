@@ -1,7 +1,7 @@
 {
   "name": "@passflow/core",
   "description": "Passflow JS SDK",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -55,6 +55,7 @@
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.0.5",
     "@vitest/ui": "^5.0.5",
+    "fake-indexeddb": "6.2.8",
     "jsdom": "^30.1.3",
     "rolldown": "~1.2.16",
     "rolldown-plugin-dts": "~0.29.0",

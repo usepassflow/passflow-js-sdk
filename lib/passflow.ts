@@ -65,6 +65,7 @@ import {
 import type { AxiosClient, AxiosUpgradeHandler } from './api/axios-client';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
+import { createDeviceKeyService, deviceKeyDbName } from './device-key';
 import { notifyError } from './error-report';
 import { PassflowOidcError, tokensInUrlNotAllowed } from './oidc';
 import type { CurrentUrlInfo, PlatformAdapter } from './platform';
@@ -234,6 +235,16 @@ export class Passflow {
       tokenKeys: () => this.storageManager.tokenKeys(),
     });
 
+    // Device-key proofs, opt-in. Never in BFF mode: the BFF holds the refresh token, so the SDK
+    // could bind a session at sign-in that the BFF cannot refresh.
+    const deviceKey =
+      config.deviceKey === true && !config.tokenExchange?.enabled
+        ? createDeviceKeyService({
+            dbName: deviceKeyDbName(config.keyStoragePrefix),
+            deviceId: () => this.deviceService.getDeviceId(),
+          })
+        : undefined;
+
     // Initialize domain services with dependencies
     this.authService = new AuthService(
       this.authApi,
@@ -260,6 +271,7 @@ export class Passflow {
       {
         coordination,
         ...(config.refreshStrikes !== undefined ? { strikes: config.refreshStrikes } : {}),
+        ...(deviceKey ? { deviceKey, enrolDeviceKeyRequest: (body) => this.userApi.enrolDeviceKey(body) } : {}),
       },
       () => this.readAppSettings(),
     );
@@ -1683,6 +1695,20 @@ export class Passflow {
     // session rejects with `error.refresh.session_ended`.
     // The refresh path reports its own failure, once (Error{refresh}); nothing is added here.
     return await this.authService.refreshToken();
+  }
+
+  /**
+   * Creates (if needed) and enrols this browser's device key for the signed-in session, which binds
+   * the session to the key. Needs `deviceKey: true` in the config and a second factor in the last
+   * 10 minutes. A sign-in that completes a second factor already enrols automatically.
+   *
+   * @throws {PassflowError} `error.device.key.step_up_required` (403) without a recent second
+   *   factor; `error.device.key.reused` (401) when the server reset the device: the key is deleted
+   *   and this tab is signed out. Every failure also emits an `Error` with operation `device-key.enrol`.
+   * @throws {Error} with the option off, in BFF mode, or without IndexedDB and WebCrypto
+   */
+  async enrolDeviceKey(): Promise<void> {
+    await this.authService.enrolDeviceKey();
   }
 
   /**

@@ -61,6 +61,8 @@ export interface SignInCompleter {
   forgetPkceSignIn(): void;
   /** Reports a finished sign-in: emits `SignIn` with these tokens, then runs the session check. */
   notifySignedIn(tokens: Tokens): Promise<void>;
+  /** Runs once the second factor's tokens are applied (device-key enrolment). Must not reject. */
+  secondFactorCompleted?(): Promise<void>;
 }
 
 /** Error with optional id field */
@@ -510,6 +512,7 @@ export class TwoFactorService {
     } else {
       await this.signInCompleter?.applyTokens(completed);
     }
+    await this.signInCompleter?.secondFactorCompleted?.();
 
     this.clearPartialAuthState();
     return completed;

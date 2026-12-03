@@ -95,6 +95,7 @@ export type PassflowOperation =
   | 'log-out'
   | 'reset'
   | 'anti-bot.token'
+  | 'device-key.enrol'
   // settings, passkeys, tenants, invitations
   | 'settings.app'
   | 'settings.all'

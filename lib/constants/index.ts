@@ -11,6 +11,8 @@ export const DEVICE_TYPE_HEADER_KEY = 'X-Passflow-DeviceType';
 export const ANTI_BOT_HEADER_KEY = 'X-Passflow-Anti-Bot';
 /** Set to `1` on requests an agent tool sends (`PassflowAuthOptions.agentTool`). */
 export const AGENT_TOOL_HEADER_KEY = 'X-Passflow-Agent-Tool';
+/** A device-key proof (compact JWS) on sign-in and refresh requests, with `PassflowConfig.deviceKey`. */
+export const DEVICE_PROOF_HEADER_KEY = 'X-Passflow-Device-Proof';
 /** The `action` a token provider receives; a reCAPTCHA score key must be executed with it. */
 export const ANTI_BOT_ACTION = 'passflow_auth';
 

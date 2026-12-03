@@ -9,6 +9,7 @@
  *
  * | # | Match (first wins)                          | Kind      |
  * |---|---------------------------------------------|-----------|
+ * | 0 | id starting with `error.device.`            | auth, terminal |
  * | 1 | id `error.token.blocked`                    | blocked   |
  * | 2 | id in {@link REFRESH_AUTH_FAILURE_IDS}       | auth      |
  * | 3 | status 429                                  | transient |
@@ -16,12 +17,16 @@
  * | 5 | status >= 500                               | transient |
  * | 6 | status 400-499                              | auth      |
  *
+ * Row 0 is a device-key failure (`PassflowConfig.deviceKey`): the key was reused or retired, the
+ * proof is missing, or the SDK could not build one. It ends the session at once, without strikes.
+ *
  * A superseded outcome is not a classification: the credential fence decides it before an error
  * reaches this table. Upgrade commits are never classified.
  *
  * @module refresh/classify
  */
 
+import { isDeviceErrorId } from '../device-key';
 import { JITTER_RATIO, MAX_RETRY_AFTER_MS, RETRY_SCHEDULE_MS } from './constants';
 import type { RefreshFailureKind } from './types';
 
@@ -40,6 +45,8 @@ export const REFRESH_AUTH_FAILURE_IDS: readonly string[] = Object.freeze([
 
 export interface RefreshFailureClass {
   kind: RefreshFailureKind;
+  /** Auth failures only: ends the session at once, whatever the strike count (§2.6 row 0). */
+  terminal?: true;
   /** The HTTP status read, when there was one. */
   status?: number;
   /** The engine error id read, when there was one. */
@@ -93,6 +100,11 @@ function httpStatus(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599 ? value : undefined;
 }
 
+/** The engine error id of a failed request: `PassflowError.id`, else the axios body's `error.id`. */
+export function engineErrorId(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null ? errorId(error as ErrorShape) : undefined;
+}
+
 function errorId(e: ErrorShape): string | undefined {
   if (typeof e.id === 'string' && e.id !== '') return e.id;
   const data = e.response?.data;
@@ -117,6 +129,7 @@ export function classifyRefreshFailure(error: unknown, now: number = Date.now())
   if (status !== undefined) read.status = status;
   if (id !== undefined) read.id = id;
 
+  if (isDeviceErrorId(id)) return { kind: 'auth', terminal: true, ...read };
   if (id === BLOCKED_REFRESH_TOKEN_ID) return { kind: 'blocked', ...read };
   if (id !== undefined && REFRESH_AUTH_FAILURE_IDS.includes(id)) return { kind: 'auth', ...read };
   if (status !== undefined && status >= 400 && status <= 499 && status !== 429) return { kind: 'auth', ...read };

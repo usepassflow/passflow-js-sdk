@@ -30,7 +30,11 @@ import {
   TokenExchangeConfig,
   type UpgradeRefreshField,
 } from '../api';
+import type { RefreshDeviceArg } from '../api/auth';
 import { DeviceService } from '../device';
+import { DeviceKeyErrorId, type DeviceKeyService, isDeviceErrorId } from '../device-key';
+import { refreshChallengeOf } from '../device-key/proof';
+import { DEVICE_KEY_UNSUPPORTED_MESSAGE } from '../device-key/service';
 import { notifyError } from '../error-report';
 import {
   confidentialClientMessage,
@@ -44,6 +48,7 @@ import {
 } from '../oidc';
 import { createPkcePair, type PkcePair } from '../pkce';
 import { type AuthCallbackResult, type CurrentUrlInfo, type PlatformAdapter, PopupClosedError, webAdapter } from '../platform';
+import { engineErrorId } from '../refresh/classify';
 import {
   createRefreshController,
   type RefreshController,
@@ -66,6 +71,9 @@ import { TokenCacheService } from './token-cache-service';
 
 /** The trailing options argument of an `AuthAPI` call, left out entirely when there are none. */
 const optionArg = (options?: PassflowAuthOptions): [] | [PassflowAuthOptions] => (options ? [options] : []);
+
+/** The body of `POST /user/device/key`. */
+export type DeviceKeyEnrolBody = { proof: string; key_storage: 'software' };
 
 /** The proof key of a PKCE sign-in that is waiting on its second factor. */
 type PendingPkceSignIn = {
@@ -150,6 +158,10 @@ export type AuthServiceRefreshOptions = {
   coordination: ResolvedCoordination;
   /** `PassflowConfig.refreshStrikes`; the controller resolves the default. */
   strikes?: number;
+  /** Set with `PassflowConfig.deviceKey` only (never in BFF mode): proofs at sign-in and refresh. */
+  deviceKey?: DeviceKeyService;
+  /** `POST /user/device/key`; needed with `deviceKey`. */
+  enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody) => Promise<unknown>;
 };
 
 const PENDING_PKCE_STORAGE_KEY = 'passflow_2fa_pkce';
@@ -268,6 +280,10 @@ export class AuthService {
    */
   readonly refresh: RefreshController;
 
+  /** The device key, with `PassflowConfig.deviceKey` only. Undefined: no device-key code runs. */
+  private readonly deviceKey?: DeviceKeyService;
+  private readonly enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody) => Promise<unknown>;
+
   constructor(
     private authApi: AuthAPI,
     private deviceService: DeviceService,
@@ -290,6 +306,8 @@ export class AuthService {
     private readAppSettings?: () => Promise<AppSettings | undefined>,
   ) {
     this.tokenExchangeConfig = tokenExchangeConfig;
+    this.deviceKey = refreshOptions.deviceKey;
+    this.enrolDeviceKeyRequest = refreshOptions.enrolDeviceKeyRequest;
     this.tokenDeliveryManager = new TokenDeliveryManager(storageManager);
     this.setBffModeIfConfigured();
 
@@ -471,6 +489,11 @@ export class AuthService {
     // Store CSRF token if present (cookie mode)
     if (response.csrf_token) {
       this.storageManager.setCsrfToken(response.csrf_token);
+    }
+
+    // What a cookie-mode refresh signs its device proof over.
+    if (this.deviceKey && response.refresh_challenge) {
+      this.storageManager.setRefreshChallenge(response.refresh_challenge);
     }
   }
 
@@ -857,12 +880,12 @@ export class AuthService {
 
     try {
       const pkce = await this.startPkce();
-      const answer = await this.authApi.signIn(
-        pkce ? { ...payload, code_challenge: pkce.challenge } : payload,
-        deviceId,
-        os,
-        ...optionArg(options),
-      );
+      const signInPayload = pkce ? { ...payload, code_challenge: pkce.challenge } : payload;
+      // Without a proof the call carries exactly the arguments it always did.
+      const proof = await this.signInProof();
+      const answer = proof
+        ? await this.authApi.signIn(signInPayload, deviceId, os, options, proof)
+        : await this.authApi.signIn(signInPayload, deviceId, os, ...optionArg(options));
       if (this.handleEmailVerificationStep(answer, 'sign-in', payload.email, pkce, payload.scopes)) {
         return answer;
       }
@@ -1539,6 +1562,7 @@ export class AuthService {
       send: async ({ tokens, upgrade }) => {
         const mode = this.refreshMode();
         if (mode === 'bff') return await this.sendBffRefresh();
+        if (this.deviceKey) return await this.sendDeviceKeyRefresh(this.deviceKey, mode, tokens, upgrade);
         if (mode === 'cookie') {
           return upgrade
             ? await this.authApi.refreshToken('', this.scopes, undefined, upgrade)
@@ -1577,6 +1601,119 @@ export class AuthService {
         return id === undefined && csrf === undefined ? undefined : `${id ?? ''}\n${csrf ?? ''}`;
       },
     };
+  }
+
+  /**
+   * A JSON or cookie refresh with `PassflowConfig.deviceKey`: sent with credentials, and with a
+   * proof by the enrolled key over the refresh challenge of the token presented. JSON mode works the
+   * challenge out from the refresh token it sends; cookie mode uses the stored `refresh_challenge`
+   * of the last answer. Each call (each retry, the upgrade commit) signs a new counter value.
+   *
+   * A device error from the server, or a key that cannot be read or sign, deletes the key; the
+   * rejection carries an `error.device.*` id, which ends the session (`classify` row 0).
+   */
+  private async sendDeviceKeyRefresh(
+    deviceKey: DeviceKeyService,
+    mode: 'json' | 'cookie',
+    tokens: Tokens | undefined,
+    upgrade: UpgradeRefreshField | undefined,
+  ): Promise<PassflowAuthorizationResponse> {
+    const refresh = mode === 'json' ? (tokens?.refresh_token ?? '') : '';
+    const scopes = mode === 'json' ? (tokens?.scopes ?? this.scopes) : this.scopes;
+    const access = mode === 'json' ? tokens?.access_token : undefined;
+    let device: RefreshDeviceArg = {};
+    if (deviceKey.supported) {
+      try {
+        const jti =
+          mode === 'json' ? refresh && (await refreshChallengeOf(refresh)) : this.storageManager.getRefreshChallenge();
+        const proof = jti ? await deviceKey.proof('refresh', jti) : undefined;
+        if (proof) device = { proof };
+      } catch (error) {
+        await deviceKey.clear().catch(() => undefined);
+        throw new PassflowError(
+          {
+            id: DeviceKeyErrorId.proofUnavailable,
+            message: 'The device key could not sign the refresh. Sign in again.',
+            status: 0,
+            location: PassflowEndpointPaths.refresh,
+            time: new Date().toISOString(),
+          },
+          { cause: error },
+        );
+      }
+    }
+    try {
+      return await this.authApi.refreshToken(refresh, scopes, access, upgrade, device);
+    } catch (error) {
+      if (isDeviceErrorId(engineErrorId(error))) await deviceKey.clear().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * A `use: "sign_in"` proof over a new challenge, when the device key is enrolled; undefined
+   * otherwise. A failed challenge request or signature also answers undefined: the sign-in goes on
+   * without a proof and the key stays.
+   */
+  private async signInProof(): Promise<string | undefined> {
+    const deviceKey = this.deviceKey;
+    if (!deviceKey || !this.appId) return undefined;
+    try {
+      if (!(await deviceKey.isEnrolled())) return undefined;
+      const { challenge } = await this.authApi.deviceChallenge();
+      return await deviceKey.proof('sign_in', challenge);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Creates this browser's device key when there is none and enrols it for the signed-in session:
+   * a challenge, a `use: "enrol"` proof, `POST /user/device/key`. The server needs a second factor
+   * in the last 10 minutes (else 403 `error.device.key.step_up_required`).
+   *
+   * Any failure emits one `Error` (operation `device-key.enrol`) and rejects. On
+   * `error.device.key.reused` the server has reset the device and ended the session: the key is
+   * deleted and this tab signs out (`SignOut`) first.
+   */
+  async enrolDeviceKey(): Promise<void> {
+    try {
+      const deviceKey = this.deviceKey;
+      const enrol = this.enrolDeviceKeyRequest;
+      if (!deviceKey || !enrol) throw new Error('Device keys are off: set deviceKey: true in the Passflow config');
+      if (!deviceKey.supported) throw new Error(DEVICE_KEY_UNSUPPORTED_MESSAGE);
+      const { challenge } = await this.authApi.deviceChallenge();
+      const proof = await deviceKey.enrolProof(challenge);
+      await enrol({ proof, key_storage: 'software' });
+      await deviceKey.markEnrolled();
+    } catch (error) {
+      const id = engineErrorId(error);
+      if (id === DeviceKeyErrorId.keyReused) {
+        await this.deviceKey?.clear().catch(() => undefined);
+        const userId = this.resetSession();
+        this.subscribeStore.notify(
+          PassflowEvent.SignOut,
+          userId === undefined ? { origin: 'this-tab' } : { origin: 'this-tab', userId },
+        );
+      }
+      notifyError(this.subscribeStore, {
+        operation: 'device-key.enrol',
+        message: error instanceof Error ? error.message : 'Device key enrolment failed',
+        originalError: error,
+        code: id,
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * Called by `TwoFactorService` once a sign-in's second factor has completed and its tokens are
+   * applied: enrols the device key, which also binds the new session to it. A failure is already
+   * reported as an `Error` event and does not change the sign-in's result.
+   */
+  async secondFactorCompleted(): Promise<void> {
+    if (!this.deviceKey) return;
+    await this.enrolDeviceKey().catch(() => undefined);
   }
 
   /** The BFF refresh endpoint. A non-OK answer becomes a `PassflowError`; a network failure rejects as is. */
@@ -1795,13 +1932,11 @@ export class AuthService {
       const webauthn = await this.platform.passkeys.startAuthentication(publicKey);
       if (!webauthn) throw new Error('Passkey authentication was not completed');
 
-      const answer = await this.authApi.passkeyAuthenticateComplete(
-        webauthn,
-        deviceId,
-        challenge_id,
-        !this.appId,
-        ...optionArg(options),
-      );
+      // Fetched after the ceremony, so the short-lived challenge cannot expire while the user picks a passkey.
+      const proof = await this.signInProof();
+      const answer = proof
+        ? await this.authApi.passkeyAuthenticateComplete(webauthn, deviceId, challenge_id, !this.appId, options, proof)
+        : await this.authApi.passkeyAuthenticateComplete(webauthn, deviceId, challenge_id, !this.appId, ...optionArg(options));
       if (this.handlePendingSecondFactor(answer, undefined, pkce, payload.scopes)) {
         return answer;
       }

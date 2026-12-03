@@ -2,7 +2,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import type { AxiosRequestConfig } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
-import { AGENT_TOOL_HEADER_KEY, APP_ID_HEADER_KEY, AUTHORIZATION_HEADER_KEY } from '../constants';
+import { AGENT_TOOL_HEADER_KEY, APP_ID_HEADER_KEY, AUTHORIZATION_HEADER_KEY, DEVICE_PROOF_HEADER_KEY } from '../constants';
 
 import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
@@ -11,6 +11,7 @@ import { markUpgradeTransaction } from '../upgrade/markers';
 import { type AxiosAntiBotHandler, AxiosClient } from './axios-client';
 import {
   type AntiBotChallenge,
+  type DeviceChallengeResponse,
   OS,
   PassflowAdminEndpointPaths,
   PassflowAuthOptions,
@@ -109,6 +110,13 @@ const callConfig = (
   };
 };
 
+/** `config` with the device-proof header added; `config` itself when there is no proof. */
+const withDeviceProof = (config: AxiosRequestConfig | undefined, proof: string | undefined): AxiosRequestConfig | undefined =>
+  proof ? { ...config, headers: { ...config?.headers, [DEVICE_PROOF_HEADER_KEY]: proof } } : config;
+
+/** What a refresh sends for device keys: credentials always, and the proof header when there is a proof. */
+export type RefreshDeviceArg = { proof?: string };
+
 export class AuthAPI {
   protected axiosClient: AxiosClient;
 
@@ -137,6 +145,18 @@ export class AuthAPI {
       );
     } catch (error) {
       throw toPlainError(error, PassflowEndpointPaths.antiBotChallenge, 'error.anti_bot.challenge', TRY_AGAIN_LATER_MESSAGE);
+    }
+  }
+
+  /**
+   * A one-use challenge for an enrol or sign-in device proof, for this app. Rejects only with a
+   * `PassflowError`.
+   */
+  async deviceChallenge(): Promise<DeviceChallengeResponse> {
+    try {
+      return await this.axiosClient.post<DeviceChallengeResponse, undefined>(PassflowEndpointPaths.deviceChallenge);
+    } catch (error) {
+      throw toPlainError(error, PassflowEndpointPaths.deviceChallenge, 'error.device.challenge', TRY_AGAIN_LATER_MESSAGE);
     }
   }
 
@@ -216,12 +236,17 @@ export class AuthAPI {
    * vocabulary, which is indistinguishable from an expired session on the
    * response alone; the marker is what tells the response interceptor not to
    * invalidate the session over a mistyped digit.
+   *
+   * `device` is passed with `PassflowConfig.deviceKey` only: the request then goes with
+   * credentials (so a browser that registered a DBSC session sends its cookie), and with the
+   * device-proof header when `device.proof` is set.
    */
   refreshToken(
     refreshToken: string,
     scopes: string[],
     accessToken?: string,
     upgrade?: UpgradeRefreshField,
+    device?: RefreshDeviceArg,
   ): Promise<PassflowAuthorizationResponse> {
     const payload = {
       access: accessToken,
@@ -231,11 +256,19 @@ export class AuthAPI {
       ...(upgrade ? { upgrade } : {}),
     };
 
-    const config: AxiosRequestConfig = {
-      headers: {
-        [AUTHORIZATION_HEADER_KEY]: `Bearer ${refreshToken}`,
-      },
-    };
+    const config: AxiosRequestConfig = device
+      ? {
+          headers: {
+            [AUTHORIZATION_HEADER_KEY]: `Bearer ${refreshToken}`,
+            ...(device.proof ? { [DEVICE_PROOF_HEADER_KEY]: device.proof } : {}),
+          },
+          withCredentials: true,
+        }
+      : {
+          headers: {
+            [AUTHORIZATION_HEADER_KEY]: `Bearer ${refreshToken}`,
+          },
+        };
 
     return this.axiosClient.post<PassflowAuthorizationResponse, typeof payload>(
       PassflowEndpointPaths.refresh,
@@ -244,11 +277,13 @@ export class AuthAPI {
     );
   }
 
+  /** `deviceProof`: a `use: "sign_in"` device proof, sent as `X-Passflow-Device-Proof`. */
   signIn(
     payload: PassflowSignInPayload,
     deviceId: string,
     os: OS,
     options?: PassflowAuthOptions,
+    deviceProof?: string,
   ): Promise<PassflowAuthorizationResponse> {
     const defaultPayload: PassflowSignInExtendedPayload = {
       ...payload,
@@ -258,7 +293,10 @@ export class AuthAPI {
     return this.axiosClient.post<PassflowAuthorizationResponse, PassflowSignInExtendedPayload>(
       PassflowEndpointPaths.signin,
       defaultPayload,
-      callConfig(SIGN_IN_REQUEST_CONFIG, 'sign-in', payload.email ?? payload.phone ?? payload.username, options),
+      withDeviceProof(
+        callConfig(SIGN_IN_REQUEST_CONFIG, 'sign-in', payload.email ?? payload.phone ?? payload.username, options),
+        deviceProof,
+      ),
     );
   }
 
@@ -559,12 +597,14 @@ export class AuthAPI {
     );
   }
 
+  /** `deviceProof`: a `use: "sign_in"` device proof, sent as `X-Passflow-Device-Proof`. */
   passkeyAuthenticateComplete(
     passkeyData: AuthenticationResponseJSON,
     deviceId: string,
     challengeId: string,
     isAdmin = false,
     options?: PassflowAuthOptions,
+    deviceProof?: string,
   ): Promise<PassflowAuthorizationResponse> {
     const payload: PassflowPasskeyAuthenticatePayload = {
       challenge_id: challengeId,
@@ -579,7 +619,7 @@ export class AuthAPI {
     return this.axiosClient.post<PassflowAuthorizationResponse, PassflowPasskeyAuthenticatePayload>(
       endpoint,
       payload,
-      callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options),
+      withDeviceProof(callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options), deviceProof),
     );
   }
 

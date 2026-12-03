@@ -81,6 +81,13 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   thread, or a token from `setAntiBotTokenProvider`). A bot-friendly or unknown bot mode sends the same
   requests as before. Contract: `docs/anti-bot.md`.
 
+### Device keys
+- `lib/device-key/`: with `deviceKey: true` (never in BFF mode) a non-extractable ES256 key in IndexedDB
+  signs `X-Passflow-Device-Proof` on sign-in and on every refresh attempt (counter from one atomic
+  IndexedDB transaction); enrolment after a second factor; `/auth/refresh` goes with credentials. Any
+  `error.device.*` at refresh deletes the key and ends the session (`classify` row 0). Option off: no
+  IndexedDB, no header, `/auth/refresh` unchanged. Contract: `docs/device-key.md`.
+
 ### Event System
 - Centralized event notifications via `PassflowStore`
 - Events: signin, signout, register, error, refresh

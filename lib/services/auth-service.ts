@@ -119,6 +119,12 @@ export type LogOutOptions = {
    * After a hosted sign-in: where the hosted login sends the browser once its own session has
    * ended. It must match one of the app's registered redirect URLs; an unmatched one leaves the
    * user on the Passflow server's start page. Default: the address the hosted sign-in landed on.
+   *
+   * When set, it is also sent as `post_logout_redirect_uri` in the logout request. For a session
+   * from a SAML connection the server then returns the browser there after the identity
+   * provider's single logout, instead of its own signed-out page. The server ignores an address
+   * that is not a registered redirect URL. Needs Passflow server v0.137.1 or later; older servers
+   * ignore it.
    */
   postLogoutRedirectUri?: string;
   /**
@@ -1311,14 +1317,15 @@ export class AuthService {
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
+   * @param postLogoutRedirectUri - sent as `post_logout_redirect_uri` in the logout request when set
    * @returns the `sub` of the session that ended, when known, and the SAML identity provider's
    * logout address when the logout answer carried one
    */
-  async logOut(): Promise<{ userId?: string; samlLogoutUrl?: string }> {
+  async logOut(postLogoutRedirectUri?: string): Promise<{ userId?: string; samlLogoutUrl?: string }> {
     const userId = this.refresh.identity();
     let samlLogoutUrl: string | undefined;
     await this.refresh.signOut(async (newest) => {
-      samlLogoutUrl = await this.callLogoutApi(newest);
+      samlLogoutUrl = await this.callLogoutApi(newest, postLogoutRedirectUri);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();
@@ -1365,7 +1372,10 @@ export class AuthService {
    *
    * @returns the answer's `saml_logout_url` when it is an http or https URL
    */
-  private async callLogoutApi(newestRefreshToken: string | undefined): Promise<string | undefined> {
+  private async callLogoutApi(
+    newestRefreshToken: string | undefined,
+    postLogoutRedirectUri?: string,
+  ): Promise<string | undefined> {
     // BFF mode: call BFF logout endpoint to clear httpOnly cookies
     if (this.tokenDeliveryManager.isBFFMode() && this.tokenExchangeConfig?.logoutUrl) {
       try {
@@ -1383,7 +1393,7 @@ export class AuthService {
     const refreshToken = newestRefreshToken ?? this.storageManager.getToken(TokenType.refresh_token);
     const deviceId = this.storageManager.getDeviceId();
     try {
-      const response = await this.authApi.logOut(deviceId, refreshToken, !this.appId);
+      const response = await this.authApi.logOut(deviceId, refreshToken, !this.appId, postLogoutRedirectUri);
       if (response.status !== 'ok') {
         throw new Error('Logout failed');
       }

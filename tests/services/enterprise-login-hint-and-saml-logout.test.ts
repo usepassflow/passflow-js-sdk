@@ -146,3 +146,24 @@ describe('logOut() and saml_logout_url', () => {
     expect(h.navigations).toEqual([]);
   });
 });
+
+describe('logOut() and post_logout_redirect_uri', () => {
+  test('postLogoutRedirectUri is sent in the logout body', async () => {
+    const h = harness(NO_BOT_MODE);
+    await signedIn(h);
+    await h.sdk.logOut({ postLogoutRedirectUri: 'https://app.example/bye' });
+    const body = h.wire('/user/logout')[0]?.data;
+    expect(body).toHaveProperty('post_logout_redirect_uri', 'https://app.example/bye');
+    expect(body).toHaveProperty('refresh_token');
+    expect(h.navigations).toEqual([]);
+  });
+
+  test('without postLogoutRedirectUri the logout body has no post_logout_redirect_uri', async () => {
+    const h = harness(NO_BOT_MODE);
+    await signedIn(h);
+    await h.sdk.logOut();
+    const sent = h.wire('/user/logout');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.data).not.toHaveProperty('post_logout_redirect_uri');
+  });
+});

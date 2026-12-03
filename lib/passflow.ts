@@ -1408,7 +1408,9 @@ export class Passflow {
    * takes precedence over it.
    *
    * @param options.postLogoutRedirectUri - where to return after a hosted sign-out; must match one
-   * of the app's registered redirect URLs
+   * of the app's registered redirect URLs. When set it is also sent in the logout request, and
+   * after a SAML single logout the server returns the browser there (Passflow server v0.137.1 or
+   * later; older servers ignore it)
    * @param options.followSamlLogout - navigate to the SAML identity provider's logout address when
    * the server returns one
    * @returns `{ samlLogoutUrl }` when the server returned the identity provider's logout address,
@@ -1430,7 +1432,7 @@ export class Passflow {
     try {
       const endSessionUrl = this.authService.hostedEndSessionUrl(options.postLogoutRedirectUri);
       // Under the refresh lock: logs out the newest token, deletes storage, clears the cache.
-      const { userId, samlLogoutUrl } = await this.authService.logOut();
+      const { userId, samlLogoutUrl } = await this.authService.logOut(options.postLogoutRedirectUri);
       const leaveTo = endSessionUrl ?? (options.followSamlLogout ? samlLogoutUrl : undefined);
       try {
         this.twoFactorService.clearPartialAuthState();

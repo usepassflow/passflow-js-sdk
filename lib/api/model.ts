@@ -347,6 +347,11 @@ export type PassflowSuccessResponse = {
 
 export type PassflowLogoutResponse = {
   status: 'ok';
+  /**
+   * Where the browser goes to end the user's session at the SAML identity provider: set for a
+   * session from a SAML connection with SP-initiated logout.
+   */
+  saml_logout_url?: string;
 };
 
 /** The signed-in user, as `GET /user/me` answers: the user object itself. */
@@ -800,6 +805,7 @@ export type PassflowFederatedStartBody = {
   code_challenge?: string;
   code_challenge_method?: 'S256';
   state?: string;
+  login_hint?: string;
 };
 
 export type PassflowFederatedStartResponse = {
@@ -981,6 +987,11 @@ export type PassflowFederatedAuthPayload = {
   state?: string;
   /** The hosted login's OIDC parent sign-in, when the federated sign-in runs under one. */
   parent_challenge_id?: string;
+  /**
+   * The email the user typed, passed to the identity provider so it can skip asking again. Sent
+   * only for a `conn_<connection_id>` provider; a social provider ignores it.
+   */
+  login_hint?: string;
 };
 
 export type PassflowFederatedAuthExtendedPayload = PassflowFederatedAuthPayload & {
@@ -988,7 +999,8 @@ export type PassflowFederatedAuthExtendedPayload = PassflowFederatedAuthPayload 
 };
 
 /** An enterprise start: the federated start's fields, with the connection or email instead of a provider. */
-export type PassflowEnterpriseAuthPayload = Omit<PassflowFederatedAuthPayload, 'provider'> & PassflowEnterpriseTarget;
+export type PassflowEnterpriseAuthPayload = Omit<PassflowFederatedAuthPayload, 'provider' | 'login_hint'> &
+  PassflowEnterpriseTarget;
 
 export type PassflowValidatePayload = {
   otp: string;

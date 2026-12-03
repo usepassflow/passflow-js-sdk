@@ -291,7 +291,7 @@ describe('AuthService', () => {
     test('should call AuthAPI logOut with correct parameters', async () => {
       await authService.logOut();
 
-      expect(mockAuthApi.logOut).toHaveBeenCalledWith(mockDeviceId, mockTokens.refresh_token, false);
+      expect(mockAuthApi.logOut).toHaveBeenCalledWith(mockDeviceId, mockTokens.refresh_token, false, undefined);
     });
 
     // AuthService.logOut clears everything (cache included) and emits no SignOut;

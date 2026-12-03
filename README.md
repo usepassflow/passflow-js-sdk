@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Version 0.41.0
+### Version 0.42.0
 
 - Added: `deviceKey: true` in the `Passflow` config binds sessions to this browser. The SDK keeps a
   non-extractable ES256 key in IndexedDB (declared `software`), enrols it with
@@ -11,10 +11,21 @@
   passkey sign-in and on every `/auth/refresh` attempt, with a counter that only rises. With the
   option, `/auth/refresh` also goes with credentials, so a browser that registered DBSC sends its
   cookie. Any `error.device.*` answer at refresh (for example `error.device.key.reused`) deletes the
-  key and tokens and ends the session: `SessionExpired` plus one `Error` carrying the id. Token
+  key and tokens and ends the session: `SessionExpired` plus one `Error` carrying the id (after a
+  step-up commit, at the next refresh). Token
   answers carry `refresh_challenge`. Off by default, and ignored in BFF mode; without it the SDK
   sends exactly what it sent before. Needs Passflow server v0.137.0 or later. See
   [docs/device-key.md](docs/device-key.md).
+
+### Version 0.41.0
+
+- Added: `logOut({ postLogoutRedirectUri })` also sends the address as `post_logout_redirect_uri`
+  in the `POST /user/logout` body; without the option the body is unchanged. When the answer
+  carries `saml_logout_url`, the server sends the browser back there after the identity provider's
+  single logout instead of Passflow's signed-out page. The server checks it as `/oidc/end_session`
+  does and ignores an address that is not a registered redirect URL. Its use for the hosted
+  `/oidc/end_session` visit is unchanged. Needs Passflow server v0.137.1 or later; older servers
+  ignore it.
 
 ### Version 0.40.0
 
@@ -506,7 +517,9 @@ await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-o
 
 A session from a SAML connection can also end at the identity provider: `logOut()` resolves with
 `{ samlLogoutUrl }` when the server returns one, and `logOut({ followSamlLogout: true })` goes there.
-See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
+With `postLogoutRedirectUri` set, the logout request carries it too, and the identity provider's
+logout then returns the browser there instead of Passflow's signed-out page (Passflow server
+v0.137.1 or later; older servers ignore it). See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
 
 ### Quick Passwordless Authentication
 

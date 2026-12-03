@@ -469,8 +469,19 @@ export class AuthAPI {
     );
   }
 
-  logOut(deviceId?: string, refreshToken?: string, isAdmin = false): Promise<PassflowLogoutResponse> {
-    const payload = !isAdmin ? { refresh_token: refreshToken, device: deviceId } : undefined;
+  logOut(
+    deviceId?: string,
+    refreshToken?: string,
+    isAdmin = false,
+    postLogoutRedirectUri?: string,
+  ): Promise<PassflowLogoutResponse> {
+    const payload = !isAdmin
+      ? {
+          refresh_token: refreshToken,
+          device: deviceId,
+          ...(postLogoutRedirectUri ? { post_logout_redirect_uri: postLogoutRedirectUri } : {}),
+        }
+      : undefined;
     const endpoint = isAdmin ? PassflowAdminEndpointPaths.logout : PassflowEndpointPaths.logout;
 
     return this.axiosClient.post<PassflowLogoutResponse, typeof payload>(endpoint, payload);

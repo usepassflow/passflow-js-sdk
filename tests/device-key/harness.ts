@@ -37,18 +37,18 @@ export const dbNameFor = (prefix?: string) => (prefix ? `${prefix}_passflow_devi
 
 const SUB = 'qa-user';
 const SID = 'qa-session';
-let minted = 0;
+let issued = 0;
 
 export type Pair = { access_token: string; refresh_token: string; id_token: string; scopes: string[] };
 
 /** A token pair of one session; a higher `iat` is a newer pair of the same session. */
 export function pairAt(iat: number): Pair {
-  minted += 1;
+  issued += 1;
   const common = { sub: SUB, sid: SID, iat, aud: [APP_ID], iss: URL_BASE };
   return {
-    access_token: jwt({ ...common, exp: 4_102_444_800, jti: `access-${minted}`, type: 'access' }),
-    refresh_token: jwt({ ...common, exp: 4_102_444_800, jti: `refresh-${minted}`, type: 'refresh' }),
-    id_token: jwt({ ...common, exp: 4_102_444_800, jti: `id-${minted}`, type: 'id' }),
+    access_token: jwt({ ...common, exp: 4_102_444_800, jti: `access-${issued}`, type: 'access' }),
+    refresh_token: jwt({ ...common, exp: 4_102_444_800, jti: `refresh-${issued}`, type: 'refresh' }),
+    id_token: jwt({ ...common, exp: 4_102_444_800, jti: `id-${issued}`, type: 'id' }),
     scopes: [...SCOPES],
   };
 }
@@ -61,18 +61,18 @@ export const successorOf = (refreshToken: string): Pair => pairAt(Number(claimsO
 
 /** A cookie-delivery token answer: only the ID token travels in the body. */
 export function cookieAnswer(refreshChallenge?: string) {
-  minted += 1;
+  issued += 1;
   return {
     id_token: jwt({
       sub: SUB,
       sid: SID,
       aud: [APP_ID],
-      iat: 1_700_000_000 + minted,
+      iat: 1_700_000_000 + issued,
       exp: 4_102_444_800,
-      jti: `cookie-id-${minted}`,
+      jti: `cookie-id-${issued}`,
       type: 'id',
     }),
-    csrf_token: `csrf-${minted}`,
+    csrf_token: `csrf-${issued}`,
     token_delivery: 'cookie',
     scopes: [...SCOPES],
     ...(refreshChallenge === undefined ? {} : { refresh_challenge: refreshChallenge }),

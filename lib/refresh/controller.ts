@@ -934,7 +934,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       case 'auth': {
         strikes += 1;
         attempts += 1;
-        if (strikes >= maxStrikes) {
+        if (failure.terminal || strikes >= maxStrikes) {
           emitError('refresh', request.trigger, error, errorInfo('auth'));
           endByStrikes(request, error);
           return;

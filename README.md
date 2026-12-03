@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### Version 0.41.0
+
+- Added: `deviceKey: true` in the `Passflow` config binds sessions to this browser. The SDK keeps a
+  non-extractable ES256 key in IndexedDB (declared `software`), enrols it with
+  `POST /user/device/key` after a sign-in that completed a second factor (or when the app calls
+  `enrolDeviceKey()` after a step-up), and then sends `X-Passflow-Device-Proof` on password and
+  passkey sign-in and on every `/auth/refresh` attempt, with a counter that only rises. With the
+  option, `/auth/refresh` also goes with credentials, so a browser that registered DBSC sends its
+  cookie. Any `error.device.*` answer at refresh (for example `error.device.key.reused`) deletes the
+  key and tokens and ends the session: `SessionExpired` plus one `Error` carrying the id. Token
+  answers carry `refresh_challenge`. Off by default, and ignored in BFF mode; without it the SDK
+  sends exactly what it sent before. Needs Passflow server v0.137.0 or later. See
+  [docs/device-key.md](docs/device-key.md).
+
 ### Version 0.40.0
 
 - Added: `login_hint` on `PassflowFederatedAuthPayload`, the email the user typed. The federated

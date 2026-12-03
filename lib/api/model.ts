@@ -103,6 +103,9 @@ export enum PassflowEndpointPaths {
   // Enterprise sign-in: which connections serve an email's domain, and the start through one.
   enterpriseResolve = '/auth/enterprise/resolve',
   enterpriseStart = '/auth/enterprise/start',
+  // Device keys: a one-use challenge for an enrol or sign-in proof, and the enrolment itself.
+  deviceChallenge = '/auth/device/challenge',
+  userDeviceKey = '/user/device/key',
 }
 
 export enum PassflowAdminEndpointPaths {
@@ -208,6 +211,13 @@ export type PassflowConfig = {
    * built-in check. Without it the proof of work runs on the main thread.
    */
   antiBotWorkerUrl?: string;
+  /**
+   * Device-key proofs at sign-in and refresh. The browser keeps a non-extractable ES256 key in
+   * IndexedDB, enrols it after a second factor, and signs `X-Passflow-Device-Proof` with it;
+   * `/auth/refresh` is sent with credentials. Default false. Ignored in BFF mode (`tokenExchange`).
+   * Needs Passflow server v0.137.0 or later. See `docs/device-key.md`.
+   */
+  deviceKey?: boolean;
 };
 
 export type PassflowUpgradeConfig = {
@@ -303,6 +313,8 @@ export type PassflowAuthorizationResponse = Tokens & {
   email_verification_required?: boolean;
   /** Human-readable text from the server, e.g. "We sent a code to a***@example.com." */
   message?: string;
+  /** Base64url (no padding) SHA-256 of the refresh token issued with this answer. */
+  refresh_challenge?: string;
 };
 
 /**
@@ -771,6 +783,13 @@ export type AntiBotSettings = {
  * `POST /auth/anti-bot/challenge` and `POST /oidc/device/anti-bot/challenge`. The answer is the
  * integer `number` in `[0, max]` with `hex(SHA-256(salt + ":" + number)) === challenge`.
  */
+/** `POST /auth/device/challenge`: a one-use challenge for an enrol or sign-in device proof. */
+export type DeviceChallengeResponse = {
+  challenge: string;
+  /** Seconds the challenge stays valid. */
+  expires_in: number;
+};
+
 export type AntiBotChallenge = {
   algorithm: 'SHA-256';
   app: string;

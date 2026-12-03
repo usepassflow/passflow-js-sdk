@@ -85,6 +85,10 @@ export class StorageManager {
     return this.appKey(`${this.STORAGE_PREFIX}csrf_token`);
   }
 
+  private refreshChallengeKey(): string {
+    return this.appKey(`${this.STORAGE_PREFIX}refresh_challenge`);
+  }
+
   private deliveryModeKey(): string {
     return this.appKey(`${this.STORAGE_PREFIX}delivery_mode`);
   }
@@ -272,6 +276,7 @@ export class StorageManager {
     // The delivery mode and CSRF token are this app's own.
     this.clearDeliveryMode();
     this.clearCsrfToken();
+    this.clearRefreshChallenge();
     if (!this.appId || this.getHostedSignIn() !== undefined || !this.storage.getItem(this.hostedSignInKey())) {
       this.storage.removeItem(this.hostedSignInKey());
     }
@@ -445,6 +450,34 @@ export class StorageManager {
   clearCsrfToken(): void {
     try {
       this.storage.removeItem(this.csrfTokenKey());
+    } catch (_error) {
+      // Silently ignore storage errors
+    }
+  }
+
+  /**
+   * The `refresh_challenge` of the last token answer: what a cookie-mode refresh signs its device
+   * proof over, since the refresh token itself is out of reach in an HttpOnly cookie.
+   */
+  getRefreshChallenge(): string | undefined {
+    try {
+      return this.storage.getItem(this.refreshChallengeKey()) ?? undefined;
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  setRefreshChallenge(challenge: string): void {
+    try {
+      this.storage.setItem(this.refreshChallengeKey(), challenge);
+    } catch (_error) {
+      // Silently ignore storage errors
+    }
+  }
+
+  clearRefreshChallenge(): void {
+    try {
+      this.storage.removeItem(this.refreshChallengeKey());
     } catch (_error) {
       // Silently ignore storage errors
     }

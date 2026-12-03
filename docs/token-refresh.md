@@ -221,6 +221,7 @@ or 403, and `PassflowError` defaults a missing status to 500.
 
 | # | Match (first wins) | Kind |
 |---|---|---|
+| 0 | id starting with `error.device.` (`deviceKey: true` only; see [device-key.md](device-key.md)) | **auth**, terminal |
 | 1 | id `error.token.blocked` | **blocked** |
 | 2 | id in `REFRESH_AUTH_FAILURE_IDS`: `error.token.invalid.error`, `error.api.token.parse.error`, `error.api.user.blocked`, `error.2fa.required_by_app`, `error.validation.token.invalid.subject`, `error.not.found` (any status) | **auth** |
 | 3 | status 429 | **transient** |
@@ -234,6 +235,8 @@ count as transient.
 Effects:
 
 - **transient**: no strike, tokens kept, retry on the schedule below, no give-up.
+- **auth, terminal** (row 0): a device-key failure. The session ends at once, as at the last
+  strike, whatever the strike count: one request, no retry. The device key is already deleted.
 - **auth**: one strike, retry on the schedule while `strikes < refreshStrikes`. At the last strike
   the session ends in every tab of that session (`SessionExpired{refresh_failed}`), and the
   stored tokens are deleted only if storage still holds the dead token or an older one of its

@@ -133,6 +133,17 @@ const { samlLogoutUrl } = await passflow.logOut();
 if (samlLogoutUrl) showSignedOutOfAppOnly(samlLogoutUrl); // or logOut({ followSamlLogout: true })
 ```
 
+Where the browser lands after the identity provider's logout: `logOut({ postLogoutRedirectUri })`
+sends the address as `post_logout_redirect_uri` in the `POST /user/logout` body, and the server
+returns the browser there instead of Passflow's signed-out page. The server checks it as
+`/oidc/end_session` does: it must be one of the app's registered redirect URLs, and an address that
+is not is ignored without an error. Without the option the body has no such field. Needs Passflow
+server v0.137.1 or later; older servers ignore it.
+
+```typescript
+await passflow.logOut({ followSamlLogout: true, postLogoutRedirectUri: 'https://app.example.com/signed-out' });
+```
+
 ## Start as a POST
 
 `enterpriseStart(payload, options?)` sends, with credentials:

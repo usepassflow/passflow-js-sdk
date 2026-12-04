@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### Version 0.42.1
+
+- Fixed: after a hosted sign-in through a SAML connection with SP-initiated logout,
+  `logOut({ followSamlLogout: true })` now goes to the identity provider's logout address instead
+  of `/oidc/end_session`, so the identity provider ends its session too. Before, `POST /user/logout`
+  had already ended the session, so `/oidc/end_session` sent no LogoutRequest and the identity
+  provider's session stayed alive. Without the option, or when the answer has no
+  `saml_logout_url`, a hosted sign-in still goes to `/oidc/end_session`.
+- Fixed: after a hosted sign-in the `POST /user/logout` body carries `post_logout_redirect_uri`
+  even without the option: `postLogoutRedirectUri`, else the address the hosted sign-in landed on.
+  It is the same address the `/oidc/end_session` visit uses, so the identity provider's logout
+  returns the browser to the app instead of Passflow's signed-out page. A sign-in made in the app
+  itself sends the same body as before.
+
 ### Version 0.42.0
 
 - Added: `deviceKey: true` in the `Passflow` config binds sessions to this browser. The SDK keeps a
@@ -517,7 +531,9 @@ await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-o
 
 A session from a SAML connection can also end at the identity provider: `logOut()` resolves with
 `{ samlLogoutUrl }` when the server returns one, and `logOut({ followSamlLogout: true })` goes there.
-With `postLogoutRedirectUri` set, the logout request carries it too, and the identity provider's
+After a hosted sign-in it goes there instead of `/oidc/end_session`, so the identity provider ends
+its session too. The logout request carries `postLogoutRedirectUri` when set; after a hosted
+sign-in it carries the address the hosted sign-in landed on by default. The identity provider's
 logout then returns the browser there instead of Passflow's signed-out page (Passflow server
 v0.137.1 or later; older servers ignore it). See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
 

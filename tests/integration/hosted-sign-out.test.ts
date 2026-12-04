@@ -25,7 +25,7 @@ import {
   stubTokenEndpoint,
   tokenResponse,
 } from '../helpers/oidc-harness';
-import { until } from '../helpers/pkce-harness';
+import { body, until } from '../helpers/pkce-harness';
 import { issuedTokens, tokenParams } from '../helpers/signed-tokens';
 
 const END_SESSION = `${TEST_CONFIG.url}/oidc/end_session`;
@@ -64,7 +64,7 @@ async function simpleModeSignIn() {
   return { h, c, idToken: tokens.id_token };
 }
 
-async function logOut(h: ModeHarness, c: ModeClient, options?: { postLogoutRedirectUri?: string }) {
+async function logOut(h: ModeHarness, c: ModeClient, options?: { postLogoutRedirectUri?: string; followSamlLogout?: boolean }) {
   const before = h.navigations.length;
   let navigationsAtSignOut = -1;
   c.sdk.subscribe(
@@ -75,12 +75,12 @@ async function logOut(h: ModeHarness, c: ModeClient, options?: { postLogoutRedir
     },
     [PassflowEvent.SignOut],
   );
-  await c.sdk.logOut(options);
+  const result = await c.sdk.logOut(options);
   await settle();
   expect(c.of(PassflowEvent.SignOut)).toHaveLength(1);
   expect(c.sdk.isAuthenticated()).toBe(false);
   expect(h.wire('/user/logout')).toHaveLength(1);
-  return { sent: h.navigations.slice(before), navigationsAtSignOut, before };
+  return { sent: h.navigations.slice(before), navigationsAtSignOut, before, result };
 }
 
 function expectEndSession(url: string, params: { idToken: string; redirect: string }) {
@@ -186,5 +186,63 @@ describe('a session that did not come from the hosted login', () => {
     c.sdk.setTokens(VALID_TOKENS);
     const { sent } = await logOut(h, c);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a hosted sign-in through a SAML connection', () => {
+  const SLO = 'https://idp.example/saml/slo?SAMLRequest=abc';
+  const logoutBody = (h: ModeHarness) => body(h.wire('/user/logout')[0]!);
+
+  test('followSamlLogout leaves for the SAML logout URL, not the hosted end-session URL', async () => {
+    const { h, c } = await sdkModeSignIn();
+    h.reply('/user/logout', { status: 'ok', saml_logout_url: SLO });
+    const { sent, navigationsAtSignOut, before, result } = await logOut(h, c, { followSamlLogout: true });
+    expect(sent).toEqual([SLO]);
+    expect(result).toEqual({ samlLogoutUrl: SLO });
+    expect(navigationsAtSignOut).toBe(before);
+  });
+
+  test.each([
+    ['false', { followSamlLogout: false }],
+    ['absent', undefined],
+  ])('followSamlLogout %s ends the hosted session and still returns the SAML logout URL', async (_, options) => {
+    const { h, c, slot, idToken } = await sdkModeSignIn();
+    h.reply('/user/logout', { status: 'ok', saml_logout_url: SLO });
+    const { sent, result } = await logOut(h, c, options);
+    expect(sent).toHaveLength(1);
+    expectEndSession(sent[0]!, { idToken, redirect: slot.redirectUri });
+    expect(result).toEqual({ samlLogoutUrl: SLO });
+  });
+
+  test('followSamlLogout with postLogoutRedirectUri leaves for the SAML logout URL and sends the return address', async () => {
+    const { h, c } = await sdkModeSignIn();
+    h.reply('/user/logout', { status: 'ok', saml_logout_url: SLO });
+    const { sent } = await logOut(h, c, { followSamlLogout: true, postLogoutRedirectUri: 'https://app.example/bye' });
+    expect(logoutBody(h)).toHaveProperty('post_logout_redirect_uri', 'https://app.example/bye');
+    expect(sent).toEqual([SLO]);
+  });
+
+  test('followSamlLogout without a SAML logout URL ends the hosted session', async () => {
+    const { h, c, slot, idToken } = await sdkModeSignIn();
+    const { sent, result } = await logOut(h, c, { followSamlLogout: true });
+    expect(sent).toHaveLength(1);
+    expectEndSession(sent[0]!, { idToken, redirect: slot.redirectUri });
+    expect(result).toEqual({});
+  });
+});
+
+describe('the logout request after a hosted sign-in', () => {
+  const logoutBody = (h: ModeHarness) => body(h.wire('/user/logout')[0]!);
+
+  test('without postLogoutRedirectUri it returns to the redirect URI the sign-in used', async () => {
+    const { h, c, slot } = await sdkModeSignIn();
+    await logOut(h, c);
+    expect(logoutBody(h)).toHaveProperty('post_logout_redirect_uri', slot.redirectUri);
+  });
+
+  test('in Simple mode it returns to the page the tokens landed on', async () => {
+    const { h, c } = await simpleModeSignIn();
+    await logOut(h, c);
+    expect(logoutBody(h)).toHaveProperty('post_logout_redirect_uri', PAGE);
   });
 });

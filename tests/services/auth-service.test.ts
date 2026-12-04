@@ -153,6 +153,7 @@ describe('AuthService', () => {
       getDeliveryMode: vi.fn().mockReturnValue(undefined),
       setDeliveryMode: vi.fn(),
       clearDeliveryMode: vi.fn(),
+      getHostedSignIn: vi.fn().mockReturnValue(undefined),
     };
 
     // Mock token service functions directly

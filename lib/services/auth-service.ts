@@ -128,18 +128,20 @@ export type LogOutOptions = {
    * ended. It must match one of the app's registered redirect URLs; an unmatched one leaves the
    * user on the Passflow server's start page. Default: the address the hosted sign-in landed on.
    *
-   * When set, it is also sent as `post_logout_redirect_uri` in the logout request. For a session
-   * from a SAML connection the server then returns the browser there after the identity
-   * provider's single logout, instead of its own signed-out page. The server ignores an address
-   * that is not a registered redirect URL. Needs Passflow server v0.137.1 or later; older servers
-   * ignore it.
+   * It is also sent as `post_logout_redirect_uri` in the logout request. After a hosted sign-in
+   * the request carries the address by default too, the same one the `/oidc/end_session` visit
+   * uses. For a session from a SAML connection the server then returns the browser there after
+   * the identity provider's single logout, instead of its own signed-out page. The server
+   * ignores an address that is not a registered redirect URL. Needs Passflow server v0.137.1 or
+   * later; older servers ignore it.
    */
   postLogoutRedirectUri?: string;
   /**
    * When the logout answer carries `saml_logout_url` (a session from a SAML connection with
    * SP-initiated logout), send the browser there after the local sign-out, so the identity
-   * provider ends its session too. Default false: the URL is only returned. A hosted sign-in's
-   * `/oidc/end_session` visit takes precedence; the URL is still returned then.
+   * provider ends its session too. Default false: the URL is only returned. After a hosted
+   * sign-in the page goes there instead of `/oidc/end_session`: the session already ended at the
+   * logout request, so `/oidc/end_session` could no longer reach the identity provider.
    */
   followSamlLogout?: boolean;
 };
@@ -1340,15 +1342,18 @@ export class AuthService {
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
-   * @param postLogoutRedirectUri - sent as `post_logout_redirect_uri` in the logout request when set
+   * @param postLogoutRedirectUri - sent as `post_logout_redirect_uri` in the logout request. After a
+   * hosted sign-in the address the hosted sign-in landed on is sent when this is not set
    * @returns the `sub` of the session that ended, when known, and the SAML identity provider's
    * logout address when the logout answer carried one
    */
   async logOut(postLogoutRedirectUri?: string): Promise<{ userId?: string; samlLogoutUrl?: string }> {
     const userId = this.refresh.identity();
     let samlLogoutUrl: string | undefined;
+    // Read before clearLocalSession deletes the hosted sign-in record.
+    const returnTo = postLogoutRedirectUri ?? this.storageManager.getHostedSignIn();
     await this.refresh.signOut(async (newest) => {
-      samlLogoutUrl = await this.callLogoutApi(newest, postLogoutRedirectUri);
+      samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();

@@ -86,6 +86,7 @@ export enum PassflowEndpointPaths {
   TwoFactorChallenge = '/v2/auth/2fa/challenge',
   TwoFactorVerifyV2 = '/v2/auth/2fa/verify',
   TwoFactorAlternative = '/v2/auth/2fa/alternative',
+  TwoFactorPushStatus = '/v2/auth/2fa/push/status',
   TwoFactorTrustedDevices = '/v2/user/2fa/trusted-devices',
   TwoFactorTrustedDeviceRevoke = '/v2/user/2fa/trusted-devices/:id',
   TwoFactorPreferredMethod = '/v2/user/2fa/preferred-method',
@@ -1559,6 +1560,10 @@ export interface TwoFactorChallengeResponse {
   code_sent_to?: string;
   /** Minutes the code stays valid, whole and at least 1. Emailed and texted codes only. */
   expires_in_minutes?: number;
+  /** The number the user types on the approving device. Push challenges only. */
+  number_match?: string;
+  /** Seconds the push can still be answered. Push challenges only. */
+  expires_in_seconds?: number;
   webauthn_options?: unknown; // For passkey
   /** Digits in the TOTP code. TOTP challenges only. */
   totp_digits?: 6 | 8;
@@ -1577,14 +1582,22 @@ export interface TwoFactorChallengeResponse {
 }
 
 /**
- * Verify Request for v2 2FA flow
+ * Verify Request for v2 2FA flow. A push completion (`push_webpush`) carries no `response`: the
+ * approved request is claimed. Every other method sends the code or the WebAuthn response.
  */
-export interface TwoFactorVerifyRequestV2 {
-  challenge_id: string;
-  method: TwoFactorMethod;
-  response: string; // OTP code or WebAuthn response
-  trust_device?: boolean;
-}
+export type TwoFactorVerifyRequestV2 =
+  | {
+      challenge_id: string;
+      method: TwoFactorMethod;
+      response: string; // OTP code or WebAuthn response
+      trust_device?: boolean;
+    }
+  | {
+      challenge_id: string;
+      method: 'push_webpush';
+      response?: undefined;
+      trust_device?: boolean;
+    };
 
 /**
  * Verify Response from v2 2FA flow
@@ -1596,6 +1609,18 @@ export interface TwoFactorVerifyResponseV2 extends TwoFactorParentAnswer {
   /** On a PKCE app; `TwoFactorService` redeems it, so its callers never see one. */
   code?: string;
 }
+
+/**
+ * The state of a sign-in's push approval (`twoFactor.pushStatus`). On `approved`, finish the
+ * sign-in with `verifyV2({ challenge_id, method: 'push_webpush' })`.
+ */
+export type TwoFactorPushStatusResponse =
+  | {
+      status: 'pending';
+      /** Seconds the push can still be answered; 0 when the server sent none. */
+      expires_in_seconds: number;
+    }
+  | { status: 'approved' };
 
 /**
  * Registered Two-Factor Method

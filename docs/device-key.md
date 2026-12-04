@@ -29,7 +29,7 @@ The proof is a compact JWS in `X-Passflow-Device-Proof`:
 
 ```
 header  {"alg":"ES256","typ":"pf-device-proof+jwt","jwk":{"kty":"EC","crv":"P-256","x":"…","y":"…"}}
-payload {"jti":"<challenge>","ctr":<counter>,"did":"<device id>","use":"enrol|sign_in|refresh","iat":<unix seconds>}
+payload {"jti":"<challenge>","ctr":<counter>,"did":"<device id>","use":"enrol|sign_in|refresh|push_enrol|push_info|push_approve|push_deny","iat":<unix seconds>}
 ```
 
 `ctr` rises with every proof the browser signs, across all tabs: it is taken from one IndexedDB
@@ -60,6 +60,37 @@ The key is created and enrolled after a second factor:
 
 Enrolment binds the signed-in session to the key. A sign-in with an enrolled key binds the new
 session at once.
+
+## Push-approval proofs
+
+An app that approves sign-ins from this browser signs its push-approval requests with the same
+key: `passflow.devicePushProof(use, jti)`. It uses the same IndexedDB record and the same counter,
+so each call takes the next counter value, above any sign-in or refresh proof before it. The SDK
+sends nothing itself: the app puts the proof on its own request, with the device id
+(`passflow.getDeviceId()`) in `X-Passflow-DeviceId` (`DEVICE_ID_HEADER_KEY`).
+
+| `use` | `jti` |
+|---|---|
+| `push_enrol` (register this browser for push approvals) | The `challenge` of `POST /auth/device/challenge` |
+| `push_info` (read a pending approval) | `await pushChallengeOf(challengeId)` |
+| `push_deny` (refuse it) | `await pushChallengeOf(challengeId)` |
+| `push_approve` (approve it) | `await pushChallengeOf(challengeId, typedNumber)`, with the number the user typed |
+
+`pushChallengeOf(challengeId, number = '')` is base64url (no padding) of SHA-256 of the UTF-8
+bytes of `challengeId + "\n" + number`, the value the server compares the proof's `jti` to.
+
+```ts
+import { DEVICE_ID_HEADER_KEY, pushChallengeOf } from '@passflow/core';
+
+const proof = await passflow.devicePushProof('push_approve', await pushChallengeOf(challengeId, typedNumber));
+if (!proof) throw new Error('This browser has no enrolled device key.');
+const headers = { 'X-Passflow-Device-Proof': proof, [DEVICE_ID_HEADER_KEY]: passflow.getDeviceId() };
+```
+
+`devicePushProof` resolves `undefined` with the option off, in BFF mode, without IndexedDB or
+`crypto.subtle`, and when no enrolled key is stored. If IndexedDB or WebCrypto throws while reading
+the key or signing, the call rejects with that error and the key is kept: show "try again". It
+sends no request and emits no event.
 
 ## Errors and events
 

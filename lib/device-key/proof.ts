@@ -8,8 +8,14 @@
  * @module device-key/proof
  */
 
-/** What a proof is for: enrolling the key, a first-factor sign-in, or a refresh. */
-export type DeviceProofUse = 'enrol' | 'sign_in' | 'refresh';
+/** What a proof is for: enrolling the key, a first-factor sign-in, a refresh, or a push approval step. */
+export type DeviceProofUse = 'enrol' | 'sign_in' | 'refresh' | DevicePushProofUse;
+
+/**
+ * The push-approval uses: `push_enrol` registers this browser for push approvals, `push_info` reads
+ * a pending approval, `push_approve` and `push_deny` answer it.
+ */
+export type DevicePushProofUse = 'push_enrol' | 'push_info' | 'push_approve' | 'push_deny';
 
 /** The public half of the device key as a JWK, only the members the proof header carries. */
 export type DevicePublicJwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string };
@@ -51,5 +57,15 @@ export async function buildDeviceProof(input: {
 /** The server's refresh challenge of a refresh token: base64url (no padding) SHA-256 of its UTF-8 bytes. */
 export async function refreshChallengeOf(refreshToken: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(refreshToken));
+  return base64UrlOfBytes(new Uint8Array(digest));
+}
+
+/**
+ * The `jti` the server expects in a `push_info`, `push_deny` or `push_approve` proof: base64url
+ * (no padding) of SHA-256 of the UTF-8 bytes of `challengeId + "\n" + number`. `number` is empty
+ * for info and deny, and the number the user typed for approve.
+ */
+export async function pushChallengeOf(challengeId: string, number = ''): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${challengeId}\n${number}`));
   return base64UrlOfBytes(new Uint8Array(digest));
 }

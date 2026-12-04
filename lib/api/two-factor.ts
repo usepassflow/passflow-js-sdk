@@ -21,6 +21,7 @@ import {
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
   TwoFactorPreferredMethodResponse,
+  TwoFactorPushStatusResponse,
   TwoFactorRecoveryCodesByCodeCompleteResponse,
   TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryRequest,
@@ -45,6 +46,12 @@ type AvailableMethodsResponse = { available_methods?: TwoFactorMethod[] };
 
 /** GET /v2/user/2fa/methods */
 type RegisteredMethodsResponse = { registered_methods?: RegisteredTwoFactorMethod[]; total_count?: number };
+
+/** The verify-challenge body as sent: `response` and `trust_device` only when present. */
+type VerifyV2Body = { challenge_id: string; method: TwoFactorMethod; response?: string; trust_device?: true };
+
+/** POST /v2/auth/2fa/push/status as the server answers it (`expires_in_seconds` is omitted at 0). */
+type PushStatusAnswer = { status: 'pending' | 'approved'; expires_in_seconds?: number };
 
 /** The 2FA token as the Bearer credential, or no config when there is none. */
 const bearer = (tfaToken?: string): AxiosRequestConfig =>
@@ -486,10 +493,15 @@ export class TwoFactorApiClient {
    * on it, so it goes as the Bearer token when given.
    */
   verifyV2(payload: TwoFactorVerifyRequestV2, tfaToken?: string): Promise<TwoFactorVerifyResponseV2> {
-    const { trust_device, ...rest } = payload;
-    return this.axiosClient.post<TwoFactorVerifyResponseV2, TwoFactorVerifyRequestV2>(
+    const { trust_device, response, ...rest } = payload;
+    // A push completion has no `response`, so the key is left out rather than sent empty.
+    return this.axiosClient.post<TwoFactorVerifyResponseV2, VerifyV2Body>(
       PassflowEndpointPaths.TwoFactorVerifyV2,
-      { ...rest, ...(trust_device ? { trust_device: true } : {}) },
+      {
+        ...rest,
+        ...(response !== undefined ? { response } : {}),
+        ...(trust_device ? { trust_device: true as const } : {}),
+      },
       credentialed(tfaToken),
     );
   }
@@ -505,6 +517,23 @@ export class TwoFactorApiClient {
       payload,
       withSendRefusals(bearer(tfaToken)),
     );
+  }
+
+  /**
+   * The state of the sign-in's push approval
+   * POST /v2/auth/2fa/push/status
+   * `tfaToken`, when given, goes as the Bearer token the route is gated on.
+   * A pending answer without `expires_in_seconds` reads as 0 seconds left.
+   */
+  async pushStatus(challengeId: string, tfaToken?: string): Promise<TwoFactorPushStatusResponse> {
+    const answer = await this.axiosClient.post<PushStatusAnswer, { challenge_id: string }>(
+      PassflowEndpointPaths.TwoFactorPushStatus,
+      { challenge_id: challengeId },
+      withSendRefusals(bearer(tfaToken)),
+    );
+    return answer.status === 'approved'
+      ? { status: 'approved' }
+      : { status: 'pending', expires_in_seconds: answer.expires_in_seconds ?? 0 };
   }
 
   /**

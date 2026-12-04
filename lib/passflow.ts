@@ -65,7 +65,7 @@ import {
 import type { AxiosClient, AxiosUpgradeHandler } from './api/axios-client';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
-import { createDeviceKeyService, deviceKeyDbName } from './device-key';
+import { createDeviceKeyService, type DeviceKeyService, type DevicePushProofUse, deviceKeyDbName } from './device-key';
 import { notifyError } from './error-report';
 import { PassflowOidcError, tokensInUrlNotAllowed } from './oidc';
 import type { CurrentUrlInfo, PlatformAdapter } from './platform';
@@ -145,6 +145,8 @@ export class Passflow {
   private tokenCacheService: TokenCacheService;
   private twoFactorService: TwoFactorService;
   private antiBot: AntiBot;
+  /** This instance's device key: present with `deviceKey: true` outside BFF mode. */
+  private readonly deviceKeyService: DeviceKeyService | undefined;
 
   // Public services
   public tenant: TenantService;
@@ -237,13 +239,14 @@ export class Passflow {
 
     // Device-key proofs, opt-in. Never in BFF mode: the BFF holds the refresh token, so the SDK
     // could bind a session at sign-in that the BFF cannot refresh.
-    const deviceKey =
+    this.deviceKeyService =
       config.deviceKey === true && !config.tokenExchange?.enabled
         ? createDeviceKeyService({
             dbName: deviceKeyDbName(config.keyStoragePrefix),
             deviceId: () => this.deviceService.getDeviceId(),
           })
         : undefined;
+    const deviceKey = this.deviceKeyService;
 
     // Initialize domain services with dependencies
     this.authService = new AuthService(
@@ -1712,6 +1715,20 @@ export class Passflow {
    */
   async enrolDeviceKey(): Promise<void> {
     await this.authService.enrolDeviceKey();
+  }
+
+  /**
+   * A device proof for a push-approval request, signed by this browser's enrolled device key with
+   * the next counter value. `jti` is the challenge from `POST /auth/device/challenge` for
+   * `push_enrol`, and `pushChallengeOf(challengeId, number)` for the others. Send it with the
+   * device id (`getDeviceId()`) in `X-Passflow-DeviceId`.
+   *
+   * @returns undefined with the `deviceKey` option off, in BFF mode, without IndexedDB and
+   *   WebCrypto, or when no enrolled key is stored
+   * @throws {Error} when IndexedDB or WebCrypto fails while reading the key or signing
+   */
+  async devicePushProof(use: DevicePushProofUse, jti: string): Promise<string | undefined> {
+    return await this.deviceKeyService?.proof(use, jti);
   }
 
   /**

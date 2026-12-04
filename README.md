@@ -2,6 +2,29 @@
 
 ## Changelog
 
+### Version 0.43.0
+
+- Added: `passflow.devicePushProof(use, jti)` signs a push-approval device proof (`push_enrol`,
+  `push_info`, `push_approve`, `push_deny`) with the browser's enrolled device key and the next
+  counter value, the one key and counter that sign-in and refresh proofs use. It resolves
+  `undefined` with `deviceKey` off, in BFF mode, without IndexedDB or WebCrypto, or without an
+  enrolled key. `pushChallengeOf(challengeId, number?)` computes the `jti` the server expects for
+  `push_info`, `push_deny` and `push_approve`. New type `DevicePushProofUse`; `DeviceProofUse` now
+  includes the four push uses. See [docs/device-key.md](docs/device-key.md).
+- Added: `passflow.twoFactor.pushStatus(challengeId)` (`POST /v2/auth/2fa/push/status`) reads the
+  state of a sign-in's push approval: `{ status: 'pending', expires_in_seconds }` or
+  `{ status: 'approved' }`. A denied, expired or unconfigured push rejects with `PassflowError`
+  (`error.2fa.push.denied`, `error.2fa.push.expired`, `error.2fa.push.not_configured`) and one
+  `Error` with operation `2fa.push.status`.
+- Added: `TwoFactorChallengeResponse` carries `number_match` and `expires_in_seconds` on push
+  challenges.
+- Added: `twoFactor.verifyV2({ challenge_id, method: 'push_webpush' })` finishes an approved push
+  sign-in. It sends no `response` key.
+- Changed: `TwoFactorVerifyRequestV2` is now a union type, so a push completion needs no
+  `response` while every other method still must send one. Existing calls compile unchanged, but
+  `interface X extends TwoFactorVerifyRequestV2` no longer compiles; use an intersection
+  (`type X = TwoFactorVerifyRequestV2 & { … }`) instead.
+
 ### Version 0.42.1
 
 - Fixed: after a hosted sign-in through a SAML connection with SP-initiated logout,
@@ -1191,6 +1214,9 @@ switch (enrollment) {
   `expires_in_minutes`; `resend: true` sends a new code. Recovery codes for these users, the
   address-change proof and the discovery fields are in
   [docs/two-factor-codes.md](docs/two-factor-codes.md).
+- **Push approval.** A `push_webpush` challenge carries `number_match` and `expires_in_seconds`;
+  poll `pushStatus(challengeId)`, then finish with `verifyV2({ challenge_id, method: 'push_webpush' })`
+  and no `response`. See [docs/two-factor-codes.md](docs/two-factor-codes.md).
 - **The emailed link.** Call `validateTwoFactorSetupMagicLink(token)` on its page. While that session
   is active, `getTwoFactorStatus`, `beginTwoFactorSetup` and `confirmTwoFactorSetup` run on it instead
   of the stored session, and a correct confirm ends it. A used link reads as error code `ALREADY_USED`.

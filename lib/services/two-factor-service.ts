@@ -10,6 +10,7 @@ import {
   TwoFactorDisableResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
+  TwoFactorPushStatusResponse,
   TwoFactorRecoveryCodesByCodeCompleteResponse,
   TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryResponse,
@@ -810,6 +811,19 @@ export class TwoFactorService {
       return response;
     } catch (error) {
       this.emitErrorAndThrow(error, '2fa.method.switch', 'Switch to alternative 2FA method');
+    }
+  }
+
+  /**
+   * The state of this sign-in's push approval: `pending` with the seconds left, or `approved`
+   * (then finish with `verifyV2({ challenge_id, method: 'push_webpush' })`). A denied push rejects
+   * with 403 `error.2fa.push.denied`, an expired one with 401 `error.2fa.push.expired`.
+   */
+  async pushStatus(challengeId: string): Promise<TwoFactorPushStatusResponse> {
+    try {
+      return await this.twoFactorApi.pushStatus(challengeId, this.pendingTfaToken());
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.push.status', 'Read 2FA push status');
     }
   }
 

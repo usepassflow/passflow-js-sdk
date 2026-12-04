@@ -9,6 +9,7 @@ a code:
 | `passflow.twoFactor.requestChallenge(payload)` | `POST /v2/auth/2fa/challenge` |
 | `passflow.twoFactor.switchToAlternative(payload)` | `POST /v2/auth/2fa/alternative` |
 | `passflow.twoFactor.verifyV2(payload)` | `POST /v2/auth/2fa/verify` |
+| `passflow.twoFactor.pushStatus(challengeId)` | `POST /v2/auth/2fa/push/status` |
 | `passflow.twoFactor.startRecoveryCodesByCode(via)` | `POST /v2/user/2fa/setup/start` |
 | `passflow.twoFactor.completeRecoveryCodesByCode(setupId, code)` | `POST /v2/user/2fa/setup/complete` |
 | `passflow.requestAddressChangeProof(method)` | `POST /v2/user/address-change/proof` |
@@ -46,6 +47,34 @@ await passflow.twoFactor.verifyV2({
   `resend: true`; the SDK never does it on its own.
 - `getTwoFactorEnrollment()` may answer `{ enrollment: 'unavailable', verify_address: true }`: the
   only way on is an email or phone number the user has not verified yet.
+
+## Push at sign-in
+
+When the challenged method is `push_webpush`, the user approves the sign-in on another device. The
+challenge carries `number_match`, the number the user types on the approving device, and
+`expires_in_seconds`, the seconds the push can still be answered. Show the number, then poll
+`pushStatus` until the push is approved, and finish the sign-in with `verifyV2` without a
+`response`:
+
+```typescript
+const challenge = await passflow.twoFactor.requestChallenge({});
+// challenge.method: 'push_webpush'
+// challenge.number_match: '42'
+// challenge.expires_in_seconds: 90
+
+const status = await passflow.twoFactor.pushStatus(challenge.challenge_id);
+// { status: 'pending', expires_in_seconds: 74 }  or  { status: 'approved' }
+
+if (status.status === 'approved') {
+  await passflow.twoFactor.verifyV2({ challenge_id: challenge.challenge_id, method: 'push_webpush' });
+}
+```
+
+- A pending answer without `expires_in_seconds` from the server reads as `0`.
+- `pushStatus` goes with the sign-in's 2FA token as the Bearer, like `requestChallenge`.
+- **Denied:** 403 `error.2fa.push.denied`. **Expired:** 401 `error.2fa.push.expired`. **No push
+  configured on the server:** 501 `error.2fa.push.not_configured`. Each rejects with a
+  `PassflowError` carrying the id and emits one `Error` with operation `2fa.push.status`.
 
 ## Send refusals
 

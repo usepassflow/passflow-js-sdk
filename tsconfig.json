@@ -35,6 +35,6 @@
     },
     "types": ["vitest/globals", "vitest"]
   },
-  "include": ["lib", "tests/storage", "tests/upgrade"],
+  "include": ["lib", "tests/storage", "tests/upgrade", "tests/**/*-types.test.ts"],
   "exclude": ["dist", "node_modules"]
 }

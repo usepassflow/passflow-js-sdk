@@ -1420,16 +1420,36 @@ export type TwoFactorCompletionOptions = {
 };
 
 /**
- * A device the user trusted to stand in for their second factor on this app.
+ * A device of the user's on this app: one that holds a grant to stand in for
+ * their second factor, a device key, or both.
  */
 export type TwoFactorTrustedDevice = {
   id: string;
   user_agent?: string;
+  /** True while the device holds a grant that stands in for the second factor. */
+  trusted: boolean;
   created_at: string;
+  /** When the grant ends; absent on a device without one. */
+  expires_at?: string;
   last_used_at?: string;
-  expires_at: string;
+  /** Set when the device enrolled a device key. */
+  device_key?: TwoFactorTrustedDeviceKey;
+  /** Set when the device can approve sign-ins by push. */
+  push_approval?: TwoFactorTrustedDevicePush;
   /** True for the device the request came from. */
   current: boolean;
+};
+
+/** A device's enrolled device key, as `TwoFactorTrustedDevice.device_key`. */
+export type TwoFactorTrustedDeviceKey = {
+  key_storage: 'software' | 'hardware';
+  enrolled_at: string;
+  last_proof_at?: string;
+};
+
+/** A device's push approval, as `TwoFactorTrustedDevice.push_approval`. */
+export type TwoFactorTrustedDevicePush = {
+  registered_at: string;
 };
 
 /** GET /v2/user/2fa/trusted-devices */
@@ -1510,8 +1530,8 @@ export type TwoFactorSetupMagicLinkSession = {
   userId: string;
   appId?: string | null;
   scope: '2fa_setup'; // Immutable scope
-  /** `true` when the link replaces an enrolled authenticator. The SDK always sets it. */
-  reset?: boolean;
+  /** `true` when the link replaces an enrolled authenticator. */
+  reset: boolean;
   timestamp: number;
   expiresAt: number;
 };

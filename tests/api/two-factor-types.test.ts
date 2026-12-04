@@ -1,6 +1,6 @@
 /**
  * Type-level checks of the 2FA answers against the server's responses. `expectTypeOf` does
- * nothing at run time; these fail under `tsc` only.
+ * nothing at run time; `pnpm test` type-checks this file (vitest `typecheck`).
  */
 import { describe, expectTypeOf, test } from 'vitest';
 import type {
@@ -18,6 +18,7 @@ import type {
   TwoFactorPushStatusResponse,
   TwoFactorSetupMagicLinkValidationResponse,
   TwoFactorStatusResponse,
+  TwoFactorTrustedDevice,
   TwoFactorVerifyRequestV2,
   TwoFactorVerifyResponse,
   TwoFactorVerifyResponseV2,
@@ -121,5 +122,21 @@ describe('push approval types', () => {
       (challengeId: string, number?: string) => Promise<string>
     >();
     expectTypeOf<Passflow['getDeviceId']>().toEqualTypeOf<() => string>();
+  });
+});
+
+describe('trusted device types', () => {
+  test('a trusted device carries every field of GET /v2/user/2fa/trusted-devices', () => {
+    expectTypeOf<TwoFactorTrustedDevice>().toEqualTypeOf<{
+      id: string;
+      user_agent?: string;
+      trusted: boolean;
+      created_at: string;
+      expires_at?: string;
+      last_used_at?: string;
+      device_key?: { key_storage: 'software' | 'hardware'; enrolled_at: string; last_proof_at?: string };
+      push_approval?: { registered_at: string };
+      current: boolean;
+    }>();
   });
 });

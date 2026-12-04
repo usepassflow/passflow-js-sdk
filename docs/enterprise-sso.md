@@ -126,7 +126,10 @@ otherwise. Only an http or https address is returned.
 
 Nothing navigates by default. `logOut({ followSamlLogout: true })` sends the browser there, so the
 identity provider ends its session too; code after `await logOut()` may then not run. After a
-hosted sign-in the `/oidc/end_session` visit goes first and the SAML address is only returned.
+hosted sign-in the browser goes there instead of `/oidc/end_session`. The session already ended at
+`POST /user/logout`, so `/oidc/end_session` could no longer send the identity provider a
+LogoutRequest. Without the option, or when the answer has no `saml_logout_url`, a hosted sign-in
+still goes to `/oidc/end_session`.
 
 ```typescript
 const { samlLogoutUrl } = await passflow.logOut();
@@ -137,7 +140,9 @@ Where the browser lands after the identity provider's logout: `logOut({ postLogo
 sends the address as `post_logout_redirect_uri` in the `POST /user/logout` body, and the server
 returns the browser there instead of Passflow's signed-out page. The server checks it as
 `/oidc/end_session` does: it must be one of the app's registered redirect URLs, and an address that
-is not is ignored without an error. Without the option the body has no such field. Needs Passflow
+is not is ignored without an error. After a hosted sign-in the body carries an address even
+without the option: the address the hosted sign-in landed on, the same one the `/oidc/end_session`
+visit uses. A sign-in made in the app itself without the option sends no such field. Needs Passflow
 server v0.137.1 or later; older servers ignore it.
 
 ```typescript

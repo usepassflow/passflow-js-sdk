@@ -1416,13 +1416,16 @@ export class Passflow {
    * A session from a SAML connection with SP-initiated logout also has a session at the identity
    * provider. The server then answers with its logout address, returned as `samlLogoutUrl` after
    * the local session is cleared. With `followSamlLogout: true` the page goes there after the one
-   * `SignOut`; otherwise nothing navigates for it. A hosted sign-in's `/oidc/end_session` visit
-   * takes precedence over it.
+   * `SignOut`, instead of `/oidc/end_session`: the session already ended at the logout request,
+   * so the `/oidc/end_session` visit could no longer send the identity provider a LogoutRequest.
+   * Without the option, or without a `samlLogoutUrl`, a hosted sign-in still goes to
+   * `/oidc/end_session`.
    *
    * @param options.postLogoutRedirectUri - where to return after a hosted sign-out; must match one
-   * of the app's registered redirect URLs. When set it is also sent in the logout request, and
-   * after a SAML single logout the server returns the browser there (Passflow server v0.137.1 or
-   * later; older servers ignore it)
+   * of the app's registered redirect URLs. It is also sent in the logout request, and after a SAML
+   * single logout the server returns the browser there (Passflow server v0.137.1 or later; older
+   * servers ignore it). After a hosted sign-in the logout request carries the same return address
+   * the `/oidc/end_session` visit uses: this one, else the address the hosted sign-in landed on
    * @param options.followSamlLogout - navigate to the SAML identity provider's logout address when
    * the server returns one
    * @returns `{ samlLogoutUrl }` when the server returned the identity provider's logout address,
@@ -1445,7 +1448,7 @@ export class Passflow {
       const endSessionUrl = this.authService.hostedEndSessionUrl(options.postLogoutRedirectUri);
       // Under the refresh lock: logs out the newest token, deletes storage, clears the cache.
       const { userId, samlLogoutUrl } = await this.authService.logOut(options.postLogoutRedirectUri);
-      const leaveTo = endSessionUrl ?? (options.followSamlLogout ? samlLogoutUrl : undefined);
+      const leaveTo = options.followSamlLogout && samlLogoutUrl ? samlLogoutUrl : endSessionUrl;
       try {
         this.twoFactorService.clearPartialAuthState();
         // Exactly one SignOut, after the cache is cleared; also when the session had already ended.

@@ -5,7 +5,8 @@
  */
 
 export { DEVICE_PROOF_HEADER_KEY } from '../constants';
-export type { DeviceProofUse } from './proof';
+export type { DeviceProofUse, DevicePushProofUse } from './proof';
+export { pushChallengeOf } from './proof';
 export { createDeviceKeyService, type DeviceKeyService, deviceKeyDbName } from './service';
 
 /** Every device-key error id starts with this. At `/auth/refresh` any of them ends the session at once. */

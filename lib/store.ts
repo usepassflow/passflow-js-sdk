@@ -130,6 +130,7 @@ export type PassflowOperation =
   | '2fa.challenge.request'
   | '2fa.challenge.verify'
   | '2fa.method.switch'
+  | '2fa.push.status'
   | '2fa.trusted-devices.list'
   | '2fa.trusted-devices.revoke'
   | '2fa.preferred-method.read'

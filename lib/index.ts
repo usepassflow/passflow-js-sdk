@@ -31,6 +31,7 @@ export type {
   TwoFactorErrorCode,
   TwoFactorPolicy,
   TwoFactorPreferredMethodResponse,
+  TwoFactorPushStatusResponse,
   TwoFactorRecoveryCodesByCodeCompleteResponse,
   TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorRecoveryRequest,
@@ -53,9 +54,9 @@ export type {
 export { TwoFactorApiClient } from './api/two-factor';
 // Re-export constants
 export * from './constants';
-// Device-key proofs (`PassflowConfig.deviceKey`): the error ids and the proof use. The header name
-// comes with `./constants`, `DeviceChallengeResponse` with `./api`.
-export { DeviceKeyErrorId, type DeviceProofUse } from './device-key';
+// Device-key proofs (`PassflowConfig.deviceKey`): the error ids, the proof uses and the push-approval
+// jti. The header names come with `./constants`, `DeviceChallengeResponse` with `./api`.
+export { DeviceKeyErrorId, type DeviceProofUse, type DevicePushProofUse, pushChallengeOf } from './device-key';
 export type { FetchMiddleware, RegisterOptions } from './interceptors/fetch-registry';
 // Re-export the fetch registry: ONE `fetch` patch point, many middlewares,
 // reference-counted. Two features that each capture and restore

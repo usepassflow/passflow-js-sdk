@@ -39,8 +39,8 @@ describe('buildDeviceProof (REQ-2)', () => {
     expect(payload).toEqual({ jti: 'rc', ctr: 42, did: 'dev-9', use: 'refresh', iat: 1_234_567_890 });
   });
 
-  test.each(['enrol', 'sign_in', 'refresh'] as const)(
-    'TEST-12 a %s proof verifies with WebCrypto against its own header key',
+  test.each(['enrol', 'sign_in', 'refresh', 'push_enrol', 'push_info', 'push_approve', 'push_deny'] as const)(
+    'TEST-12 REQ-1 a %s proof verifies with WebCrypto against its own header key',
     async (use) => {
       const proof = await buildDeviceProof(await input({ use }));
 

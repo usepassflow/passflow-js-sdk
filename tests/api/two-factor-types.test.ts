@@ -4,7 +4,10 @@
  */
 import { describe, expectTypeOf, test } from 'vitest';
 import type {
+  DeviceProofUse,
+  DevicePushProofUse,
   Passflow,
+  PassflowOperation,
   RegisteredTwoFactorMethod,
   TwoFactorChallengeResponse,
   TwoFactorConfirmResponse,
@@ -12,8 +15,10 @@ import type {
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
   TwoFactorPreferredMethodResponse,
+  TwoFactorPushStatusResponse,
   TwoFactorSetupMagicLinkValidationResponse,
   TwoFactorStatusResponse,
+  TwoFactorVerifyRequestV2,
   TwoFactorVerifyResponse,
   TwoFactorVerifyResponseV2,
 } from '../../lib/index';
@@ -78,5 +83,43 @@ describe('2FA answer types', () => {
     expectTypeOf<TwoFactorSetupMagicLinkValidationResponse['reset']>().toEqualTypeOf<boolean | undefined>();
     type ActiveSetupSession = NonNullable<ReturnType<Passflow['getMagicLinkSession']>>;
     expectTypeOf<Pick<ActiveSetupSession, 'reset'>>().toEqualTypeOf<{ reset: boolean }>();
+  });
+});
+
+describe('push approval types', () => {
+  test('REQ-7 REQ-8 REQ-9 exposes optional challenge metadata and exact status variants', () => {
+    expectTypeOf<TwoFactorChallengeResponse['number_match']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<TwoFactorChallengeResponse['expires_in_seconds']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<TwoFactorPushStatusResponse>().toEqualTypeOf<
+      { status: 'pending'; expires_in_seconds: number } | { status: 'approved' }
+    >();
+    expectTypeOf<Passflow['twoFactor']['pushStatus']>().toEqualTypeOf<
+      (challengeId: string) => Promise<TwoFactorPushStatusResponse>
+    >();
+    expectTypeOf<'2fa.push.status'>().toMatchTypeOf<PassflowOperation>();
+  });
+
+  test('REQ-10 only push can omit a response, and a broad method still works with a response', () => {
+    expectTypeOf({ challenge_id: 'c', method: 'push_webpush' as const }).toMatchTypeOf<TwoFactorVerifyRequestV2>();
+    expectTypeOf<{
+      challenge_id: string;
+      method: TwoFactorMethod;
+      response: string;
+    }>().toMatchTypeOf<TwoFactorVerifyRequestV2>();
+    expectTypeOf<{ challenge_id: string; method: 'totp' }>().not.toMatchTypeOf<TwoFactorVerifyRequestV2>();
+  });
+
+  test('REQ-1 REQ-2 REQ-4 REQ-5 exposes the exact proof uses and signing signatures', () => {
+    type PushUse = 'push_enrol' | 'push_info' | 'push_approve' | 'push_deny';
+    expectTypeOf<DevicePushProofUse>().toEqualTypeOf<PushUse>();
+    expectTypeOf<DeviceProofUse>().toEqualTypeOf<'enrol' | 'sign_in' | 'refresh' | PushUse>();
+    expectTypeOf<Parameters<Passflow['devicePushProof']>[0]>().toEqualTypeOf<DevicePushProofUse>();
+    expectTypeOf<Passflow['devicePushProof']>().toEqualTypeOf<
+      (use: DevicePushProofUse, jti: string) => Promise<string | undefined>
+    >();
+    expectTypeOf<typeof import('../../lib/index').pushChallengeOf>().toEqualTypeOf<
+      (challengeId: string, number?: string) => Promise<string>
+    >();
+    expectTypeOf<Passflow['getDeviceId']>().toEqualTypeOf<() => string>();
   });
 });

@@ -36,6 +36,13 @@ export default defineConfig({
         statements: 70,
       },
     },
+    // Type-level tests: `expectTypeOf` checks nothing at run time, so these files also go
+    // through tsc on every `pnpm test`.
+    typecheck: {
+      enabled: true,
+      include: ['tests/**/*-types.test.ts'],
+      tsconfig: 'tsconfig.json',
+    },
     testTimeout: 10000,
     hookTimeout: 10000,
     include: ['**/tests/**/*.test.ts'],

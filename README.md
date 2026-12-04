@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### Version 0.43.1
+
+- Fixed: `TwoFactorTrustedDevice` now describes every field of `GET /v2/user/2fa/trusted-devices`:
+  `trusted` (the device holds a grant that stands in for the second factor), `device_key`
+  (`TwoFactorTrustedDeviceKey`: `key_storage`, `enrolled_at`, `last_proof_at`) and `push_approval`
+  (`TwoFactorTrustedDevicePush`: `registered_at`). `expires_at` is now optional: the server leaves
+  it out on a device without a grant, one that only holds a device key or a push approval.
+- Fixed: `TwoFactorSetupMagicLinkSession.reset` is `boolean`, not `boolean | undefined`; the SDK
+  always sets it.
+
 ### Version 0.43.0
 
 - Added: `passflow.devicePushProof(use, jti)` signs a push-approval device proof (`push_enrol`,

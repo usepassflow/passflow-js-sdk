@@ -46,6 +46,8 @@ export type {
   TwoFactorSetupResponse,
   TwoFactorStatusResponse,
   TwoFactorTrustedDevice,
+  TwoFactorTrustedDeviceKey,
+  TwoFactorTrustedDevicePush,
   TwoFactorTrustedDevicesResponse,
   TwoFactorVerifyRequest,
   TwoFactorVerifyResponse,

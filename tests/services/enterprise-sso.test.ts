@@ -176,7 +176,7 @@ describe('enterprise POST start', () => {
     });
 
     await h.sdk.enterpriseStart({ ...emailTarget, redirect_url: callback });
-    expect(contexts).toEqual([{ action: 'passflow_auth', operation: 'federated.start' }]);
+    expect(contexts).toEqual([{ action: 'passflow_auth', operation: 'federated.start', provider: 'turnstile', siteKey: 'k' }]);
     expect(header(h.wire(start)[0], ANTI_BOT)).toBe('provider-proof');
     expect(h.challenges()).toEqual([]);
     expect(h.antiBotEvents()).toEqual([

@@ -8,6 +8,7 @@ import axios, {
 } from 'axios';
 import type { AntiBotHeader } from '../anti-bot/anti-bot';
 import { type AntiBotMark, readAntiBotMark } from '../anti-bot/markers';
+import type { AntiBotOperation } from '../anti-bot/types';
 import {
   ANTI_BOT_HEADER_KEY,
   APP_ID_HEADER_KEY,
@@ -32,8 +33,12 @@ import { hasUpgradeTransactionMarker } from '../upgrade/markers';
 import {
   ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID,
   ANTI_BOT_FAILED_ERROR_ID,
+  ANTI_BOT_REQUIRED_ERROR_ID,
+  type AntiBotProviderName,
+  type AntiBotSettings,
   PASSWORD_CHANGE_REQUIRED_ERROR_ID,
   PassflowAddressChangeProofRequiredError,
+  PassflowAntiBotChallengeError,
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowError,
@@ -117,10 +122,34 @@ export type AxiosRefreshHandler = (request: { trigger: 'pre-request'; allowStale
  */
 export type AxiosAntiBotHandler = (mark: AntiBotMark) => Promise<AntiBotHeader | undefined>;
 
+/**
+ * Produces the provider-id headers of a covered request (`X-Passflow-Fingerprint-Event`,
+ * `X-Passflow-Stytch-Telemetry`). Installed by `Passflow` on its auth client. Resolves `{}` for
+ * any request whose answer the risk providers do not judge.
+ */
+export type AxiosRiskIdHandler = (operation: AntiBotOperation) => Promise<Record<string, string>>;
+
 /** The id of a Passflow error body, if the answer has one. */
 const responseErrorId = (e: AxiosError): string | undefined => {
   const error = (e.response?.data as { error?: { id?: unknown } } | undefined)?.error;
   return typeof error?.id === 'string' ? error.id : undefined;
+};
+
+/**
+ * The check a 403 `anti_bot.required` or `anti_bot.failed` names in its `anti_bot`: the server's
+ * attack protection asks this request to pass it. `undefined` for any other answer, including the
+ * plain `human_only` refusal, which names no check.
+ */
+const forcedAntiBot = (e: AxiosError): AntiBotSettings | undefined => {
+  if (e.response?.status !== HttpStatuses.forbidden) return undefined;
+  const id = responseErrorId(e);
+  if (id !== ANTI_BOT_REQUIRED_ERROR_ID && id !== ANTI_BOT_FAILED_ERROR_ID) return undefined;
+  const check = (e.response.data as { anti_bot?: { provider?: unknown; site_key?: unknown } } | undefined)?.anti_bot;
+  if (typeof check?.provider !== 'string' || check.provider === '') return undefined;
+  return {
+    provider: check.provider as AntiBotProviderName,
+    ...(typeof check.site_key === 'string' && check.site_key ? { site_key: check.site_key } : {}),
+  };
 };
 
 /**
@@ -321,6 +350,9 @@ export class AxiosClient {
   /** Set by `Passflow` on its auth client. Absent elsewhere: no request is marked there. */
   private antiBotHandler?: AxiosAntiBotHandler;
 
+  /** Set by `Passflow` on its auth client. Absent elsewhere: no request is marked there. */
+  private riskIdHandler?: AxiosRiskIdHandler;
+
   /**
    * Passflow's own API as an interception scope, resolved ONCE here from
    * `PassflowConfig.url` so no wrapper or adapter ever derives it. `null` when
@@ -372,13 +404,18 @@ export class AxiosClient {
       // Read per request, so constructing a client never reads or creates the device id.
       axiosConfig.headers[DEVICE_ID_HEADER_KEY] = this.deviceService.getDeviceId();
 
-      // Per request, so a resend gets a new value. A throw rejects the request before it is sent.
+      // Per request, so a resend gets a new value and new provider ids. Both are produced at once,
+      // so a proof-of-work solve and a risk provider's call do not add up. An anti-bot throw
+      // rejects the request before it is sent; the provider ids never throw.
       const mark = readAntiBotMark(axiosConfig);
-      if (mark && this.antiBotHandler) {
-        const header = await this.antiBotHandler(mark);
+      if (mark) {
+        const [header, riskIds] = await Promise.all([this.antiBotHandler?.(mark), this.riskIdHandler?.(mark.operation)]);
         if (header) {
           axiosConfig.headers[ANTI_BOT_HEADER_KEY] = header.value;
           mark.builtin = header.builtin;
+        }
+        for (const [name, value] of Object.entries(riskIds ?? {})) {
+          axiosConfig.headers[name] = value;
         }
       }
 
@@ -488,10 +525,19 @@ export class AxiosClient {
       this.tokenDeliveryManager.setSessionInvalid();
     }
 
+    // The server's attack protection asks this request to pass the anti-bot check the answer
+    // names, also on a bot_friendly app: one resend, with a value produced for that check.
+    const antiBotMark = readAntiBotMark(e.config);
+    const forced = antiBotMark && !antiBotMark.retried ? forcedAntiBot(e) : undefined;
+    if (e.config && antiBotMark && forced) {
+      antiBotMark.retried = true;
+      antiBotMark.settings = { bot_mode: 'human_only', anti_bot: forced };
+      return this.instance.request(e.config);
+    }
+
     // A spent or expired built-in proof of work (also after a server key change): one resend,
     // and the request interceptor fetches and solves a new challenge for it. A provider's
     // token is not asked for again: the same callback most often gives the same answer.
-    const antiBotMark = readAntiBotMark(e.config);
     if (
       e.config &&
       e.response?.status === HttpStatuses.forbidden &&
@@ -577,6 +623,14 @@ export class AxiosClient {
    */
   setAntiBotHandler(handler: AxiosAntiBotHandler | undefined): void {
     this.antiBotHandler = handler;
+  }
+
+  /**
+   * Installs (or clears) the provider-id handler. Only requests marked with `withAntiBot` consult
+   * it; every other request is unchanged.
+   */
+  setRiskIdHandler(handler: AxiosRiskIdHandler | undefined): void {
+    this.riskIdHandler = handler;
   }
 
   /**
@@ -720,6 +774,9 @@ export class AxiosClient {
     // If we have a response with error data in Passflow format
     if ('error' in errorData && typeof errorData.error === 'object' && errorData.error !== null) {
       const { error } = errorData as PassflowResponseError;
+
+      const antiBot = forcedAntiBot(e);
+      if (antiBot) return Promise.reject(new PassflowAntiBotChallengeError(error, antiBot));
 
       switch (error.id) {
         case PASSWORD_CHANGE_REQUIRED_ERROR_ID:

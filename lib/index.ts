@@ -54,6 +54,8 @@ export type {
 } from './api/model';
 // Re-export Two-Factor Authentication API client and service
 export { TwoFactorApiClient } from './api/two-factor';
+// Browser risk provider ids (`Passflow.setRiskIdProvider`)
+export type { RiskIdContext, RiskIdOperation, RiskIdProvider } from './attack-protection/risk-ids';
 // Re-export constants
 export * from './constants';
 // Device-key proofs (`PassflowConfig.deviceKey`): the error ids, the proof uses and the push-approval

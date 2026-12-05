@@ -81,6 +81,14 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   thread, or a token from `setAntiBotTokenProvider`). A bot-friendly or unknown bot mode sends the same
   requests as before. Contract: `docs/anti-bot.md`.
 
+### Attack protection
+- A covered call answered 403 `anti_bot.required`/`failed` with an `anti_bot` body (any bot mode) is sent once
+  more with a value for the check it names (`mark.settings` in `lib/anti-bot/markers.ts`, shared `retried`); a
+  second one rejects with `PassflowAntiBotChallengeError` (`.antiBot`). `lib/attack-protection/risk-ids.ts`:
+  with `attack_protection` in the app settings, `signIn`/`signUp` carry `X-Passflow-Fingerprint-Event` /
+  `X-Passflow-Stytch-Telemetry` from `setRiskIdProvider` (missing or failing → no header, warning, sign-in goes
+  on). Contracts: `docs/anti-bot.md` (Forced challenge), `docs/risk-provider-ids.md`.
+
 ### Device keys
 - `lib/device-key/`: with `deviceKey: true` (never in BFF mode) a non-extractable ES256 key in IndexedDB
   signs `X-Passflow-Device-Proof` on sign-in and on every refresh attempt (counter from one atomic

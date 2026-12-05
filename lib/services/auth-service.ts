@@ -2311,9 +2311,11 @@ export class AuthService {
 
       // A sign-in that owes its second factor comes back with the 2FA token
       // in the fragment, never the query, and with no tokens. Nothing is saved
-      // and the page is not navigated: it stays to ask for the factor.
+      // and the page is not navigated: it stays to ask for the factor. On a PKCE
+      // app the 2FA token carries this sign-in's challenge, so the popup's
+      // verifier is kept for the code the second factor answers with.
       const hashParams = new URLSearchParams(result.callbackHash.replace(/^#/, ''));
-      if (this.handlePendingSecondFactor({ tfa_token: hashParams.get('tfa_token') ?? undefined })) {
+      if (this.handlePendingSecondFactor({ tfa_token: hashParams.get('tfa_token') ?? undefined }, undefined, pkce, sscopes)) {
         return;
       }
 
@@ -2417,6 +2419,25 @@ export class AuthService {
     this.forgetFederatedSlot();
     this.finishFederatedLanding(code, slot);
     return true;
+  }
+
+  /**
+   * A `#tfa_token` landing of a federated sign-in: the token goes to the second factor through
+   * `TwoFactorRequired`. A live slot (a PKCE sign-in this tab started) becomes the pending PKCE
+   * sign-in, because the server issued the 2FA token with that sign-in's challenge: the code the
+   * second factor answers with is exchanged with the slot's verifier. The slot is taken. With no
+   * live slot any earlier pending verifier is dropped, since the second factor then answers with
+   * tokens.
+   *
+   * Unlike `handleFederatedCode`, this needs no appId: nothing is exchanged here, and the pending
+   * verifier is kept in sessionStorage for the instance built after app-id discovery.
+   */
+  handleFederatedTwoFactor(tfaToken: string): void {
+    const slot = this.readFederatedSlot();
+    if (slot) {
+      this.forgetFederatedSlot();
+    }
+    this.handlePendingSecondFactor({ tfa_token: tfaToken }, undefined, slot, slot?.scopes);
   }
 
   private async finishFederatedLanding(code: string, slot: FederatedPkceSlot): Promise<void> {

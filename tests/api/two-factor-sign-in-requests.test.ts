@@ -189,4 +189,25 @@ describe('trusted devices', () => {
     await expect(failure).rejects.toBeInstanceOf(PassflowError);
     await expect(failure).rejects.toMatchObject({ status: 404 });
   });
+
+  test('turns push off for one device by id', async () => {
+    const api = new TwoFactorApiClient(TEST_CONFIG, new StorageManager({ prefix: '' }));
+    const requests = capture(api, () => ({ status: 204, data: '' }));
+
+    await api.removeTrustedDevicePush('dev-1');
+    expect(requests[0].method).toBe('delete');
+    expect(requests[0].url).toBe('/v2/user/2fa/trusted-devices/dev-1/push');
+  });
+
+  test('turning push off on an unknown device rejects with the 404', async () => {
+    const api = new TwoFactorApiClient(TEST_CONFIG, new StorageManager({ prefix: '' }));
+    capture(api, () => ({
+      status: 404,
+      data: { error: { id: 'error.not.found', message: 'trusted device not found', status: 404 } },
+    }));
+
+    const failure = api.removeTrustedDevicePush('nope');
+    await expect(failure).rejects.toBeInstanceOf(PassflowError);
+    await expect(failure).rejects.toMatchObject({ status: 404 });
+  });
 });

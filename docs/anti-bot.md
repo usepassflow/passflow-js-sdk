@@ -11,6 +11,9 @@ Each app has a bot mode, read from `GET /app/settings`:
 `anti_bot.provider` in the settings says which. A `human_only` app with no `anti_bot` uses the
 built-in check.
 
+On any app, the server's attack protection can also ask one covered request to pass a check: see
+[Forced challenge](#forced-challenge).
+
 ## Covered calls
 
 The SDK adds the header to these requests, and only these:
@@ -64,16 +67,57 @@ A second `failed` is surfaced.
 Give the SDK a function that resolves with the provider's token:
 
 ```typescript
-passflow.setAntiBotTokenProvider(({ action, operation }) => getTurnstileToken({ action }));
+passflow.setAntiBotTokenProvider(({ action, provider, siteKey }) => renderWidget(provider, siteKey, { action }));
 ```
 
 `action` is always `'passflow_auth'`; a reCAPTCHA score key must be executed with it. `operation`
-names the call (`'sign-in'`, `'passwordless.start'`, ...). The token is sent as it is. A `failed`
-answer is surfaced at once, with no second call to the provider.
+names the call (`'sign-in'`, `'passwordless.start'`, ...). `provider` (`'turnstile'`, `'hcaptcha'`
+or `'recaptcha'`) and `siteKey` name the widget to run: the app's own from its settings, or the one
+a forced challenge names. `siteKey` is absent when neither gives one. The token is sent as it is. A
+`failed` answer is surfaced at once, with no second call to the provider.
 
 On a `human_only` app with a provider and no function set, a covered call rejects with
 `error.anti_bot.provider_missing` and sends nothing. A function that rejects or resolves `''`
 gives `error.anti_bot.provider_failed`.
+
+## Forced challenge
+
+The server's attack protection can answer a covered request with a 403 that names the check to pass,
+also on a `bot_friendly` app:
+
+```json
+{
+  "error": { "id": "error.api.anti_bot.required", "message": "...", "status": 403 },
+  "anti_bot": { "provider": "turnstile", "site_key": "0x4AAA..." }
+}
+```
+
+The id is `error.api.anti_bot.required` or `error.api.anti_bot.failed`; `anti_bot.provider` is
+`builtin` or one of the own providers, which come with `site_key`. On such an answer the SDK produces a
+value for that check, whatever the app's bot mode, and sends the request once more:
+
+- `builtin`: the [built-in check](#built-in-check) (challenge, solve, worker, limits).
+- An own provider: the `setAntiBotTokenProvider` function, called with that `provider` and `siteKey`.
+  No function set gives `error.anti_bot.provider_missing`; a rejection or `''` gives
+  `error.anti_bot.provider_failed`. The request is not sent again in either case.
+
+The resend is a normal request: it also carries fresh [provider ids](risk-provider-ids.md) and fires
+`AntiBotSolving` and `AntiBotSolved`. A request is sent at most twice. A second 403 that names a check
+rejects with `PassflowAntiBotChallengeError`, which is a `PassflowError` with the same `id` and the
+answer's check in `antiBot` (`{ provider, site_key? }`). A 403 with no `anti_bot` stays a plain
+`PassflowError`, and a `bot_friendly` app that is never challenged sends exactly what it sent before.
+
+For a [request the SDK does not send](#requests-the-sdk-does-not-send), read `anti_bot` from the 403
+body and ask for a value for that check:
+
+```typescript
+const value = await passflow.antiBotToken({
+  operation: 'session.exchange',
+  settings: { bot_mode: 'human_only', anti_bot: body.anti_bot },
+});
+```
+
+A `PassflowAntiBotChallengeError` carries the same object in `error.antiBot`.
 
 ## Events
 
@@ -86,8 +130,10 @@ and no `AntiBotSolved`, then the covered call's usual `Error` event with its own
 
 | Id | When |
 |---|---|
-| `error.api.anti_bot.required` (403) | The request had no value. Not resent. |
-| `error.api.anti_bot.failed` (403) | Wrong, expired or reused. The built-in check is resent once. |
+| `error.api.anti_bot.required` (403) | The request had no value. Not resent, unless the answer names a check (forced challenge). |
+| `error.api.anti_bot.failed` (403) | Wrong, expired or reused. The built-in check is resent once, and so is a request whose answer names a check. |
+| `PassflowAntiBotChallengeError` (either id above) | The answer named a check and the request was already resent, or the SDK does not send it. `antiBot` holds the check. |
+| `error.api.sign_in.refused` (403, `SIGN_IN_REFUSED_ERROR_ID`) | Attack protection refused the sign-in. A plain `PassflowError`; not resent, no session change. |
 | `error.api.anti_bot.unavailable` (503) | The server cannot check now. Not resent; try again later. |
 | `error.anti_bot.provider_missing` | Own provider, no `setAntiBotTokenProvider()`. |
 | `error.anti_bot.provider_failed` | The provider function rejected or resolved `''`. |

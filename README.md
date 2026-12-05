@@ -7,8 +7,9 @@
 Emailed and texted codes at step-up need Passflow server src/v0.114.0 or later, which sends them
 from `POST /auth/upgrade/start` (and `POST /auth/session/upgrade/start` for the hosted session). An
 older server refuses the send; the SDK then drops that factor for the step-up and offers the others.
-From src/v0.115.0 on, a start while the code is live answers with that code again and sends
-nothing, so `resend` reports `resent: false` until that code is spent or expired.
+From src/v0.115.0 up to src/v0.153.2, a start while the code is live answers with that code again
+and sends nothing, so `resend` reports `resent: false` until that code is spent or expired. The
+server release after src/v0.153.2 honours `resend: true` for codes and sends a new code.
 
 - Added: step-up offers emailed and texted codes (`email_otp`, `sms_otp`). `DEFAULT_UPGRADE_FACTORS`
   is now TOTP, passkey, emailed code, texted code, recovery codes; the server's `available_factors`

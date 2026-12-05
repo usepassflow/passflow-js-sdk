@@ -76,9 +76,10 @@ the session's code for that method is still live answers with that code again an
 - **"Send a new code"** is `request.resend(factor)`. It asks with `resend: true` and resolves with
   the server's answer, which the next submit uses. `resent` tells whether a new code went out:
   - `true`: a new code, in place of the one held before.
-  - `false`: the server answered with the live code again and sent nothing. Current servers do this
-    while the code is live: say "your code is still on its way" rather than "new code sent". A new
-    code goes out once that one is spent or expired.
+  - `false`: the server answered with the live code again and sent nothing. Servers from
+    src/v0.115.0 up to src/v0.153.2 do this while the code is live: say "your code is still on its
+    way" rather than "new code sent". A new code goes out once that one is spent or expired. The
+    server release after src/v0.153.2 honours `resend: true` for codes and sends a new one.
 
   It rejects for a factor that sends no code, and with the send's error (such as a 429
   `rate_limited`) when the request fails; the code held before still works.

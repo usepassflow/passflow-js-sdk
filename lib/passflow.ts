@@ -303,7 +303,9 @@ export class Passflow {
 
     this.userService = new UserService(this.userApi, this.deviceService, this.platform);
 
-    this.tenantService = new TenantService(this.tenantApi, this.scopes);
+    this.tenantService = new TenantService(this.tenantApi, this.scopes, undefined, () =>
+      this.storageManager.getToken(TokenType.access_token),
+    );
     this.tenant = this.tenantService;
 
     this.invitationService = new InvitationService(this.invitationApi);

@@ -9,21 +9,51 @@ import {
   PassflowUserTenantMembershipResponse,
   TenantAPI,
 } from '../api';
+import { parseToken, Token } from '../token';
 import { getDefaultLogger, Logger } from './logger';
 import { TenantUserMembership } from './tenant-user-membership';
+
+const TENANT_SCOPE_WARNING =
+  "[passflow] The access token has no tenant membership (no passflow_tm claim): the sign-in did not ask for the tenant scope. Add 'access:tenant:all' to your scopes (for example PassflowProvider `scopes`) and sign in again. A token refresh keeps the old scopes, so refreshing does not fix this.";
 
 /**
  * Service for managing tenants
  */
 export class TenantService {
   private logger: Logger;
+  // Set once the warning has fired, so each instance warns at most once.
+  private tenantScopeWarned = false;
 
+  /**
+   * @param readStoredAccessToken Returns the stored access token. Without it the service never
+   * warns about a token that lacks tenant membership.
+   */
   constructor(
     private tenantApi: TenantAPI,
     private scopes: string[],
     logger?: Logger,
+    private readStoredAccessToken?: () => string | undefined,
   ) {
     this.logger = logger || getDefaultLogger();
+  }
+
+  /**
+   * Warns once when the stored access token has no `passflow_tm` claim, which means the sign-in
+   * did not ask for the tenant scope. Never throws: a missing or unparseable token is ignored.
+   */
+  private warnIfNoTenantMembership(): void {
+    if (this.tenantScopeWarned) return;
+    const token = this.readStoredAccessToken?.();
+    if (!token) return;
+    let claims: Token;
+    try {
+      claims = parseToken(token);
+    } catch {
+      return;
+    }
+    if (claims.passflow_tm !== undefined) return;
+    this.tenantScopeWarned = true;
+    this.logger.warn(TENANT_SCOPE_WARNING);
   }
 
   /**
@@ -90,6 +120,7 @@ export class TenantService {
    * @returns Promise with tenant response
    */
   async createTenant(name: string): Promise<PassflowTenantResponse> {
+    this.warnIfNoTenantMembership();
     try {
       return await this.tenantApi.createTenant(name);
     } catch (error) {
@@ -110,6 +141,7 @@ export class TenantService {
    * @returns Promise with tenant response
    */
   async getTenantDetails(tenantId: string): Promise<PassflowTenantResponse> {
+    this.warnIfNoTenantMembership();
     try {
       const response = await this.tenantApi.getTenantDetails(tenantId);
       return response;
@@ -124,6 +156,7 @@ export class TenantService {
    * @returns Promise with TenantUserMembership instance
    */
   async getTenantUserMembership(tenantId: string): Promise<TenantUserMembership> {
+    this.warnIfNoTenantMembership();
     try {
       const response = await this.tenantApi.getTenantDetails(tenantId);
       return new TenantUserMembership(response);
@@ -164,6 +197,7 @@ export class TenantService {
    * @returns Promise with user tenant membership response
    */
   async getUserTenantMembership(): Promise<PassflowUserTenantMembershipResponse> {
+    this.warnIfNoTenantMembership();
     try {
       return await this.tenantApi.getUserTenantMembership();
     } catch (error) {

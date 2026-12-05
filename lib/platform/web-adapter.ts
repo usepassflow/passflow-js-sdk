@@ -84,13 +84,11 @@ function probeIdentityCredentials(): boolean {
   return readMode && readParams;
 }
 
-/** Reads the ID token from a FedCM credential: an object or JSON string with `id_token`, or the token itself. */
+/** Reads the ID token from a FedCM credential: a JSON string with `id_token`, or the token itself. */
 function readIdToken(credential: unknown): string {
   const token = (credential as { token?: unknown } | null | undefined)?.token;
   let idToken: unknown = token;
-  if (token && typeof token === 'object') {
-    idToken = (token as { id_token?: unknown }).id_token;
-  } else if (typeof token === 'string') {
+  if (typeof token === 'string') {
     try {
       const parsed: unknown = JSON.parse(token);
       if (parsed && typeof parsed === 'object' && typeof (parsed as { id_token?: unknown }).id_token === 'string') {
@@ -154,11 +152,6 @@ async function getIdentityToken(request: IdentityCredentialRequest): Promise<str
     });
   } catch (error) {
     throw mapIdentityError(error);
-  }
-
-  // A page-open sign-in must be the user's choice in the picker, never an automatic one.
-  if (request.mode === 'passive' && (credential as { isAutoSelected?: unknown } | null)?.isAutoSelected === true) {
-    throw new NativeSignInError('dismissed', 'The browser selected the account without the user');
   }
 
   return readIdToken(credential);

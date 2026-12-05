@@ -2003,8 +2003,11 @@ export class Passflow {
    * - `'provider'`: Google refused after the user chose an account;
    * - `'dismissed'`: the user closed the picker, or the browser would not show it.
    *
-   * On `'unsupported'` or `'provider'` the caller should fall back to `federatedAuthWithRedirect`.
-   * A `'dismissed'` should leave the page as it is.
+   * After a click (`mode: 'active'`), on `'unsupported'` or `'provider'` the caller should fall
+   * back to `federatedAuthWithRedirect`. A `'dismissed'` should leave the page as it is.
+   * A page-open call (`mode: 'passive'`) must never fall back to `federatedAuthWithRedirect`: while
+   * the browser's cool-down after a dismissed prompt lasts it fails with `'unsupported'`, and a
+   * fallback would redirect the page as it loads. On any rejection, leave the page as it is.
    *
    * `mode: 'passive'` (offered when the page opens) stays silent until the user has chosen an
    * account: a refused start emits no `Error` event. A refused complete emits one in both modes,

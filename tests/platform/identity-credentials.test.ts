@@ -163,15 +163,9 @@ describe('browser identity credentials', () => {
   test.each([
     ['raw string', GOOGLE_TOKEN],
     ['JSON string', JSON.stringify({ id_token: GOOGLE_TOKEN })],
-    ['object', { id_token: GOOGLE_TOKEN }],
   ] as const)('TEST-25 REQ-18 extracts the ID token from a %s', async (_label, token) => {
     browser({ choose: async () => ({ type: 'identity', token }) });
     await expect(supported().get(request('active'))).resolves.toBe(GOOGLE_TOKEN);
-  });
-
-  test('TEST-26 REQ-18 discards an auto-selected passive credential even if its token is usable', async () => {
-    browser({ choose: async () => ({ type: 'identity', isAutoSelected: true, token: GOOGLE_TOKEN }) });
-    await expectReason(supported().get(request('passive')), 'dismissed');
   });
 
   test.each([

@@ -18,6 +18,9 @@ Against an older server `googleNativeAvailable()` answers `false` and nothing el
   emits no `Error` event for it. `payload.signal` cancels the call until Google returns the ID
   token (it then rejects with the signal's reason and sends nothing more); `payload.onToken` is
   called once when the token is in hand, after which the call runs to the server's answer.
+  A passive call must never fall back to `federatedAuthWithRedirect`: during the browser's
+  cool-down after a dismissed prompt it fails with `'unsupported'`, and a fallback would redirect
+  the page as it loads. Fall back only after a click (`'active'`).
 - Added: `passflow.googleNativeAvailable()`: whether this browser has FedCM with `mode` and
   `params`, the app's settings carry a `google` block, and the app does not deliver tokens as
   cookies to a page on another origin than the Passflow server.

@@ -61,8 +61,8 @@ import {
   type UpgradeDomain,
   UserAPI,
 } from './api';
-
 import type { AxiosClient, AxiosUpgradeHandler } from './api/axios-client';
+import { createRiskIds, type RiskIdProvider, type RiskIds } from './attack-protection/risk-ids';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
 import { createDeviceKeyService, type DeviceKeyService, type DevicePushProofUse, deviceKeyDbName } from './device-key';
@@ -145,6 +145,7 @@ export class Passflow {
   private tokenCacheService: TokenCacheService;
   private twoFactorService: TwoFactorService;
   private antiBot: AntiBot;
+  private riskIds: RiskIds;
   /** This instance's device key: present with `deviceKey: true` outside BFF mode. */
   private readonly deviceKeyService: DeviceKeyService | undefined;
 
@@ -293,6 +294,10 @@ export class Passflow {
       ...(config.antiBotWorkerUrl ? { workerUrl: config.antiBotWorkerUrl } : {}),
     });
     this.authApi.setAntiBotHandler((mark) => this.antiBot.headerFor(mark));
+
+    // The browser risk providers' ids on sign-in and sign-up, from the same cached settings read.
+    this.riskIds = createRiskIds({ readSettings: () => this.readAppSettings() });
+    this.authApi.setRiskIdHandler((operation) => this.riskIds.headersFor(operation));
 
     // getTokensWithRefresh() refreshes through the same controller.
     this.tokenCacheService.attachRefreshController(this.authService.refresh);
@@ -919,7 +924,9 @@ export class Passflow {
   /**
    * Adopts a `#tfa_token=` fragment: the 2FA token goes to the TwoFactorService
    * through `TwoFactorRequired`, exactly as a password sign-in's does, and the
-   * token and `user_state` leave the URL. Nothing is saved as a session.
+   * token and `user_state` leave the URL. Nothing is saved as a session. After a
+   * PKCE federated sign-in this tab started, its verifier becomes the pending PKCE
+   * sign-in, so the code the second factor answers with is exchanged.
    *
    * @returns true when the URL carried a 2FA token
    */
@@ -946,7 +953,7 @@ export class Passflow {
       return true;
     }
 
-    this.subscribeStore.notify(PassflowEvent.TwoFactorRequired, { email: '', challengeId: '', tfaToken });
+    this.authService.handleFederatedTwoFactor(tfaToken);
     return true;
   }
 
@@ -1367,17 +1374,45 @@ export class Passflow {
   /**
    * Sets the token provider for an app in `human_only` bot mode that uses its own anti-bot
    * provider (Turnstile, hCaptcha, reCAPTCHA). Before each covered sign-in request the SDK calls it
-   * with `{ action: 'passflow_auth', operation }` and sends the token it resolves with in
-   * `X-Passflow-Anti-Bot`. Not called on a `bot_friendly` app, nor with the built-in check.
-   * `undefined` removes it.
+   * with `{ action: 'passflow_auth', operation, provider, siteKey }` and sends the token it resolves
+   * with in `X-Passflow-Anti-Bot`. Not called on a `bot_friendly` app, nor with the built-in check.
+   *
+   * It is also called on any app when the server's attack protection answers a covered call with
+   * a 403 that names one of these providers: `provider` and `siteKey` then come from that answer,
+   * so the widget to render may differ from the app's own. The call is sent again once with the
+   * token. `undefined` removes it.
    *
    * @example
    * ```typescript
-   * passflow.setAntiBotTokenProvider(() => getTurnstileToken());
+   * passflow.setAntiBotTokenProvider(({ provider, siteKey }) => renderWidget(provider, siteKey));
    * ```
    */
   setAntiBotTokenProvider(provider: AntiBotTokenProvider | undefined): void {
     this.antiBot.setTokenProvider(provider);
+  }
+
+  /**
+   * Sets the function that gives the id of each browser risk provider the app has on
+   * (`attack_protection` in the app settings): the Fingerprint agent's `event_id`, the Stytch
+   * telemetry id. Before each `signIn` and `signUp` request (a resend included) the SDK calls it
+   * once per provider with that provider's public values, and sends the id in
+   * `X-Passflow-Fingerprint-Event` or `X-Passflow-Stytch-Telemetry`. The request waits for it.
+   *
+   * A rejection or `''` sends no header for that provider and the sign-in goes on; so does an app
+   * with a provider on and no function set (a warning is logged). The SDK loads no vendor script.
+   * `undefined` removes it.
+   *
+   * @example
+   * ```typescript
+   * passflow.setRiskIdProvider(async (context) =>
+   *   context.provider === 'fingerprint'
+   *     ? (await fingerprintAgent.get()).event_id
+   *     : stytch.getTelemetryId({ publicToken: context.publicToken }),
+   * );
+   * ```
+   */
+  setRiskIdProvider(provider: RiskIdProvider | undefined): void {
+    this.riskIds.setProvider(provider);
   }
 
   /**

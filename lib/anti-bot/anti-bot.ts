@@ -1,9 +1,10 @@
 /**
  * Decides whether a covered call needs an anti-bot value, and produces it.
  *
- * Only a `human_only` app gets a value. A `bot_friendly` app, an app whose settings do not report
- * a bot mode, and a failed or absent settings read all get none: no challenge is fetched, no event
- * fires, and the request goes out as it always has.
+ * Only a `human_only` app gets a value, or a request the server's attack protection answered with a
+ * 403 that names the check to pass (its resend carries that check as `settings`). A `bot_friendly`
+ * app, an app whose settings do not report a bot mode, and a failed or absent settings read all get
+ * none: no challenge is fetched, no event fires, and the request goes out as it always has.
  *
  * Errors are thrown here and never reported here: the covered method's own `catch` reports one
  * `Error` with its own `operation`.
@@ -45,10 +46,20 @@ const PROVIDER_FAILED_MESSAGE = 'The verification could not be completed. Try ag
 export function createAntiBot(deps: AntiBotDeps): AntiBot {
   let tokenProvider: AntiBotTokenProvider | undefined;
 
-  const providerToken = async (provider: AntiBotTokenProvider, request: AntiBotTokenRequest): Promise<string> => {
+  const providerToken = async (
+    provider: AntiBotTokenProvider,
+    request: AntiBotTokenRequest,
+    name: Exclude<AntiBotProviderName, 'builtin'>,
+    siteKey: string | undefined,
+  ): Promise<string> => {
     let token: string;
     try {
-      token = await provider({ action: ANTI_BOT_ACTION, operation: request.operation });
+      token = await provider({
+        action: ANTI_BOT_ACTION,
+        operation: request.operation,
+        provider: name,
+        ...(siteKey ? { siteKey } : {}),
+      });
     } catch (error) {
       throw antiBotError(ANTI_BOT_PROVIDER_FAILED_ERROR_ID, PROVIDER_FAILED_MESSAGE, request.operation, error);
     }
@@ -83,14 +94,14 @@ export function createAntiBot(deps: AntiBotDeps): AntiBot {
 
       deps.store.notify(PassflowEvent.AntiBotSolving, { operation: request.operation, provider });
       let value: string;
-      if (builtin) {
+      if (provider === 'builtin') {
         value = await builtinValue(request);
       } else {
         const byo = tokenProvider;
         if (!byo) {
           throw antiBotError(ANTI_BOT_PROVIDER_MISSING_ERROR_ID, PROVIDER_MISSING_MESSAGE, request.operation);
         }
-        value = await providerToken(byo, request);
+        value = await providerToken(byo, request, provider, settings.anti_bot?.site_key);
       }
       deps.store.notify(PassflowEvent.AntiBotSolved, { operation: request.operation, provider });
       return { value, builtin };

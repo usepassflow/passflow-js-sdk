@@ -8,7 +8,7 @@ import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
-import { type AxiosAntiBotHandler, AxiosClient } from './axios-client';
+import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler } from './axios-client';
 import {
   type AntiBotChallenge,
   type DeviceChallengeResponse,
@@ -131,6 +131,11 @@ export class AuthAPI {
   /** Installs (or clears) the handler that produces the anti-bot value of covered calls. */
   setAntiBotHandler(handler: AxiosAntiBotHandler | undefined): void {
     this.axiosClient.setAntiBotHandler(handler);
+  }
+
+  /** Installs (or clears) the handler that produces the provider-id headers of covered calls. */
+  setRiskIdHandler(handler: AxiosRiskIdHandler | undefined): void {
+    this.axiosClient.setRiskIdHandler(handler);
   }
 
   /**

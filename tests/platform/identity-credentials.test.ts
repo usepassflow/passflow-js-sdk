@@ -1,4 +1,3 @@
-import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type IdentityCredentialRequest, NativeSignInError, WebAdapter } from '../../lib/index';
 import { GOOGLE, GOOGLE_TOKEN } from '../helpers/google-native';
@@ -30,38 +29,46 @@ afterEach(() => {
   for (const reset of restore.splice(0).reverse()) reset();
 });
 
+type Brands = Array<{ brand: string; version: string }>;
+const CHROME_158: Brands = [
+  { brand: 'Not;A=Brand', version: '99' },
+  { brand: 'Chromium', version: '158' },
+  { brand: 'Google Chrome', version: '158' },
+];
+
 function browser(
   options: {
     hasInterface?: boolean;
-    readsMode?: boolean;
-    readsParams?: boolean;
+    hasGet?: boolean;
+    brands?: Brands | 'missing';
+    userAgent?: string;
     activation?: boolean | 'missing';
     choose?: () => Promise<unknown>;
   } = {},
 ) {
-  const probes: BrowserRequest[] = [];
   const requests: BrowserRequest[] = [];
-  const cancellation = new DOMException('Probe already aborted', 'AbortError');
   browserProperty(window, 'IdentityCredential', options.hasInterface === false ? undefined : class IdentityCredential {});
   browserProperty(
     navigator,
     'userActivation',
     options.activation === 'missing' ? undefined : { isActive: options.activation ?? true },
   );
+  browserProperty(
+    navigator,
+    'userAgentData',
+    options.brands === 'missing' ? undefined : { brands: options.brands ?? CHROME_158 },
+  );
+  if (options.userAgent !== undefined) browserProperty(navigator, 'userAgent', options.userAgent);
   browserProperty(navigator, 'credentials', {
-    get(input: BrowserRequest) {
-      if (input.signal?.aborted) {
-        probes.push(input);
-        // WebIDL dictionary conversion reads the supported members synchronously, even on abort.
-        if (options.readsMode !== false) Reflect.get(input.identity, 'mode');
-        if (options.readsParams !== false) Reflect.get(input.identity.providers[0], 'params');
-        return Promise.reject(cancellation);
-      }
-      requests.push(input);
-      return options.choose ? options.choose() : Promise.resolve({ type: 'identity', token: GOOGLE_TOKEN });
-    },
+    get:
+      options.hasGet === false
+        ? undefined
+        : (input: BrowserRequest) => {
+            requests.push(input);
+            return options.choose ? options.choose() : Promise.resolve({ type: 'identity', token: GOOGLE_TOKEN });
+          },
   });
-  return { probes, requests, cancellation };
+  return { requests };
 }
 
 function supported() {
@@ -79,53 +86,120 @@ async function expectReason(promise: Promise<unknown>, reason: NativeSignInError
 }
 
 describe('WebAdapter identity credential capability', () => {
+  const desktop = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)';
+  const chromium = (version: string): Brands => [
+    { brand: 'Not;A=Brand', version: '99' },
+    { brand: 'Chromium', version },
+  ];
   test.each([
-    [true, true, true],
-    [true, false, false],
-    [false, true, false],
-    [false, false, false],
-  ])(
-    'TEST-21 REQ-16 probes lazily once per instance (reads mode %s, params %s ⇒ available %s)',
-    (readsMode, readsParams, available) => {
-      const b = browser({ readsMode, readsParams });
-      const first = new WebAdapter();
-      const second = new WebAdapter();
-      expect(b.probes).toHaveLength(0);
-      for (const adapter of [first, first, second, second]) {
-        if (available) expect(adapter.identityCredentials?.get).toBeTypeOf('function');
-        else expect(adapter.identityCredentials).toBeUndefined();
-        expect(b.probes).toHaveLength(adapter === first ? 1 : 2);
-      }
-      expect(b.requests).toEqual([]);
-    },
-  );
-
-  test('TEST-22 REQ-16 without IdentityCredential there is no capability or probe', () => {
-    const b = browser({ hasInterface: false });
-    expect('IdentityCredential' in window).toBe(false);
-    expect(new WebAdapter().identityCredentials).toBeUndefined();
-    expect(b.probes).toEqual([]);
+    ['Chromium 158 brands', { brands: chromium('158') }, true],
+    ['Chromium 132 brands', { brands: chromium('132') }, true],
+    ['Chromium 131 brands', { brands: chromium('131') }, false],
+    ['Chrome 132 user agent', { brands: 'missing', userAgent: `${desktop} Chrome/132.0.0.0 Safari/537.36` }, true],
+    ['Chrome 131 user agent', { brands: 'missing', userAgent: `${desktop} Chrome/131.0.0.0 Safari/537.36` }, false],
+    ['Edge user agent', { brands: 'missing', userAgent: `${desktop} Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0` }, true],
+    ['Opera user agent', { brands: 'missing', userAgent: `${desktop} Chrome/138.0.0.0 Safari/537.36 OPR/124.0.0.0` }, true],
+    [
+      'Opera-shaped user agent on Chromium 131',
+      { brands: 'missing', userAgent: `${desktop} Chrome/131.0.0.0 Safari/537.36 OPR/200.0.0.0` },
+      false,
+    ],
+    [
+      'Firefox user agent',
+      { brands: 'missing', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0' },
+      false,
+    ],
+    [
+      'Safari user agent',
+      {
+        brands: 'missing',
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      },
+      false,
+    ],
+    [
+      'Chrome on iOS user agent',
+      {
+        brands: 'missing',
+        userAgent:
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0.0.0 Mobile/15E148 Safari/604.1',
+      },
+      false,
+    ],
+    [
+      'brands without Chromium and a Chrome 158 user agent',
+      {
+        brands: [{ brand: 'Not;A=Brand', version: '99' }],
+        userAgent: `${desktop} Chrome/158.0.0.0 Safari/537.36`,
+      },
+      true,
+    ],
+    [
+      'an empty Chromium version and a Firefox user agent',
+      {
+        brands: chromium(''),
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',
+      },
+      false,
+    ],
+  ] as const)('TEST-21 REQ-16 detects without calling get (%s ⇒ available %s)', (_label, environment, available) => {
+    const b = browser(environment as Parameters<typeof browser>[0]);
+    const adapter = new WebAdapter();
+    for (const read of [adapter, adapter]) {
+      if (available) expect(read.identityCredentials?.get).toBeTypeOf('function');
+      else expect(read.identityCredentials).toBeUndefined();
+    }
     expect(b.requests).toEqual([]);
   });
 
-  test('TEST-23 REQ-16 the aborted capability check does not emit an unhandled rejection', async () => {
+  test('TEST-21 REQ-16 checks lazily once per instance', () => {
+    const b = browser({ brands: chromium('158') });
+    const first = new WebAdapter();
+    expect(first.identityCredentials?.get).toBeTypeOf('function');
+    browserProperty(navigator, 'userAgentData', { brands: chromium('131') });
+    expect(first.identityCredentials?.get).toBeTypeOf('function');
+    expect(new WebAdapter().identityCredentials).toBeUndefined();
+    expect(b.requests).toEqual([]);
+  });
+
+  test('TEST-22 REQ-16 without IdentityCredential there is no capability', () => {
+    const b = browser({ hasInterface: false });
+    expect('IdentityCredential' in window).toBe(false);
+    expect(new WebAdapter().identityCredentials).toBeUndefined();
+    expect(b.requests).toEqual([]);
+  });
+
+  test('TEST-22 REQ-16 without a navigator.credentials.get function there is no capability', () => {
+    const b = browser({ hasGet: false });
+    expect(typeof navigator.credentials?.get).not.toBe('function');
+    expect(new WebAdapter().identityCredentials).toBeUndefined();
+    expect(b.requests).toEqual([]);
+  });
+
+  test('TEST-30 REQ-16 detects FedCM when an extension wraps navigator.credentials.get and forwards it later', async () => {
     const b = browser();
-    const leaked: unknown[] = [];
-    const record = (reason: unknown) => {
-      if (reason === b.cancellation) leaked.push(reason);
-    };
-    const fromWindow = (event: PromiseRejectionEvent) => record(event.reason);
-    process.on('unhandledRejection', record);
-    window.addEventListener('unhandledrejection', fromWindow);
-    try {
-      supported();
-      expect(b.probes).toHaveLength(1);
-      await nextTurn();
-      expect(leaked).toEqual([]);
-    } finally {
-      process.off('unhandledRejection', record);
-      window.removeEventListener('unhandledrejection', fromWindow);
-    }
+    browserProperty(navigator, 'userAgentData', {
+      brands: [
+        { brand: 'Not;A=Brand', version: '99' },
+        { brand: 'Chromium', version: '158' },
+        { brand: 'Google Chrome', version: '158' },
+      ],
+    });
+    // A password manager replaces get with its own function and calls the browser's get a microtask later.
+    const inner = navigator.credentials;
+    const get = (input: BrowserRequest) => Promise.resolve().then(() => inner.get(input as CredentialRequestOptions));
+    get.toString = () => 'function get(input) { return forward(input); }';
+    browserProperty(navigator, 'credentials', { get });
+
+    const capability = new WebAdapter().identityCredentials;
+    expect(capability).toBeDefined();
+    await expect(capability?.get(request('active'))).resolves.toBe(GOOGLE_TOKEN);
+    expect(b.requests).toHaveLength(1);
+    expect(b.requests[0]).toMatchObject({
+      mediation: 'required',
+      identity: { mode: 'active', providers: [{ params: { nonce: 'nonce-for-this-attempt' } }] },
+    });
   });
 });
 

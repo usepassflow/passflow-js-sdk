@@ -42,46 +42,38 @@ function fedcmCredentials(): FedCMCredentials {
   return navigator.credentials as unknown as FedCMCredentials;
 }
 
+/** Chrome 132 is the first release with FedCM `mode` (active and passive) and `params`. */
+const MIN_CHROMIUM_FEDCM_VERSION = 132;
+
+type BrandVersion = { brand?: unknown; version?: unknown };
+
 /**
- * `true` when the browser has FedCM and understands both `mode` and `params`. A browser that knows
- * a request member reads it while converting the argument, before it rejects the already aborted
- * call, so the two getters tell whether the members are known. No dialog opens.
+ * The Chromium major version from the client hints brands, else from the user agent string.
+ * Every Chromium browser lists a `Chromium` brand next to its own and a GREASE entry. In the user
+ * agent string, Edge, Opera and other Chromium browsers carry `Chrome/` with the Chromium major;
+ * `CriOS/` (Chrome on iOS, WebKit) does not match.
  */
-function probeIdentityCredentials(): boolean {
+function chromiumMajorVersion(): number | undefined {
+  const brands = (navigator as { userAgentData?: { brands?: unknown } }).userAgentData?.brands;
+  if (Array.isArray(brands)) {
+    const chromium = (brands as Array<BrandVersion | null | undefined>).find((entry) => entry?.brand === 'Chromium');
+    const major = Number.parseInt(String(chromium?.version ?? ''), 10);
+    if (Number.isInteger(major) && major > 0) return major;
+  }
+  const match = /\b(?:Chrome|Chromium)\/(\d+)/.exec(navigator.userAgent ?? '');
+  return match?.[1] ? Number.parseInt(match[1], 10) : undefined;
+}
+
+/**
+ * `true` in a Chromium browser with FedCM that is new enough for `mode` and `params`. Reads only
+ * properties and never calls `navigator.credentials.get`: an extension may have replaced it. A
+ * browser that passes but then refuses the request fails at sign-in with a `NativeSignInError`.
+ */
+function identityCredentialsSupported(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   if (!('IdentityCredential' in window)) return false;
   if (typeof navigator.credentials?.get !== 'function') return false;
-
-  let readMode = false;
-  let readParams = false;
-  const identity = {
-    get mode(): 'active' {
-      readMode = true;
-      return 'active';
-    },
-    providers: [
-      {
-        configURL: 'https://invalid.example/',
-        clientId: 'probe',
-        get params(): Record<string, string> {
-          readParams = true;
-          return {};
-        },
-      },
-    ],
-  };
-  const controller = new AbortController();
-  controller.abort();
-  try {
-    fedcmCredentials()
-      .get({ identity, signal: controller.signal })
-      .catch(() => {
-        /* the aborted call always rejects */
-      });
-  } catch {
-    return false;
-  }
-  return readMode && readParams;
+  return (chromiumMajorVersion() ?? 0) >= MIN_CHROMIUM_FEDCM_VERSION;
 }
 
 /** Reads the ID token from a FedCM credential: a JSON string with `id_token`, or the token itself. */
@@ -160,8 +152,8 @@ async function getIdentityToken(request: IdentityCredentialRequest): Promise<str
 const webIdentityCredentials: IdentityCredentialSupport = Object.freeze({ get: getIdentityToken });
 
 export class WebAdapter implements PlatformAdapter {
-  /** The FedCM probe's result, set on the first read of `identityCredentials`. */
-  private identityProbe?: boolean;
+  /** Whether this browser supports FedCM, set on the first read of `identityCredentials`. */
+  private identitySupport?: boolean;
 
   // ----------------------------------------------------------------
   // Storage
@@ -450,12 +442,12 @@ export class WebAdapter implements PlatformAdapter {
   // ----------------------------------------------------------------
 
   /**
-   * FedCM, when this browser has it with `mode` and `params`; undefined otherwise. The probe runs
-   * once, on the first read, never at import.
+   * FedCM, when this browser has it with `mode` and `params` (Chromium 132 or later); undefined
+   * otherwise. The check runs once per instance, on the first read, never at import.
    */
   get identityCredentials(): IdentityCredentialSupport | undefined {
-    if (this.identityProbe === undefined) this.identityProbe = probeIdentityCredentials();
-    return this.identityProbe ? webIdentityCredentials : undefined;
+    if (this.identitySupport === undefined) this.identitySupport = identityCredentialsSupported();
+    return this.identitySupport ? webIdentityCredentials : undefined;
   }
 
   // ----------------------------------------------------------------

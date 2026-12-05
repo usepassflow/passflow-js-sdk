@@ -1588,8 +1588,9 @@ export class Passflow {
   /**
    * The address of a GET enterprise start, for a plain link or a server-rendered page.
    *
-   * Sends no request and emits no event. A `human_only` app refuses this form with 403, and every
-   * refusal lands on the server's error page, not on the app. A sign-in button and its picker use
+   * Sends no request and emits no event. A `human_only` app refuses this form with 403, it cannot
+   * pass a forced challenge when the app's attack protection may ask for one, and every refusal
+   * lands on the server's error page, not on the app. A sign-in button and its picker use
    * `enterpriseStart()` or the federated flows with `conn_<connection_id>` instead. No PKCE pair is
    * created: on a PKCE app, pass your own `code_challenge` and keep the verifier.
    *

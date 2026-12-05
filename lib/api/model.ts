@@ -801,7 +801,10 @@ export type AppSettings = {
    * the browser's own Google sign-in (FedCM) may be used. Absent means it is not available.
    */
   google?: AppSettingsGoogle;
-  /** The public values of the browser risk providers the app has on; absent when none is on. */
+  /**
+   * Present when a browser risk provider is on (with its public values) or the app's attack
+   * protection may ask for a challenge; absent otherwise.
+   */
   attack_protection?: AttackProtectionSettings;
 };
 
@@ -824,6 +827,8 @@ export type AppSettingsGoogle = {
 export type AttackProtectionSettings = {
   fingerprint?: { public_key: string; region: string };
   stytch?: { public_token: string };
+  /** true when the app's attack protection may ask for a challenge; federated starts then go out as a POST. */
+  challenge?: boolean;
 };
 
 /** `human_only`: every sign-in start must carry an anti-bot value in `X-Passflow-Anti-Bot`. */

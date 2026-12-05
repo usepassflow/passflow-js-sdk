@@ -6,9 +6,14 @@ come in `GET /app/settings`, only when a provider is on:
 ```json
 "attack_protection": {
   "fingerprint": { "public_key": "pk_...", "region": "eu" },
-  "stytch": { "public_token": "public-token-live-..." }
+  "stytch": { "public_token": "public-token-live-..." },
+  "challenge": true
 }
 ```
+
+`challenge: true` comes when the app's attack protection may ask for a challenge; it makes federated
+starts go out as a POST ([anti-bot.md](anti-bot.md#federated-sign-in)). The risk-id code ignores it:
+a block with only `challenge` sends no provider id header and logs no warning.
 
 The server judges a sign-in with the id each provider's browser agent gives. The SDK sends it on two
 requests, and only these:
@@ -55,7 +60,8 @@ The sign-in always goes on. The header for a provider is left out, and a warning
 - the function rejects, or resolves `''` for that provider. The other provider's header is still sent.
 
 The server then treats the missing id as the app's policy says. No header is sent at all when the
-settings have no `attack_protection` or cannot be read; the function is not called then.
+settings have no `attack_protection`, carry neither provider, or cannot be read; the function is not
+called then.
 
 ## Refused sign-ins
 

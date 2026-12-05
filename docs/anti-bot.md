@@ -141,8 +141,10 @@ and no `AntiBotSolved`, then the covered call's usual `Error` event with its own
 
 ## Federated sign-in
 
-A header cannot ride a navigation, so on a `human_only` app the federated start is a POST. The SDK
-then goes to the `auth_url` it answers with. On every app the popup opens blank at once, inside the
+A header cannot ride a navigation, so the federated start is a POST on a `human_only` app and when
+the app settings carry `attack_protection.challenge: true`. There a [forced
+challenge](#forced-challenge) can be passed, which a navigation cannot. The SDK then goes to the
+`auth_url` the POST answers with. On every app the popup opens blank at once, inside the
 click and before any await (settings read, PKCE, the POST and its solve), and follows the URL once
 it is known. A platform adapter can do the same with
 `openPendingAuthUrl`; one without it gets `openAuthUrl(auth_url)` once the URL is known.
@@ -150,9 +152,9 @@ it is known. A platform adapter can do the same with
 An `auth_url` that is not an http or https address is never followed: the start fails with an
 `Error` reported as `federated.redirect` or `federated.popup`, and a pending popup is closed.
 
-`createFederatedAuthUrl` still builds the GET start, which a `human_only` app refuses. So does
-`createEnterpriseAuthUrl`: use `enterpriseStart` there ([enterprise-sso.md](enterprise-sso.md)).
-`enterpriseResolve` is not covered.
+`createFederatedAuthUrl` still builds the GET start, which a `human_only` app refuses and which
+cannot pass a forced challenge. So does `createEnterpriseAuthUrl`: use `enterpriseStart` there
+([enterprise-sso.md](enterprise-sso.md)), a POST on every app. `enterpriseResolve` is not covered.
 
 The start answer sets a `SameSite=Lax` cookie the provider's callback needs. A browser keeps it only
 when the page and the Passflow server are on the same site, such as the hosted login page or a

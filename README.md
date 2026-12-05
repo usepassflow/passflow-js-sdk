@@ -4,8 +4,9 @@
 
 ### Version 0.48.0
 
-Works with every Passflow server. A server that does not send `attack_protection.challenge` keeps
-the previous behaviour.
+Works with every Passflow server. The server sends `attack_protection.challenge` from
+https://github.com/usepassflow/passflow/pull/693 on; a server that does not send it keeps the
+previous behaviour.
 
 - Changed: when `GET /app/settings` carries `"attack_protection": { "challenge": true }`,
   `federatedAuthWithPopup` and `federatedAuthWithRedirect` start with a POST, as on a `human_only`

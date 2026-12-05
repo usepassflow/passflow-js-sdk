@@ -12,7 +12,9 @@ until the server carries the session through that exchange they start a new sess
   before.
 - Fixed: when a join answers with an emailed code, the proof key is kept, so `verifyEmailCode` finishes
   the join on a PKCE app.
-- Types: `PassflowEmailVerificationOperation` gains `'join-invitation'`.
+- Types: `PassflowEmailVerificationOperation` gains `'join-invitation'`, the operation of an
+  `EmailVerificationRequired` event from `joinInvitation`. An exhaustive `switch` over that type stops
+  compiling until it handles the new member.
 
 ### Version 0.49.1
 

@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.48.1
+
+Works with every Passflow server.
+
+- Fixed: `googleNativeAvailable()` answered `false`, and `googleNativeSignIn` failed with
+  `'unsupported'`, in a Chrome where an extension (a password manager, for example) wraps
+  `navigator.credentials.get`. The SDK no longer calls `get` to find out whether FedCM is there.
+  It now reads `IdentityCredential`, whether `navigator.credentials.get` exists, and the Chromium
+  version (132 or later, from `navigator.userAgentData` or the user agent string). Other browsers
+  stay unsupported. A browser that passes the check but refuses the request still fails at
+  sign-in with `NativeSignInError`.
+
 ### Version 0.48.0
 
 Works with every Passflow server. The server sends `attack_protection.challenge` from

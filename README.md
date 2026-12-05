@@ -2,6 +2,23 @@
 
 ## Changelog
 
+### Version 0.49.1
+
+Works with every Passflow server.
+
+- Fixed: `passflow.tenant.getTenantUserMembership()` threw `users_in_groups?.forEach is not a function`
+  for every tenant with members. The server sends `users_in_groups` as an object that maps a group id to
+  that group's members, and the SDK read it as an array.
+- Types: `PassflowTenantResponse.users_in_groups` is now `Record<string, PassflowUserWithRoles[]>`.
+  `PassflowUserWithRoles` now describes what the server sends for one member: the user's profile fields
+  (`id`, `username`, `email`, `phone`, names, `picture`, `email_verified`, `phone_verified`), `roles`
+  (role id → role name) and `joined_via`. Its old fields (`user_id`, `phone_number`, `group_id`,
+  `role_id`, `tenant_id`) never came from the server. `PassflowUserInGroup` is deprecated: the server
+  never sends that shape.
+- Changed: in `TenantUserMembership`, `User.name` is the display name: the preferred username, else the
+  given and family name, else the nickname, else the username, else `null`. The server sends no `name`
+  field. An empty email or phone is `null`. The rest of the return shape is unchanged.
+
 ### Version 0.49.0
 
 Emailed and texted codes at step-up need Passflow server src/v0.114.0 or later, which sends them

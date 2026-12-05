@@ -1,5 +1,6 @@
 import {
   type AppSettings,
+  type AppSettingsGoogle,
   AuthAPI,
   getOSFromDeviceType,
   isEmailVerificationStep,
@@ -12,8 +13,10 @@ import {
   PassflowError,
   PassflowFederatedAuthExtendedPayload,
   PassflowFederatedAuthPayload,
+  type PassflowFederatedNativeStartBody,
   PassflowFederatedStartBody,
   PassflowFederatedStartResponse,
+  type PassflowGoogleNativePayload,
   PassflowPasskeyAuthenticateStartPayload,
   PassflowPasskeyRegisterStartPayload,
   PassflowPasswordlessResponse,
@@ -47,7 +50,14 @@ import {
   tokensInUrlNotAllowed,
 } from '../oidc';
 import { createPkcePair, type PkcePair } from '../pkce';
-import { type AuthCallbackResult, type CurrentUrlInfo, type PlatformAdapter, PopupClosedError, webAdapter } from '../platform';
+import {
+  type AuthCallbackResult,
+  type CurrentUrlInfo,
+  NativeSignInError,
+  type PlatformAdapter,
+  PopupClosedError,
+  webAdapter,
+} from '../platform';
 import { engineErrorId } from '../refresh/classify';
 import {
   createRefreshController,
@@ -71,6 +81,30 @@ import { TokenCacheService } from './token-cache-service';
 
 /** The trailing options argument of an `AuthAPI` call, left out entirely when there are none. */
 const optionArg = (options?: PassflowAuthOptions): [] | [PassflowAuthOptions] => (options ? [options] : []);
+
+/** Throws the signal's reason (an `AbortError` by default) when it is aborted. */
+const throwIfAborted = (signal: AbortSignal | undefined): void => {
+  if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+};
+
+/** Where a native sign-in stopped: before the provider, at the provider, or after the ID token. */
+type NativeSignInPhase = 'start' | 'provider' | 'complete';
+
+/**
+ * Whether a failed native sign-in emits an `Error` event. Not for a `NativeSignInError`, an abort
+ * before the ID token is in hand, or a refused start of a page-open sign-in: those stay silent.
+ */
+const shouldReportNative = (
+  error: unknown,
+  phase: NativeSignInPhase,
+  mode: PassflowGoogleNativePayload['mode'],
+  signal: AbortSignal | undefined,
+): boolean => {
+  if (error instanceof NativeSignInError) return false;
+  if (phase !== 'complete' && signal?.aborted) return false;
+  if (phase === 'start' && mode === 'passive') return false;
+  return true;
+};
 
 /** The body of `POST /user/device/key`. */
 export type DeviceKeyEnrolBody = { proof: string; key_storage: 'software' };
@@ -98,6 +132,8 @@ type FederatedPkceSlot = {
   verifier: string;
   scopes: string[];
   expiresAt: number;
+  /** The provider the redirect was started with. A slot an older SDK wrote has none. */
+  provider?: string;
 };
 
 /**
@@ -692,8 +728,13 @@ export class AuthService {
   }
 
   /** Keeps the verifier in memory, and in sessionStorage for the page the redirect lands on. */
-  private rememberFederatedSlot(verifier: string, scopes: string[]): void {
-    this.federatedSlot = { verifier, scopes, expiresAt: Date.now() + FEDERATED_SLOT_TIMEOUT_MS };
+  private rememberFederatedSlot(verifier: string, scopes: string[], provider?: string): void {
+    this.federatedSlot = {
+      verifier,
+      scopes,
+      expiresAt: Date.now() + FEDERATED_SLOT_TIMEOUT_MS,
+      ...(provider ? { provider } : {}),
+    };
     if (typeof sessionStorage === 'undefined') {
       return;
     }
@@ -1974,6 +2015,132 @@ export class AuthService {
   }
 
   /**
+   * The app's `google` block when the browser's own Google sign-in can be used here; undefined
+   * when the platform lacks it, the settings cannot be read or have no block, or the app gets its
+   * tokens as cookies and this page is on another origin than the Passflow server.
+   */
+  private async googleNativeSettings(): Promise<AppSettingsGoogle | undefined> {
+    if (!this.platform.identityCredentials) return undefined;
+    const settings = await (this.readAppSettings?.() ?? Promise.resolve(undefined)).catch(() => undefined);
+    const google = settings?.google;
+    if (!google?.client_id) return undefined;
+    if (google.token_delivery === 'cookie') {
+      let serverOrigin: string;
+      try {
+        serverOrigin = new URL(this.url).origin;
+      } catch {
+        return undefined;
+      }
+      if (serverOrigin !== this.platform.getCurrentUrl()?.origin) return undefined;
+    }
+    return google;
+  }
+
+  /** Whether `googleNativeSignIn` can be used on this page. Never throws. */
+  async googleNativeAvailable(): Promise<boolean> {
+    try {
+      return !!(await this.googleNativeSettings());
+    } catch {
+      return false;
+    }
+  }
+
+  async googleNativeSignIn(
+    payload: PassflowGoogleNativePayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    const { mode, signal } = payload;
+    let phase: NativeSignInPhase = 'start';
+    try {
+      const google = await this.googleNativeSettings();
+      const identityCredentials = this.platform.identityCredentials;
+      if (!google || !identityCredentials) throw new NativeSignInError('unsupported');
+      throwIfAborted(signal);
+
+      const scopes = payload.scopes ?? this.scopes;
+      const pkce = await this.startPkce();
+      throwIfAborted(signal);
+      const body: PassflowFederatedNativeStartBody = {
+        device: this.deviceService.getDeviceId(),
+        mode,
+        scopes,
+        ...(payload.redirect_url ? { redirect_url: payload.redirect_url } : {}),
+        ...(payload.create_tenant !== undefined ? { create_tenant: payload.create_tenant } : {}),
+        ...(payload.invite_token ? { invite_token: payload.invite_token } : {}),
+        ...(payload.parent_challenge_id ? { parent_challenge_id: payload.parent_challenge_id } : {}),
+        ...(pkce ? { code_challenge: pkce.challenge, code_challenge_method: 'S256' as const } : {}),
+      };
+      const start = await this.authApi.federatedNativeStart('google', body, options, signal);
+      throwIfAborted(signal);
+
+      phase = 'provider';
+      let idToken: string;
+      try {
+        idToken = await identityCredentials.get({
+          mode,
+          configURL: mode === 'active' ? google.fedcm_active_config_url : google.fedcm_passive_config_url,
+          clientId: google.client_id,
+          nonce: start.nonce,
+          ...(signal ? { signal } : {}),
+        });
+      } catch (error) {
+        throw error instanceof NativeSignInError
+          ? error
+          : new NativeSignInError('dismissed', error instanceof Error ? error.message : undefined);
+      }
+      // An abort that came with the token wins: the token is dropped and nothing is posted.
+      throwIfAborted(signal);
+
+      // The cut point: from here the sign-in runs to the server's answer and the signal is ignored.
+      phase = 'complete';
+      payload.onToken?.();
+      this.subscribeStore.notify(PassflowEvent.SignInStart, { provider: 'google' });
+
+      const completeBody = { challenge_id: start.challenge_id, id_token: idToken };
+      const proof = await this.signInProof();
+      const answer = proof
+        ? await this.authApi.federatedNativeComplete('google', completeBody, options, proof)
+        : await this.authApi.federatedNativeComplete('google', completeBody, ...optionArg(options));
+      if (this.handleEmailVerificationStep(answer, 'sign-in', undefined, pkce, scopes)) {
+        return answer;
+      }
+      if (this.handlePendingSecondFactor(answer, undefined, pkce, scopes)) {
+        return answer;
+      }
+
+      const response = await this.exchangeCode(answer, pkce);
+      if (this.handlePendingSecondFactor(response)) {
+        return response;
+      }
+
+      // An OIDC continuation (`redirect_url` or `form_post`) carries no session and is returned as is.
+      if (response.access_token || response.id_token || response.token_delivery) {
+        await this.processAuthResponse(response, scopes);
+        this.subscribeStore.notify(PassflowEvent.SignIn, {
+          tokens: response,
+          parsedTokens: this.tokenCacheService.getParsedTokens(),
+        });
+        await this.submitSessionCheck();
+      }
+
+      return response;
+    } catch (error) {
+      if (shouldReportNative(error, phase, mode, signal)) {
+        const errorPayload: OperationErrorPayload = {
+          operation: 'federated.native',
+          message: error instanceof Error ? error.message : 'Google sign-in failed',
+          originalError: error,
+          code: error instanceof PassflowError ? error.id : undefined,
+        };
+        notifyError(this.subscribeStore, errorPayload);
+      }
+      // Before the ID token, an abort rejects with the signal's reason whatever step it stopped.
+      if (phase !== 'complete') throwIfAborted(signal);
+      throw error;
+    }
+  }
+
+  /**
    * Whether a federated start goes out as a POST (`AuthAPI.federatedStart`) rather than as a
    * navigation to `createFederatedAuthUrl`: on a `human_only` app, whose start must carry the
    * anti-bot header, and for an agent tool, whose start must carry its own header. A header cannot
@@ -2068,6 +2235,10 @@ export class AuthService {
     payload: PassflowEnterpriseAuthPayload,
     options?: PassflowAuthOptions,
   ): Promise<PassflowFederatedStartResponse> {
+    this.subscribeStore.notify(
+      PassflowEvent.SignInStart,
+      payload.connection_id ? { provider: `conn_${payload.connection_id}` } : { email: payload.email },
+    );
     const scopes = payload.scopes ?? this.scopes;
     const device = this.deviceService.getDeviceId();
     const answer = await this.authApi.enterpriseStart(
@@ -2117,7 +2288,7 @@ export class AuthService {
       const remember = (pair: PkcePair | undefined) => {
         pkce = pair;
         if (pair) {
-          this.rememberFederatedSlot(pair.verifier, sscopes);
+          this.rememberFederatedSlot(pair.verifier, sscopes, payload.provider);
         }
       };
       let opened: Promise<AuthCallbackResult>;
@@ -2219,7 +2390,7 @@ export class AuthService {
             )
           : this.createFederatedAuthUrl(start);
         if (pkce) {
-          this.rememberFederatedSlot(pkce.verifier, sscopes);
+          this.rememberFederatedSlot(pkce.verifier, sscopes, payload.provider);
         } else {
           this.forgetFederatedSlot();
         }
@@ -2259,6 +2430,7 @@ export class AuthService {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
         source: 'federated-landing',
+        ...(slot.provider ? { provider: slot.provider } : {}),
       });
       await this.submitSessionCheck();
     } catch (error) {

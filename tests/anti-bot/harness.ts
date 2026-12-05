@@ -64,6 +64,7 @@ export type Recorded = {
   headers: Record<string, string>;
   data: unknown;
   withCredentials: boolean | undefined;
+  signal?: InternalAxiosRequestConfig['signal'];
 };
 
 export const decodeHeader = (value: string) => JSON.parse(Buffer.from(value, 'base64').toString('utf-8'));
@@ -132,6 +133,7 @@ export function harness(settings: Reply, options: { config?: Partial<PassflowCon
       headers: headerMap(request),
       data,
       withCredentials: request.withCredentials,
+      ...(request.signal ? { signal: request.signal } : {}),
     };
     requests.push(recorded);
     timeline.push(`request:${path}`);

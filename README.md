@@ -2,6 +2,33 @@
 
 ## Changelog
 
+### Version 0.44.0
+
+Needs a Passflow server that serves `POST /auth/federated/native/start/{provider}`,
+`POST /auth/federated/native/complete/{provider}` and the `google` block of `GET /app/settings`.
+Against an older server `googleNativeAvailable()` answers `false` and nothing else changes.
+
+- Added: `passflow.googleNativeSignIn(payload, options?)` signs in with Google through the
+  browser's own account picker (FedCM, `navigator.credentials.get`), without leaving the page.
+  `payload.mode` is `'active'` (a click) or `'passive'` (offered when the page opens); the picker
+  is always shown (`mediation: 'required'`). It returns the shapes every sign-in returns: tokens,
+  a pending second factor (`tfa_token`), the email-code step, or under an OIDC parent the
+  `redirect_url` / `form_post` answer with `sign_in_method`. It rejects with `NativeSignInError`
+  (`reason`: `'unsupported'`, `'provider'` or `'dismissed'`) when Google returned no token, and
+  emits no `Error` event for it. `payload.signal` cancels the call until Google returns the ID
+  token (it then rejects with the signal's reason and sends nothing more); `payload.onToken` is
+  called once when the token is in hand, after which the call runs to the server's answer.
+- Added: `passflow.googleNativeAvailable()`: whether this browser has FedCM with `mode` and
+  `params`, the app's settings carry a `google` block, and the app does not deliver tokens as
+  cookies to a page on another origin than the Passflow server.
+- Added: `PlatformAdapter.identityCredentials?` (types `IdentityCredentialSupport`,
+  `IdentityCredentialRequest`); `WebAdapter` sets it after a one-time capability check on first
+  read. `AppSettings.google` (`AppSettingsGoogle`), `PassflowAuthorizationResponse.form_post` and
+  `sign_in_method`, operation id `'federated.native'`.
+- Added: the `SignIn` event of a federated redirect landing carries `provider`, the provider the
+  redirect was started with. `enterpriseStart` emits `SignInStart` before its request.
+- The native start is anti-bot covered as `federated.start` (see [docs/anti-bot.md](docs/anti-bot.md)).
+
 ### Version 0.43.1
 
 - Fixed: `TwoFactorTrustedDevice` now describes every field of `GET /v2/user/2fa/trusted-devices`:

@@ -3,6 +3,9 @@ import { POPUP_HEIGHT, POPUP_POLL_INTERVAL_MS, POPUP_TIMEOUT_MS, POPUP_WIDTH } f
 import {
   type AuthCallbackResult,
   type CurrentUrlInfo,
+  type IdentityCredentialRequest,
+  type IdentityCredentialSupport,
+  NativeSignInError,
   type OpenAuthUrlOptions,
   type PasskeySupport,
   type PlatformAdapter,
@@ -10,7 +13,163 @@ import {
   PopupClosedError,
 } from './types';
 
+// ----------------------------------------------------------------
+// Native identity provider (FedCM)
+// ----------------------------------------------------------------
+
+/**
+ * The parts of a FedCM request this SDK sends. lib.dom has no `mode` or `params`, so the call goes
+ * through this structural type.
+ */
+type FedCMRequestOptions = {
+  identity: {
+    mode?: 'active' | 'passive';
+    context?: 'signin';
+    providers: Array<{
+      configURL: string;
+      clientId: string;
+      fields?: string[];
+      params?: Record<string, string>;
+    }>;
+  };
+  mediation?: 'required';
+  signal?: AbortSignal;
+};
+
+type FedCMCredentials = { get(options: FedCMRequestOptions): Promise<unknown> };
+
+function fedcmCredentials(): FedCMCredentials {
+  return navigator.credentials as unknown as FedCMCredentials;
+}
+
+/**
+ * `true` when the browser has FedCM and understands both `mode` and `params`. A browser that knows
+ * a request member reads it while converting the argument, before it rejects the already aborted
+ * call, so the two getters tell whether the members are known. No dialog opens.
+ */
+function probeIdentityCredentials(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  if (!('IdentityCredential' in window)) return false;
+  if (typeof navigator.credentials?.get !== 'function') return false;
+
+  let readMode = false;
+  let readParams = false;
+  const identity = {
+    get mode(): 'active' {
+      readMode = true;
+      return 'active';
+    },
+    providers: [
+      {
+        configURL: 'https://invalid.example/',
+        clientId: 'probe',
+        get params(): Record<string, string> {
+          readParams = true;
+          return {};
+        },
+      },
+    ],
+  };
+  const controller = new AbortController();
+  controller.abort();
+  try {
+    fedcmCredentials()
+      .get({ identity, signal: controller.signal })
+      .catch(() => {
+        /* the aborted call always rejects */
+      });
+  } catch {
+    return false;
+  }
+  return readMode && readParams;
+}
+
+/** Reads the ID token from a FedCM credential: an object or JSON string with `id_token`, or the token itself. */
+function readIdToken(credential: unknown): string {
+  const token = (credential as { token?: unknown } | null | undefined)?.token;
+  let idToken: unknown = token;
+  if (token && typeof token === 'object') {
+    idToken = (token as { id_token?: unknown }).id_token;
+  } else if (typeof token === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(token);
+      if (parsed && typeof parsed === 'object' && typeof (parsed as { id_token?: unknown }).id_token === 'string') {
+        idToken = (parsed as { id_token: string }).id_token;
+      }
+    } catch {
+      // not JSON: the string is the token
+    }
+  }
+  if (typeof idToken !== 'string' || idToken === '') {
+    throw new NativeSignInError('provider', 'The identity provider returned no ID token');
+  }
+  return idToken;
+}
+
+/** Maps a FedCM rejection to a `NativeSignInError` by the error's name. */
+function mapIdentityError(error: unknown): NativeSignInError {
+  if (error instanceof NativeSignInError) return error;
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  const message = error instanceof Error ? error.message : undefined;
+  switch (name) {
+    case 'IdentityCredentialError':
+      return new NativeSignInError('provider', message);
+    case 'NotAllowedError':
+    case 'TypeError':
+    case 'SecurityError':
+      return new NativeSignInError('unsupported', message);
+    default:
+      return new NativeSignInError('dismissed', message);
+  }
+}
+
+async function getIdentityToken(request: IdentityCredentialRequest): Promise<string> {
+  const activation = (navigator as { userActivation?: { isActive?: boolean } }).userActivation;
+  if (request.mode === 'active' && activation?.isActive === false) {
+    throw new NativeSignInError('unsupported', 'The click that started the sign-in is no longer active');
+  }
+
+  let credential: unknown;
+  try {
+    credential = await fedcmCredentials().get({
+      identity: {
+        mode: request.mode,
+        context: 'signin',
+        providers: [
+          {
+            configURL: request.configURL,
+            clientId: request.clientId,
+            fields: ['name', 'email', 'picture'],
+            params: {
+              nonce: request.nonce,
+              response_type: 'id_token',
+              scope: 'email profile openid',
+              ss_domain: window.location.origin,
+            },
+          },
+        ],
+      },
+      mediation: 'required',
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+  } catch (error) {
+    throw mapIdentityError(error);
+  }
+
+  // A page-open sign-in must be the user's choice in the picker, never an automatic one.
+  if (request.mode === 'passive' && (credential as { isAutoSelected?: unknown } | null)?.isAutoSelected === true) {
+    throw new NativeSignInError('dismissed', 'The browser selected the account without the user');
+  }
+
+  return readIdToken(credential);
+}
+
+const webIdentityCredentials: IdentityCredentialSupport = Object.freeze({ get: getIdentityToken });
+
 export class WebAdapter implements PlatformAdapter {
+  /** The FedCM probe's result, set on the first read of `identityCredentials`. */
+  private identityProbe?: boolean;
+
   // ----------------------------------------------------------------
   // Storage
   // Replaces: StorageManager constructor default `storage ?? localStorage`
@@ -292,6 +451,19 @@ export class WebAdapter implements PlatformAdapter {
     startRegistration: (options) => startRegistration({ optionsJSON: options }),
     startAuthentication: (options) => startAuthentication({ optionsJSON: options }),
   };
+
+  // ----------------------------------------------------------------
+  // Native identity provider
+  // ----------------------------------------------------------------
+
+  /**
+   * FedCM, when this browser has it with `mode` and `params`; undefined otherwise. The probe runs
+   * once, on the first read, never at import.
+   */
+  get identityCredentials(): IdentityCredentialSupport | undefined {
+    if (this.identityProbe === undefined) this.identityProbe = probeIdentityCredentials();
+    return this.identityProbe ? webIdentityCredentials : undefined;
+  }
 
   // ----------------------------------------------------------------
   // Base64

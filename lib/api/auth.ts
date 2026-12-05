@@ -22,6 +22,9 @@ import {
   PassflowEnterpriseResolveResponse,
   PassflowEnterpriseStartBody,
   PassflowError,
+  PassflowFederatedNativeCompleteBody,
+  PassflowFederatedNativeStartBody,
+  PassflowFederatedNativeStartResponse,
   PassflowFederatedStartBody,
   PassflowFederatedStartResponse,
   PassflowLogoutResponse,
@@ -199,6 +202,52 @@ export class AuthAPI {
       body,
       callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', undefined, options),
     );
+  }
+
+  /**
+   * Starts a native sign-in with the provider (the browser's own account picker) and answers the
+   * nonce the ID token must carry. Anti-bot covered as a federated start, and sent with
+   * credentials, so the browser keeps the binding cookie the hosted login's answer sets. `signal`
+   * cancels the request.
+   */
+  federatedNativeStart(
+    provider: string,
+    body: PassflowFederatedNativeStartBody,
+    options?: PassflowAuthOptions,
+    signal?: AbortSignal,
+  ): Promise<PassflowFederatedNativeStartResponse> {
+    return this.axiosClient.post<PassflowFederatedNativeStartResponse, PassflowFederatedNativeStartBody>(
+      `${PassflowEndpointPaths.federatedNativeStart}${provider}`,
+      body,
+      { ...callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', undefined, options), ...(signal ? { signal } : {}) },
+    );
+  }
+
+  /**
+   * Completes a native sign-in with the provider's ID token. The body holds the token, so a
+   * failure rejects with a plain `PassflowError`. `deviceProof`: a `use: "sign_in"` device proof,
+   * sent as `X-Passflow-Device-Proof`.
+   */
+  async federatedNativeComplete(
+    provider: string,
+    body: PassflowFederatedNativeCompleteBody,
+    options?: PassflowAuthOptions,
+    deviceProof?: string,
+  ): Promise<PassflowAuthorizationResponse> {
+    try {
+      return await this.axiosClient.post<PassflowAuthorizationResponse, PassflowFederatedNativeCompleteBody>(
+        `${PassflowEndpointPaths.federatedNativeComplete}${provider}`,
+        body,
+        withDeviceProof(callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options), deviceProof),
+      );
+    } catch (error) {
+      throw toPlainError(
+        error,
+        PassflowEndpointPaths.federatedNativeComplete,
+        'error.federated.native.complete',
+        SIGN_IN_FAILED_MESSAGE,
+      );
+    }
   }
 
   /** Which enterprise connections the app offers for the email's domain. Not anti-bot covered. */

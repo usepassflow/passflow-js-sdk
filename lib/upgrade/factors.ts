@@ -152,17 +152,45 @@ export const passkeyFactor: UpgradeFactor = {
 };
 
 /**
- * The factors this SDK can actually complete.
- *
- * `email_otp` and `sms_otp` are intentionally ABSENT. The server routes them
- * (`upgradePrepareMethod` accepts both) but has no OTP transport, so no user can
- * enrol them and `upgradeMethodRegistered` refuses the prepare round. Adding
- * them later is one entry here plus a factor whose assert returns
- * `{ challenge_id, code }` — no change to anything that consumes this registry.
+ * Emailed and texted codes. The prepare round is what sends the code to the
+ * user's address, so the controller runs it when the user picks the factor,
+ * before a code is typed, and keeps that challenge for the submit. The assertion
+ * carries the challenge id with the typed code.
+ */
+const sentCodeFactor = (type: 'email_otp' | 'sms_otp'): UpgradeFactor => ({
+  type,
+  requiresPrepare: true,
+  input: 'code',
+  // A throw inside the executor rejects the promise, as it would in an async function.
+  assert: ({ code, prepared }) =>
+    new Promise((resolve) => {
+      if (!prepared?.challengeId) {
+        throw new UpgradeFactorError(type, 'No verification code has been sent yet');
+      }
+      resolve({ challenge_id: prepared.challengeId, code: requireCode(type, code) });
+    }),
+});
+
+/** A code sent by email. */
+export const emailOtpFactor: UpgradeFactor = sentCodeFactor('email_otp');
+
+/** A code sent by text message. Texts cost money, so it sorts after email. */
+export const smsOtpFactor: UpgradeFactor = sentCodeFactor('sms_otp');
+
+/** True for a factor whose prepare round sends the user a code they then type. */
+export const sendsCode = (factor: UpgradeFactor): boolean => factor.requiresPrepare && factor.input === 'code';
+
+/**
+ * The factors this SDK can complete, in its default order: TOTP, passkey, an
+ * emailed code, a texted code, then recovery codes. The server sends emailed and
+ * texted codes at sign-in and at step-up. When the step-up answer lists
+ * `available_factors`, that list and its order decide what is offered.
  */
 export const DEFAULT_UPGRADE_FACTORS: readonly UpgradeFactor[] = Object.freeze([
   totpFactor,
   passkeyFactor,
+  emailOtpFactor,
+  smsOtpFactor,
   recoveryCodesFactor,
 ]);
 

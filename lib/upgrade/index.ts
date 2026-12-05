@@ -32,6 +32,7 @@ export {
   barOf,
   mergeChallenges,
   UpgradeCancelledError,
+  type UpgradeCodeSent,
   UpgradeController,
   type UpgradeControllerOptions,
   type UpgradeElevation,
@@ -99,9 +100,11 @@ export {
 } from './facade';
 export {
   DEFAULT_UPGRADE_FACTORS,
+  emailOtpFactor,
   factorRegistry,
   passkeyFactor,
   recoveryCodesFactor,
+  smsOtpFactor,
   totpFactor,
   type UpgradeAssertContext,
   type UpgradeAssertion,

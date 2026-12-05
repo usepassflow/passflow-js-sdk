@@ -1234,7 +1234,10 @@ export type PassflowSessionDevice = {
   user_agent?: string;
   ip?: string;
   location?: string;
-  /** RFC 3339 time of the last request made with this session. */
+  /**
+   * RFC 3339 time of the last request from this device. The server reads it from the device, so
+   * every session of the same device shows the same time.
+   */
   last_seen?: string;
 };
 

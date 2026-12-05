@@ -178,6 +178,7 @@ export type {
   UpgradeAssertContext,
   UpgradeAssertion,
   UpgradeChallenge,
+  UpgradeCodeSent,
   UpgradeControllerOptions,
   UpgradeDiagnostic,
   UpgradeDiagnosticReason,
@@ -219,6 +220,7 @@ export {
   // how the divergence this contract exists to prevent started.
   classifyUpgradeError,
   DEFAULT_UPGRADE_FACTORS,
+  emailOtpFactor,
   factorRegistry,
   INSUFFICIENT_USER_AUTHENTICATION,
   invalidatesSessionOnCommit,
@@ -247,6 +249,7 @@ export {
   requiredAcrLevel,
   SESSION_INVALIDATING_COMMIT_ERROR_IDS,
   selectFactors,
+  smsOtpFactor,
   totpFactor,
   UPGRADE_REQUIRED,
   UpgradeCancelledError,

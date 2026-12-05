@@ -5,7 +5,7 @@
  * raw Passflow tenant data into a flat, queryable structure.
  */
 import { describe, expect, test } from 'vitest';
-import type { PassflowTenantResponse } from '../../lib/api/model';
+import type { PassflowTenantResponse, PassflowUserWithRoles } from '../../lib/api/model';
 import { TenantUserMembership } from '../../lib/services/tenant-user-membership';
 
 describe('TenantUserMembership', () => {
@@ -32,38 +32,36 @@ describe('TenantUserMembership', () => {
       { id: 'role-1', tenant_id: 'tenant-123', name: 'admin' },
       { id: 'role-2', tenant_id: 'tenant-123', name: 'viewer' },
     ],
-    users_in_groups: [
-      {
-        user: {
+    users_in_groups: {
+      'group-1': [
+        {
           id: 'user-1',
-          name: 'John Doe',
+          given_name: 'John',
+          family_name: 'Doe',
           email: 'john@example.com',
           phone: '+1234567890',
+          roles: { 'role-1': 'admin' },
         },
-        group_id: 'group-1',
-        roles: [{ id: 'role-1', tenant_id: 'tenant-123', name: 'admin' }],
-      },
-      {
-        user: {
+      ],
+      'group-2': [
+        {
           id: 'user-1',
-          name: 'John Doe',
+          given_name: 'John',
+          family_name: 'Doe',
           email: 'john@example.com',
           phone: '+1234567890',
+          roles: { 'role-2': 'viewer' },
         },
-        group_id: 'group-2',
-        roles: [{ id: 'role-2', tenant_id: 'tenant-123', name: 'viewer' }],
-      },
-      {
-        user: {
+        {
           id: 'user-2',
-          name: 'Jane Smith',
+          given_name: 'Jane',
+          family_name: 'Smith',
           email: 'jane@example.com',
-          phone: null,
+          phone: '',
+          roles: { 'role-2': 'viewer' },
         },
-        group_id: 'group-2',
-        roles: [{ id: 'role-2', tenant_id: 'tenant-123', name: 'viewer' }],
-      },
-    ],
+      ],
+    },
   });
 
   describe('constructor and normalize', () => {
@@ -120,18 +118,9 @@ describe('TenantUserMembership', () => {
             created_at: '2024-01-01T00:00:00Z',
           },
         ],
-        users_in_groups: [
-          {
-            user: {
-              id: 'user-1',
-              name: null,
-              email: null,
-              phone: null,
-            },
-            group_id: 'group-1',
-            roles: [],
-          },
-        ],
+        users_in_groups: {
+          'group-1': [{ id: 'user-1', phone: '' }],
+        },
       };
 
       const membership = new TenantUserMembership(response);
@@ -235,13 +224,9 @@ describe('TenantUserMembership', () => {
             created_at: '2024-01-01T00:00:00Z',
           },
         ],
-        users_in_groups: [
-          {
-            user: { id: 'user-1', email: 'test@example.com' },
-            group_id: 'group-1',
-            roles: [],
-          },
-        ],
+        users_in_groups: {
+          'group-1': [{ id: 'user-1', email: 'test@example.com' }],
+        },
       };
 
       const membership = new TenantUserMembership(response);
@@ -268,7 +253,7 @@ describe('TenantUserMembership', () => {
   });
 
   describe('edge cases', () => {
-    test('handles users_in_groups with missing user', () => {
+    test('handles users_in_groups with a member without id', () => {
       const response: PassflowTenantResponse = {
         tenant_id: 'tenant-123',
         tenant_name: 'Test',
@@ -280,13 +265,9 @@ describe('TenantUserMembership', () => {
             created_at: '2024-01-01T00:00:00Z',
           },
         ],
-        users_in_groups: [
-          {
-            user: undefined as unknown as PassflowTenantResponse['users_in_groups'][0]['user'],
-            group_id: 'group-1',
-            roles: [],
-          },
-        ],
+        users_in_groups: {
+          'group-1': [{} as PassflowUserWithRoles],
+        },
       };
 
       const membership = new TenantUserMembership(response);
@@ -296,18 +277,14 @@ describe('TenantUserMembership', () => {
       expect(data.memberships).toHaveLength(0);
     });
 
-    test('handles users_in_groups with non-existent group_id', () => {
+    test('handles users_in_groups with a group id not in groups', () => {
       const response: PassflowTenantResponse = {
         tenant_id: 'tenant-123',
         tenant_name: 'Test',
         groups: [],
-        users_in_groups: [
-          {
-            user: { id: 'user-1', email: 'test@example.com' },
-            group_id: 'non-existent-group',
-            roles: [],
-          },
-        ],
+        users_in_groups: {
+          'non-existent-group': [{ id: 'user-1', email: 'test@example.com' }],
+        },
       };
 
       const membership = new TenantUserMembership(response);

@@ -31,6 +31,8 @@ export enum PassflowEndpointPaths {
   pkceExchange = '/auth/pkce_exchange',
   redirectCheck = '/auth/redirect/check',
   signInWithProvider = '/auth/federated/start/',
+  federatedNativeStart = '/auth/federated/native/start/',
+  federatedNativeComplete = '/auth/federated/native/complete/',
   passwordless = '/auth/passwordless/start',
   passwordlessComplete = '/auth/passwordless/complete',
   passwordlessStatus = '/auth/passwordless/status',
@@ -317,6 +319,13 @@ export type PassflowAuthorizationResponse = Tokens & {
   message?: string;
   /** Base64url (no padding) SHA-256 of the refresh token issued with this answer. */
   refresh_challenge?: string;
+  /** A sign-in under an OIDC parent that continues with `response_mode=form_post`: post these fields. */
+  form_post?: TwoFactorParentAnswer['form_post'];
+  /**
+   * Set by a native sign-in under an OIDC parent when the sign-in completed; absent when the
+   * relying party is told its request cannot be met.
+   */
+  sign_in_method?: 'google' | 'other';
 };
 
 /**
@@ -731,7 +740,7 @@ export type AppSettingsConnection = {
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * `connections` and `defaults` when the server has them; the rest come with admin reads.
+ * `connections`, `defaults` and `google` when the server has them; the rest come with admin reads.
  */
 export type AppSettings = {
   id: string;
@@ -787,8 +796,25 @@ export type AppSettings = {
   bot_mode?: BotMode;
   /** Only when `human_only`. Absent on a `human_only` app means the built-in check. */
   anti_bot?: AntiBotSettings;
+  /**
+   * Present only when the app offers Google and the server can verify Google ID tokens itself, so
+   * the browser's own Google sign-in (FedCM) may be used. Absent means it is not available.
+   */
+  google?: AppSettingsGoogle;
   /** The public values of the browser risk providers the app has on; absent when none is on. */
   attack_protection?: AttackProtectionSettings;
+};
+
+/** `AppSettings.google`: what the browser's own Google sign-in needs. Every value is public. */
+export type AppSettingsGoogle = {
+  /** The app's Google OAuth client ID. */
+  client_id: string;
+  /** The FedCM config URL for a sign-in the user started (a click). */
+  fedcm_active_config_url: string;
+  /** The FedCM config URL for a sign-in offered when the page opens. */
+  fedcm_passive_config_url: string;
+  /** How this app receives its tokens. */
+  token_delivery: 'json_body' | 'cookie' | 'mobile';
 };
 
 /**
@@ -862,6 +888,63 @@ export type PassflowFederatedStartBody = {
 
 export type PassflowFederatedStartResponse = {
   auth_url: string;
+};
+
+/**
+ * `Passflow.googleNativeSignIn`: a Google sign-in through the browser's own account picker (FedCM).
+ *
+ * The call has one cut point: the moment Google hands over the ID token. Before it, `signal` stops
+ * the sign-in and nothing is sent to the server's complete route. From it on, the sign-in runs to
+ * the server's answer and `signal` is ignored.
+ */
+export type PassflowGoogleNativePayload = {
+  /** `active`: the user clicked a button. `passive`: offered when the page opens. */
+  mode: 'active' | 'passive';
+  /** Where the sign-in continues. Empty means nothing redirects. */
+  redirect_url?: string;
+  scopes?: string[];
+  create_tenant?: boolean;
+  invite_token?: string;
+  /** The OIDC sign-in this one continues (the hosted login). */
+  parent_challenge_id?: string;
+  /**
+   * Honoured until the ID token is in hand: an abort then rejects the call, posts nothing to the
+   * complete route and emits no event. Ignored once the token is in hand.
+   */
+  signal?: AbortSignal;
+  /**
+   * Called exactly once, when the ID token is in hand and the signal is not aborted, right before
+   * the complete request. From here the call no longer honours `signal`.
+   */
+  onToken?: () => void;
+};
+
+/** `POST /auth/federated/native/start/{provider}`. */
+export type PassflowFederatedNativeStartBody = {
+  device: string;
+  mode: 'active' | 'passive';
+  redirect_url?: string;
+  scopes: string[];
+  create_tenant?: boolean;
+  invite_token?: string;
+  parent_challenge_id?: string;
+  code_challenge?: string;
+  code_challenge_method?: 'S256';
+};
+
+/** The answer of `POST /auth/federated/native/start/{provider}`. */
+export type PassflowFederatedNativeStartResponse = {
+  challenge_id: string;
+  /** The nonce the provider must put in the ID token. */
+  nonce: string;
+  /** Seconds the challenge stays valid. */
+  expires_in: number;
+};
+
+/** `POST /auth/federated/native/complete/{provider}`. */
+export type PassflowFederatedNativeCompleteBody = {
+  challenge_id: string;
+  id_token: string;
 };
 
 /** The identity provider protocol of an enterprise connection. */

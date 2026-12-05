@@ -19,6 +19,7 @@ import {
   PassflowError,
   PassflowFederatedAuthPayload,
   type PassflowFederatedStartResponse,
+  type PassflowGoogleNativePayload,
   type PassflowPasskeyAuthenticateStartPayload,
   type PassflowPasskeyRegisterStartPayload,
   type PassflowPasskeySettings,
@@ -1973,6 +1974,72 @@ export class Passflow {
     const response = await this.authService.passkeyAuthenticate(payload, options);
 
     return response;
+  }
+
+  /**
+   * Whether `googleNativeSignIn` can be used on this page: the browser has its own Google sign-in
+   * (FedCM with `mode` and `params`), the app's settings carry a `google` block, and the app does
+   * not get its tokens as cookies while this page is on another origin than the Passflow server.
+   * Never throws: any failure answers `false`.
+   */
+  googleNativeAvailable(): Promise<boolean> {
+    return this.authService.googleNativeAvailable();
+  }
+
+  /**
+   * Signs in with Google through the browser's own account picker (FedCM), without leaving the
+   * page. The picker is always shown: the user chooses the account.
+   *
+   * The result has the shapes every sign-in has:
+   * - tokens (saved, a `SignIn` event emitted);
+   * - `tfa_token`: a second factor is owed (a `TwoFactorRequired` event emitted);
+   * - `email_verification_required`: the email must be proven first, finish with `verifyEmailCode`;
+   * - under an OIDC parent: `redirect_url` or `form_post`, with `sign_in_method` when the sign-in
+   *   completed, as the server sent it.
+   *
+   * It rejects with `NativeSignInError` when Google returned no token, and emits no `Error` event
+   * for it. `reason`:
+   * - `'unsupported'`: this page cannot use the native sign-in, or the click's activation ran out;
+   * - `'provider'`: Google refused after the user chose an account;
+   * - `'dismissed'`: the user closed the picker, or the browser would not show it.
+   *
+   * After a click (`mode: 'active'`), on `'unsupported'` or `'provider'` the caller should fall
+   * back to `federatedAuthWithRedirect`. A `'dismissed'` should leave the page as it is.
+   * A page-open call (`mode: 'passive'`) must never fall back to `federatedAuthWithRedirect`: while
+   * the browser's cool-down after a dismissed prompt lasts it fails with `'unsupported'`, and a
+   * fallback would redirect the page as it loads. On any rejection, leave the page as it is.
+   *
+   * `mode: 'passive'` (offered when the page opens) stays silent until the user has chosen an
+   * account: a refused start emits no `Error` event. A refused complete emits one in both modes,
+   * with operation `'federated.native'`.
+   *
+   * `payload.signal` aborts the call until Google returns the ID token: nothing is sent to the
+   * complete route, no event is emitted, and the call rejects with the signal's reason (an
+   * `AbortError` `DOMException` when the signal has none). Once the token is in hand,
+   * `payload.onToken` is called once and the call runs to the server's answer, ignoring the signal.
+   *
+   * @example
+   * ```typescript
+   * try {
+   *   const response = await passflow.googleNativeSignIn({ mode: 'active' });
+   * } catch (error) {
+   *   if (error instanceof NativeSignInError) {
+   *     // The user closed the picker: leave the page as it is.
+   *     if (error.reason === 'dismissed') return;
+   *     // 'unsupported' or 'provider': sign in through Google's own page instead.
+   *     passflow.federatedAuthWithRedirect({ provider: 'google' });
+   *     return;
+   *   }
+   *   // The server refused the sign-in: show the error to the user.
+   *   throw error;
+   * }
+   * ```
+   */
+  googleNativeSignIn(
+    payload: PassflowGoogleNativePayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    return this.authService.googleNativeSignIn(payload, options);
   }
 
   // Token management

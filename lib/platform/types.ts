@@ -103,6 +103,34 @@ export type PasskeySupport = {
 };
 
 // ----------------------------------------------------------------
+// Native identity provider (optional)
+// ----------------------------------------------------------------
+
+/** One request for an ID token from the browser's own identity provider sign-in (FedCM). */
+export type IdentityCredentialRequest = {
+  /** `active`: the user clicked a button. `passive`: offered when the page opens. */
+  mode: 'active' | 'passive';
+  /** The identity provider's FedCM config URL for this mode. */
+  configURL: string;
+  clientId: string;
+  /** The nonce the ID token must carry. */
+  nonce: string;
+  signal?: AbortSignal;
+};
+
+/**
+ * Optional native identity provider sign-in. Adapters without it leave
+ * `PlatformAdapter.identityCredentials` undefined.
+ */
+export type IdentityCredentialSupport = {
+  /**
+   * Shows the browser's account picker and resolves with the ID token.
+   * Rejects only with `NativeSignInError`.
+   */
+  get(request: IdentityCredentialRequest): Promise<string>;
+};
+
+// ----------------------------------------------------------------
 // Errors
 // ----------------------------------------------------------------
 
@@ -115,6 +143,28 @@ export class PopupClosedError extends Error {
   constructor(message = 'Authentication popup was closed') {
     super(message);
     this.name = 'PopupClosedError';
+  }
+}
+
+/**
+ * Why a native identity provider sign-in did not return a token:
+ * - `unsupported`: this browser or page cannot use it (or the click's activation ran out);
+ * - `provider`: the identity provider refused after the user chose an account;
+ * - `dismissed`: the user closed the picker, or the browser would not show it.
+ */
+export type NativeSignInErrorReason = 'unsupported' | 'provider' | 'dismissed';
+
+/**
+ * Error thrown when a native identity provider sign-in returns no token.
+ * Use `instanceof NativeSignInError` and read `reason`.
+ */
+export class NativeSignInError extends Error {
+  readonly reason: NativeSignInErrorReason;
+
+  constructor(reason: NativeSignInErrorReason, message = `Native sign-in failed: ${reason}`) {
+    super(message);
+    this.name = 'NativeSignInError';
+    this.reason = reason;
   }
 }
 
@@ -251,6 +301,15 @@ export interface PlatformAdapter {
    * this property is undefined. The SDK checks for undefined before calling.
    */
   readonly passkeys?: PasskeySupport;
+
+  // ------ Native identity provider ------
+
+  /**
+   * Optional native identity provider sign-in (FedCM on the web). If the
+   * platform does not support it, this property is undefined. The SDK checks
+   * for undefined before calling.
+   */
+  readonly identityCredentials?: IdentityCredentialSupport;
 
   // ------ Base64 ------
 

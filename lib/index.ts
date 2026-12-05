@@ -96,12 +96,15 @@ export { Passflow } from './passflow';
 export type {
   AuthCallbackResult,
   CurrentUrlInfo,
+  IdentityCredentialRequest,
+  IdentityCredentialSupport,
+  NativeSignInErrorReason,
   OpenAuthUrlOptions,
   PasskeySupport,
   PlatformAdapter,
   PlatformStorage,
 } from './platform';
-export { PopupClosedError, WebAdapter, webAdapter } from './platform';
+export { NativeSignInError, PopupClosedError, WebAdapter, webAdapter } from './platform';
 // Multi-tab-safe token refresh: configuration, coordinator transports, event payload
 // vocabulary and the errors a refresh caller can receive. The controller itself is internal.
 export {

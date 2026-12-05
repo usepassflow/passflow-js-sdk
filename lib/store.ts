@@ -76,6 +76,7 @@ export type PassflowOperation =
   | 'passkey.authenticate'
   | 'federated.popup'
   | 'federated.redirect'
+  | 'federated.native'
   | 'enterprise.resolve'
   | 'enterprise.start'
   | 'auth-redirect.url'
@@ -182,6 +183,8 @@ export type PassflowEventPayload = {
     source?: 'federated-landing' | 'tokens-in-url' | 'oidc-landing';
     /** For `source: 'tokens-in-url'`: the `state` the URL carried with the tokens, when it had one. */
     state?: string;
+    /** Set only with `source: 'federated-landing'`: the provider the redirect was started with. */
+    provider?: string;
   };
   [PassflowEvent.SignInStart]: { email?: string; provider?: string };
   [PassflowEvent.Register]: { tokens?: Tokens; parsedTokens?: ParsedTokens };

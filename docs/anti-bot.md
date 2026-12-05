@@ -28,11 +28,13 @@ The SDK adds the header to these requests, and only these:
 | `sendPasswordResetEmail` | `POST /auth/password/reset` |
 | `federatedAuthWithPopup`, `federatedAuthWithRedirect` | `POST /auth/federated/start/{provider}` |
 | `enterpriseStart` | `POST /auth/enterprise/start` (operation `federated.start`) |
+| `googleNativeSignIn` | `POST /auth/federated/native/start/{provider}` (operation `federated.start`) |
 
 The value is produced inside the request, so each request gets its own. A second
 `passwordlessSignIn` for "resend code" gets a new one. A value is accepted once.
 
 The admin passkey routes (`/admin/auth/*`, used with no app id) are not covered.
+The native Google complete (`POST /auth/federated/native/complete/{provider}`) is not covered.
 
 ## Built-in check
 

@@ -24,6 +24,8 @@ import { type PassflowConfig, PassflowEndpointPaths, type UpgradeRefreshField, t
 export type UpgradeStartPayload = {
   method: string;
   relying_party_id?: string;
+  /** Asks for a new code (or push request) in place of the live one. */
+  resend?: boolean;
 };
 
 export class UpgradeAPI {

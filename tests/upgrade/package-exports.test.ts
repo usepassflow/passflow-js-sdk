@@ -25,6 +25,7 @@ import type {
   UpgradeAssertContext,
   UpgradeAssertion,
   UpgradeChallenge,
+  UpgradeCodeSent,
   UpgradeControllerOptions,
   UpgradeFactor,
   UpgradeFactorInput,
@@ -37,6 +38,7 @@ import type {
 } from '../../lib/index';
 import {
   DEFAULT_UPGRADE_FACTORS,
+  emailOtpFactor,
   factorRegistry,
   INSUFFICIENT_USER_AUTHENTICATION,
   parseChallengeBody,
@@ -45,6 +47,7 @@ import {
   passkeyFactor,
   recoveryCodesFactor,
   selectFactors,
+  smsOtpFactor,
   totpFactor,
   UPGRADE_REQUIRED,
   UpgradeCancelledError,
@@ -75,7 +78,8 @@ describe('package entry point exposes the upgrade module', () => {
   test('exports the factor registry, the built-in factors and their error type', () => {
     expect(factorRegistry).toBeTypeOf('function');
     expect(UpgradeFactorError).toBeTypeOf('function');
-    expect(DEFAULT_UPGRADE_FACTORS.map((f) => f.type)).toEqual(['totp', 'passkey', 'recovery_codes']);
+    expect(DEFAULT_UPGRADE_FACTORS.map((f) => f.type)).toEqual(['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes']);
+    expect([emailOtpFactor.type, smsOtpFactor.type]).toEqual(['email_otp', 'sms_otp']);
     expect([totpFactor.type, passkeyFactor.type, recoveryCodesFactor.type]).toEqual(['totp', 'passkey', 'recovery_codes']);
   });
 
@@ -112,7 +116,18 @@ describe('package entry point exposes the upgrade module', () => {
     const prepared: UpgradePrepared = { challengeId: 'c1', method: 'totp', expiresAt: '2026-01-01T00:00:00Z' };
     const assertion: UpgradeAssertion = { challenge_id: 'c1', code: '000000' };
     const ctx: UpgradeAssertContext = { code: '000000', platform: {} as UpgradeAssertContext['platform'] };
-    const promptRequest: UpgradePromptRequest = { challenge, factors: [factor], onFactorSelected: () => {} };
+    const codeSent: UpgradeCodeSent = {
+      factor: 'email_otp',
+      codeSentTo: 'j***@e***.com',
+      expiresAt: '2026-01-01T00:00:00Z',
+      resent: false,
+    };
+    const promptRequest: UpgradePromptRequest = {
+      challenge,
+      factors: [factor],
+      onFactorSelected: () => {},
+      resend: async () => codeSent,
+    };
     const promptResult: UpgradePromptResult = { type: 'submit', factor: factorType };
     const prompt: UpgradePromptHandler = async () => promptResult;
     const transport: UpgradeTransport = {
@@ -318,7 +333,7 @@ describe.skipIf(!distIsBuilt)('the built package serves both entry conditions', 
       controller: 'function',
       cancelledName: 'UpgradeCancelledError',
       acrValues: '2',
-      factors: ['totp', 'passkey', 'recovery_codes'],
+      factors: ['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes'],
     });
   });
 });

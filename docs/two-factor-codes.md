@@ -48,6 +48,59 @@ await passflow.twoFactor.verifyV2({
 - `getTwoFactorEnrollment()` may answer `{ enrollment: 'unavailable', verify_address: true }`: the
   only way on is an email or phone number the user has not verified yet.
 
+## Codes at step-up
+
+`passflow.upgrade` and `passflow.hostedUpgrade` offer emailed and texted codes when the step-up
+answer lists them in `available_factors`, in the server's order. Without the list, the default order
+is TOTP, passkey, emailed code, texted code, recovery codes (`DEFAULT_UPGRADE_FACTORS`; the factors
+are exported as `emailOtpFactor` and `smsOtpFactor`). The code goes out through
+`POST /auth/upgrade/start`, or `POST /auth/session/upgrade/start` for the hosted session.
+
+Codes at step-up need Passflow server src/v0.114.0 or later. From src/v0.115.0 on, a start while
+the session's code for that method is still live answers with that code again and sends nothing.
+
+- **The code is sent when the user picks the factor.** The prompt's `onFactorSelected('email_otp')`
+  asks for it, and the prompt's `onCodeSent` slot is called with an `UpgradeCodeSent`:
+  `{ factor, codeSentTo, expiresAt, resent }` (`codeSentTo` masked, such as `j***@e***.com`). Picking
+  the same factor again asks for nothing. Picking the other code factor asks for its code; switching
+  back answers with the first code again while it is live.
+- Only the open prompt of a running step-up asks for a code: a prompt left on screen after its step-up
+  ended sends nothing, and its `resend` rejects with `UpgradeFactorError`.
+- **A wrong code** (401 `error.api.request.2fa_code.invalid`) re-opens the prompt with
+  `previousError` and `codeSent`, and the next answer goes against the same challenge. No new code is
+  sent. Each code allows four tries.
+- **A spent or expired code** (401 `error.upgrade.challenge_invalid`, also after the fourth wrong
+  try) gets one new code, then the prompt re-opens with the new `codeSent` (`resent: true`). On the
+  step-up's last attempt nothing is sent, and the step-up rejects with `attempts_exhausted`. When that
+  new code is refused (a 429, say), the step-up ends with the refusal's error.
+- **"Send a new code"** is `request.resend(factor)`. It asks with `resend: true` and resolves with
+  the server's answer, which the next submit uses. `resent` tells whether a new code went out:
+  - `true`: a new code, in place of the one held before.
+  - `false`: the server answered with the live code again and sent nothing. Servers from
+    src/v0.115.0 up to src/v0.153.2 do this while the code is live: say "your code is still on its
+    way" rather than "new code sent". A new code goes out once that one is spent or expired. The
+    server release after src/v0.153.2 honours `resend: true` for codes and sends a new one.
+
+  It rejects for a factor that sends no code, and with the send's error (such as a 429
+  `rate_limited`) when the request fails; the code held before still works.
+- **A refused send** (an older server without codes at step-up, or an address the user has not set
+  up) is reported on the next submit as that answer's error, with no second send. A
+  `not_registered` refusal drops the factor for this step-up and the prompt re-opens with the others.
+- A prompt that does not call `onFactorSelected` still works: its first answer sends the code and
+  fails (as an empty code, or as `wrong_code` if it held digits), and the re-opened prompt takes the
+  code. That first answer counts as one of the step-up's four attempts.
+
+```typescript
+const prompt: UpgradePromptHandler = (request) => {
+  request.onCodeSent = (sent) => showHint(`Code sent to ${sent.codeSentTo}`);
+  return showUpgradeDialog({
+    factors: request.factors,
+    onPick: (factor) => request.onFactorSelected(factor),
+    onResend: (factor) => request.resend(factor),
+  });
+};
+```
+
 ## Push at sign-in
 
 When the challenged method is `push_webpush`, the user approves the sign-in on another device. The
@@ -148,9 +201,8 @@ gets depends on the step-up seam:
    code is sent, so this is safe). A cancelled or failed step-up rejects with the upgrade error
    (`UpgradeCancelledError`, `UpgradeUnsatisfiableError`, `UpgradeInsufficientError`, ...).
 
-The SDK's step-up factors do not include `email_otp` or `sms_otp`. A user whose only factor is an
-emailed or texted code cannot finish case 3 in the SDK prompt: sign that user in again (the sign-in's
-second factor reaches level 2), then repeat the call.
+A user whose only factor is an emailed or texted code finishes case 3 with that code (see
+[Codes at step-up](#codes-at-step-up)).
 
 Other refusals, as plain `PassflowError`:
 

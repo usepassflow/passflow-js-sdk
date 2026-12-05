@@ -18,7 +18,7 @@ const order = (acrValues?: string, maxAge?: number) =>
 
 describe('selectFactors', () => {
   test('with no list from the server, leads with TOTP for an ordinary challenge', () => {
-    expect(order('2')).toEqual(['totp', 'passkey', 'recovery_codes']);
+    expect(order('2')).toEqual(['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes']);
   });
 
   test('demotes code factors when AAL3 is demanded — only a passkey reaches it unaided', () => {
@@ -43,11 +43,11 @@ describe('selectFactors', () => {
   });
 
   test('a max_age-only freshness challenge still orders by ceremony cost', () => {
-    expect(order(undefined, 300)).toEqual(['totp', 'passkey', 'recovery_codes']);
+    expect(order(undefined, 300)).toEqual(['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes']);
   });
 
   test('a challenge naming no level at all is handled', () => {
-    expect(order()).toEqual(['totp', 'passkey', 'recovery_codes']);
+    expect(order()).toEqual(['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes']);
   });
 
   // OIDC acr_values is a space-separated list and satisfying ANY member is
@@ -58,7 +58,7 @@ describe('selectFactors', () => {
   });
 
   test('ignores unparseable acr_values rather than over-constraining', () => {
-    expect(order('gold')).toEqual(['totp', 'passkey', 'recovery_codes']);
+    expect(order('gold')).toEqual(['totp', 'passkey', 'email_otp', 'sms_otp', 'recovery_codes']);
   });
 
   test('does not mutate the caller’s array', () => {
@@ -92,8 +92,12 @@ describe("selectFactors with the server's available_factors", () => {
     expect(offered(['totp', 'passkey', 'recovery_codes'], '3')).toEqual(['totp', 'passkey', 'recovery_codes']);
   });
 
-  test('skips a listed factor this SDK cannot complete, and offers no unlisted one', () => {
-    expect(offered(['sms_otp', 'totp'])).toEqual(['totp']);
+  test('offers emailed and texted codes when the server lists them, in its order', () => {
+    expect(offered(['email_otp', 'sms_otp', 'totp'])).toEqual(['email_otp', 'sms_otp', 'totp']);
+    expect(offered(['sms_otp', 'totp'])).toEqual(['sms_otp', 'totp']);
+  });
+
+  test('offers no unlisted factor', () => {
     expect(selectFactors([totpFactor], { ...challenge('2'), availableFactors: ['passkey'] })).toEqual([]);
   });
 

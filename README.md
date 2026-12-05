@@ -2,6 +2,26 @@
 
 ## Changelog
 
+### Version 0.49.0
+
+Emailed and texted codes at step-up need a Passflow server that sends them from
+`POST /auth/upgrade/start` (and `POST /auth/session/upgrade/start` for the hosted session). An older
+server refuses the send; the SDK then drops that factor for the step-up and offers the others.
+
+- Added: step-up offers emailed and texted codes (`email_otp`, `sms_otp`). `DEFAULT_UPGRADE_FACTORS`
+  is now TOTP, passkey, emailed code, texted code, recovery codes; the server's `available_factors`
+  order still wins. New exports `emailOtpFactor` and `smsOtpFactor`.
+- Added: the code is sent when the user picks the factor (`onFactorSelected`), not after the answer.
+  `UpgradePromptRequest` gains `resend(factor)` (sends a new code, resolves with `UpgradeCodeSent`),
+  an `onCodeSent` slot (called on every send) and `codeSent` (set on a re-opened prompt). New type
+  `UpgradeCodeSent`: `{ factor, codeSentTo?, expiresAt }`.
+- A wrong code re-opens the prompt on the same challenge, with no new code. A spent or expired code
+  (`error.upgrade.challenge_invalid`) sends one new code before the prompt re-opens. A refused resend
+  keeps the code sent before. A prompt that ignores the new fields still works: its first answer
+  sends the code. See [docs/two-factor-codes.md](docs/two-factor-codes.md#codes-at-step-up).
+- Docs: `PassflowSessionDevice.last_seen` is the device's last request, shared by every session of
+  that device, not the session's own.
+
 ### Version 0.48.1
 
 Works with every Passflow server.
@@ -1283,7 +1303,9 @@ switch (enrollment) {
   are kept.
 - **Step-up offers what the server lists.** The step-up 403 from `/auth/session/exchange` carries
   `available_factors`, the factors this user can step up with, and the SDK offers exactly those in
-  that order. Without it (older servers), TOTP is suggested before passkey. When the list is empty,
+  that order, emailed and texted codes included (see
+  [docs/two-factor-codes.md](docs/two-factor-codes.md#codes-at-step-up)). Without it (older servers),
+  the order is TOTP, passkey, emailed code, texted code, recovery codes. When the list is empty,
   no prompt opens and an open prompt is closed (its `onClosed` is called). The body's
   `sign_in_required` says why:
   - `true`: no step-up can meet the requirement, and the user must sign in again (`prompt=login`,

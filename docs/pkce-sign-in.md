@@ -189,6 +189,10 @@ With the option on, neither the constructor nor `handleTokensRedirect()` takes a
 `completeFederatedLanding()` is the only thing that does. Token and `#tfa_token` landings keep their
 path either way.
 
+A federated sign-in that owes a second factor can land with `#tfa_token=` in place of `?code=`, in the
+redirect and in the popup. The sign-in's verifier is then kept for the second factor: its completion
+answers with a code, which the SDK exchanges with that verifier before `SignIn` fires.
+
 `completeFederatedLanding()` returns `true` when the exchange began, once per landing. On `false`, the
 URL and the stored verifier are unchanged, so an instance that has its app id can still take the
 landing. An instance with no `appId` yet always answers `false`.

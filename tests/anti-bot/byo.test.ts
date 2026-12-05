@@ -39,10 +39,24 @@ describe('BYO provider', () => {
     expect(header(h.wire('/auth/login')[0], ANTI_BOT)).toBe(token);
     expect(header(h.wire('/auth/passwordless/start')[0], ANTI_BOT)).toBe(token);
     expect(contexts).toEqual([
-      { action: 'passflow_auth', operation: 'sign-in' },
-      { action: 'passflow_auth', operation: 'passwordless.start' },
+      { action: 'passflow_auth', operation: 'sign-in', provider: 'turnstile', siteKey: 'k' },
+      { action: 'passflow_auth', operation: 'passwordless.start', provider: 'turnstile', siteKey: 'k' },
     ]);
     expect(ANTI_BOT_ACTION).toBe('passflow_auth');
+  });
+
+  test('REQ-R1.1 a human_only BYO call gives the provider the provider name and site key from /app/settings', async () => {
+    const h = harness(HUMAN_BYO);
+    const contexts: Array<{ provider?: string; siteKey?: string }> = [];
+    h.sdk.setAntiBotTokenProvider(async (ctx) => {
+      contexts.push(ctx as { provider?: string; siteKey?: string });
+      return 'tok';
+    });
+
+    await signIn(h);
+
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]).toMatchObject({ provider: HUMAN_BYO.anti_bot.provider, siteKey: HUMAN_BYO.anti_bot.site_key });
   });
 
   test('REQ-5 a provider written as () => Promise<string> works', async () => {

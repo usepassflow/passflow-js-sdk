@@ -52,7 +52,7 @@ describe('antiBotToken', () => {
       return 'byo';
     });
     await expect(h.sdk.antiBotToken({ operation: 'session.exchange' })).resolves.toBe('byo');
-    expect(seen).toEqual([{ action: 'passflow_auth', operation: 'session.exchange' }]);
+    expect(seen).toEqual([{ action: 'passflow_auth', operation: 'session.exchange', provider: 'turnstile', siteKey: 'k' }]);
   });
 
   test('REQ-9 device page: settings passed in, POST /oidc/device/anti-bot/challenge with user_code, identifier and CSRF, no bearer', async () => {

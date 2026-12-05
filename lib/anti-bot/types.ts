@@ -1,4 +1,4 @@
-import type { AppSettings } from '../api/model';
+import type { AntiBotProviderName, AppSettings } from '../api/model';
 
 /** The covered call an anti-bot value is produced for. */
 export type AntiBotOperation =
@@ -14,7 +14,17 @@ export type AntiBotOperation =
   | 'device.passkey.start';
 
 /** What a token provider is asked for. `action` is always `'passflow_auth'`. */
-export type AntiBotTokenContext = { action: 'passflow_auth'; operation: AntiBotOperation };
+export type AntiBotTokenContext = {
+  action: 'passflow_auth';
+  operation: AntiBotOperation;
+  /**
+   * The provider whose widget to run: the app's own provider, or the one a 403 from the server's
+   * attack protection names. Set on every call the SDK makes.
+   */
+  provider?: Exclude<AntiBotProviderName, 'builtin'>;
+  /** The provider's public site key, when the app settings or the server's 403 give one. */
+  siteKey?: string;
+};
 
 /**
  * The customer's own anti-bot provider (Turnstile, hCaptcha, reCAPTCHA): resolves with a token

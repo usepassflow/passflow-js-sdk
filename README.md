@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Version 0.45.0
+### Version 0.46.0
 
 - Added: `passflow.removeTrustedDevicePush(deviceId)` (`DELETE /v2/user/2fa/trusted-devices/{id}/push`)
   turns off sign-in approvals (push) on one of the user's trusted devices. The device stays trusted
@@ -10,6 +10,27 @@
   (`error.not.found`) when the user has no such device. Errors report operation
   `'2fa.trusted-devices.push.remove'`. Also on `passflow.twoFactor` as `removeTrustedDevicePush`.
   Needs Passflow server v0.138.0 or later.
+
+### Version 0.45.0
+
+- Added: support for the server's attack protection.
+  - Forced challenge: when a covered sign-in call is answered 403 `error.api.anti_bot.required` or
+    `error.api.anti_bot.failed` with an `anti_bot` body, the SDK produces a value for the check the body
+    names (the built-in proof of work, or a token from `setAntiBotTokenProvider`) and sends the call once
+    more. This happens on any bot mode, a `bot_friendly` app included. A second refusal rejects with the new
+    `PassflowAntiBotChallengeError` (a `PassflowError`; `.antiBot` holds the body's `anti_bot`). The token
+    provider's context now also carries `provider` and `siteKey`, so the right widget can be rendered.
+  - Provider ids: `passflow.setRiskIdProvider(fn)` gives the Fingerprint `event_id` and the Stytch
+    telemetry id for the providers an app has on (`attack_protection` in `GET /app/settings`, typed as
+    `AppSettings.attack_protection`). They are sent fresh on every `signIn` and `signUp` request as
+    `X-Passflow-Fingerprint-Event` and `X-Passflow-Stytch-Telemetry`. Without a function, or when it fails,
+    no header is sent, a warning is logged and the sign-in goes on. The SDK loads no vendor script. See
+    `docs/risk-provider-ids.md`.
+  - A federated PKCE sign-in that lands with `#tfa_token` instead of a code (redirect or popup) keeps its
+    verifier for the second factor, so the code the second factor answers with is exchanged and tokens are
+    issued.
+  - `SIGN_IN_REFUSED_ERROR_ID` (`error.api.sign_in.refused`) is exported; that answer is a plain
+    `PassflowError`.
 
 ### Version 0.44.0
 

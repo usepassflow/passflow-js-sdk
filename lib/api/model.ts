@@ -420,6 +420,8 @@ export const PASSWORD_CHANGE_REQUIRED_ERROR_ID = 'error.api.password.change.requ
 export const ANTI_BOT_REQUIRED_ERROR_ID = 'error.api.anti_bot.required';
 /** The anti-bot value was wrong, expired or used before (403). The built-in check is resent once. */
 export const ANTI_BOT_FAILED_ERROR_ID = 'error.api.anti_bot.failed';
+/** Attack protection refused the sign-in before the credential was checked (403). Not resent. */
+export const SIGN_IN_REFUSED_ERROR_ID = 'error.api.sign_in.refused';
 /** The server could not check the anti-bot value right now (503, `Retry-After`). */
 export const ANTI_BOT_UNAVAILABLE_ERROR_ID = 'error.api.anti_bot.unavailable';
 /** A `human_only` app uses its own provider and `setAntiBotTokenProvider()` was not called. */
@@ -515,6 +517,24 @@ export class PassflowRecoveryCodesStepUpRequiredError extends PassflowError {
     super(error, options);
     this.name = 'PassflowRecoveryCodesStepUpRequiredError';
     this.challenge = challenge;
+  }
+}
+
+/**
+ * A 403 `error.api.anti_bot.required` or `error.api.anti_bot.failed` that names the check to pass:
+ * the server's attack protection asked for it, also on a `bot_friendly` app. The SDK resends a
+ * covered call once with a value for that check; this error is what a second refusal, or a request
+ * the SDK does not send itself, rejects with. To answer it yourself, pass `antiBot` to
+ * `antiBotToken({ operation, settings: { bot_mode: 'human_only', anti_bot: antiBot } })`.
+ */
+export class PassflowAntiBotChallengeError extends PassflowError {
+  /** The check the server asks for: its provider and, for the customer's own provider, the site key. */
+  readonly antiBot: AntiBotSettings;
+
+  constructor(error: PassflowResponseError['error'], antiBot: AntiBotSettings, options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowAntiBotChallengeError';
+    this.antiBot = antiBot;
   }
 }
 
@@ -767,6 +787,17 @@ export type AppSettings = {
   bot_mode?: BotMode;
   /** Only when `human_only`. Absent on a `human_only` app means the built-in check. */
   anti_bot?: AntiBotSettings;
+  /** The public values of the browser risk providers the app has on; absent when none is on. */
+  attack_protection?: AttackProtectionSettings;
+};
+
+/**
+ * The browser risk providers whose ids `POST /auth/login` and `POST /auth/register` carry. Each key
+ * is present only when that provider is on; `region` may be empty.
+ */
+export type AttackProtectionSettings = {
+  fingerprint?: { public_key: string; region: string };
+  stytch?: { public_token: string };
 };
 
 /** `human_only`: every sign-in start must carry an anti-bot value in `X-Passflow-Anti-Bot`. */

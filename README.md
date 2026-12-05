@@ -2,7 +2,10 @@
 
 ## Changelog
 
-### Unreleased
+### Version 0.49.3
+
+Works with every Passflow server. On a PKCE app the join's tokens come from the code exchange, so
+until the server carries the session through that exchange they start a new session (new `sid`).
 
 - Fixed: `joinInvitation` works on apps with PKCE on. It sends `code_challenge`, exchanges the code the
   join answers with, and saves the tokens like a sign-in. Apps with PKCE off send the same request as

@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Version 0.44.0
+### Version 0.45.0
 
 Needs a Passflow server that serves `POST /auth/federated/native/start/{provider}`,
 `POST /auth/federated/native/complete/{provider}` and the `google` block of `GET /app/settings`.
@@ -28,6 +28,19 @@ Against an older server `googleNativeAvailable()` answers `false` and nothing el
 - Added: the `SignIn` event of a federated redirect landing carries `provider`, the provider the
   redirect was started with. `enterpriseStart` emits `SignInStart` before its request.
 - The native start is anti-bot covered as `federated.start` (see [docs/anti-bot.md](docs/anti-bot.md)).
+
+### Version 0.44.0
+
+- Added: warns once in the console when a tenant call runs on a token without tenant membership
+  (no `passflow_tm` claim). `passflow.tenant.createTenant`, `getTenantDetails`,
+  `getTenantUserMembership` and `getUserTenantMembership` (and `passflow.createTenant`) check the
+  stored access token; without the claim, the sign-in did not ask for the tenant scope. The
+  warning says to add `'access:tenant:all'` to the app's scopes (for example `PassflowProvider`
+  `scopes`) and sign in again, because a refresh keeps the old scopes. Once per `Passflow`
+  instance; return values, errors and default scopes are unchanged. Token parsing, sign-in,
+  refresh and other tenant-service calls stay silent, and BFF and cookie modes, which keep no
+  access token in storage, never warn. `TenantService` takes an optional fourth constructor
+  argument, `readStoredAccessToken`.
 
 ### Version 0.43.1
 

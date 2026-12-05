@@ -2,6 +2,15 @@
 
 ## Changelog
 
+### Unreleased
+
+- Fixed: `joinInvitation` works on apps with PKCE on. It sends `code_challenge`, exchanges the code the
+  join answers with, and saves the tokens like a sign-in. Apps with PKCE off send the same request as
+  before.
+- Fixed: when a join answers with an emailed code, the proof key is kept, so `verifyEmailCode` finishes
+  the join on a PKCE app.
+- Types: `PassflowEmailVerificationOperation` gains `'join-invitation'`.
+
 ### Version 0.49.1
 
 Works with every Passflow server.
@@ -1635,8 +1644,8 @@ const subscriber = {
         // Handle token refresh
         break;
       case "email-verification:required":
-        // signIn, signUp or resetPassword is waiting for the email to be proven.
-        // source: { email?, challengeId?, operation: "sign-up" | "sign-in" | "reset-password" }
+        // signIn, signUp, resetPassword or joinInvitation is waiting for the email to be proven.
+        // source: { email?, challengeId?, operation: "sign-up" | "sign-in" | "reset-password" | "join-invitation" }
         // challengeId is set when a code was emailed (finish with verifyEmailCode),
         // and absent when a link was emailed instead. email is set when the SDK knows it.
         break;

@@ -1281,6 +1281,7 @@ export type PassflowInviteResponse = {
 export type PassflowInvitePayload = {
   invite_token: string;
   scopes: string[];
+  code_challenge?: string;
 };
 
 /**

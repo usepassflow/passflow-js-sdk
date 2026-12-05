@@ -2143,13 +2143,16 @@ export class AuthService {
   /**
    * Whether a federated start goes out as a POST (`AuthAPI.federatedStart`) rather than as a
    * navigation to `createFederatedAuthUrl`: on a `human_only` app, whose start must carry the
-   * anti-bot header, and for an agent tool, whose start must carry its own header. A header cannot
-   * ride a navigation. An unknown bot mode keeps the navigation.
+   * anti-bot header; when the settings carry `attack_protection.challenge: true`, so a forced
+   * challenge can be answered and the start resent; and for an agent tool, whose start must carry
+   * its own header. A header cannot ride a navigation. Unknown or unreadable settings keep the
+   * navigation.
    */
   private async usesFederatedPost(options?: PassflowAuthOptions): Promise<boolean> {
     if (options?.agentTool === true) return true;
     try {
-      return (await this.readAppSettings?.())?.bot_mode === 'human_only';
+      const settings = await this.readAppSettings?.();
+      return settings?.bot_mode === 'human_only' || settings?.attack_protection?.challenge === true;
     } catch {
       return false;
     }
@@ -2177,8 +2180,9 @@ export class AuthService {
 
   /**
    * The GET start URL. A `human_only` app refuses a start by navigation (403
-   * `error.api.anti_bot.required`); `federatedAuthWithPopup` and `federatedAuthWithRedirect` POST
-   * the start there instead.
+   * `error.api.anti_bot.required`), and a navigation cannot pass a forced challenge when the app's
+   * attack protection may ask for one; `federatedAuthWithPopup` and `federatedAuthWithRedirect`
+   * POST the start in both cases instead.
    */
   createFederatedAuthUrl(payload: PassflowFederatedAuthExtendedPayload): string {
     if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
@@ -2211,7 +2215,8 @@ export class AuthService {
 
   /**
    * The GET enterprise start, for a top-level navigation. Sends the device id and every field
-   * `createFederatedAuthUrl` sends. A `human_only` app refuses it (403): use `enterpriseStart`.
+   * `createFederatedAuthUrl` sends. A `human_only` app refuses it (403), and it cannot pass a
+   * forced challenge when the app's attack protection may ask for one: use `enterpriseStart`.
    * Its refusals land on the server's error page, not on `redirect_url`. It creates no PKCE pair.
    * @throws Error when no app id is set
    */

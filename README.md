@@ -2,6 +2,22 @@
 
 ## Changelog
 
+### Version 0.48.0
+
+Works with every Passflow server. The server sends `attack_protection.challenge` from
+https://github.com/usepassflow/passflow/pull/693 on; a server that does not send it keeps the
+previous behaviour.
+
+- Changed: when `GET /app/settings` carries `"attack_protection": { "challenge": true }`,
+  `federatedAuthWithPopup` and `federatedAuthWithRedirect` start with a POST, as on a `human_only`
+  app, instead of navigating to the GET start. A forced challenge on that start now reaches
+  `setAntiBotTokenProvider` (or the built-in check) and the start is sent once more. Enterprise
+  sign-in through these flows (`conn_<connection_id>`) and `enterpriseStart()` behave the same.
+  A missing field, or any value but `true`, keeps the navigation on a bot-friendly app.
+- Added: `AttackProtectionSettings.challenge?: boolean`. The provider id code ignores it: a block
+  with only `challenge` sends no `X-Passflow-Fingerprint-Event` / `X-Passflow-Stytch-Telemetry`
+  and logs no warning.
+
 ### Version 0.47.0
 
 Needs a Passflow server that serves `POST /auth/federated/native/start/{provider}`,

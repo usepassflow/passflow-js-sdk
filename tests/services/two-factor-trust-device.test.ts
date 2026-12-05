@@ -24,6 +24,7 @@ describe('TwoFactorService — device trust', () => {
       requestChallenge: vi.fn().mockResolvedValue({ challenge_id: 'c', method: 'totp', alternative_methods: [] }),
       getTrustedDevices: vi.fn(),
       revokeTrustedDevice: vi.fn(),
+      removeTrustedDevicePush: vi.fn(),
     };
     store = new PassflowStore();
     service = new TwoFactorService(api as unknown as TwoFactorApiClient, store);
@@ -78,5 +79,18 @@ describe('TwoFactorService — device trust', () => {
     api.revokeTrustedDevice.mockRejectedValueOnce(Object.assign(new Error('not found'), { id: 'error.http.404' }));
     await expect(service.revokeTrustedDevice('nope')).rejects.toThrow('not found');
     expect(errors).toHaveLength(1);
+  });
+
+  test('removeTrustedDevicePush calls the API by id and surfaces a failure as an Error event', async () => {
+    const errors: unknown[] = [];
+    store.subscribe({ onAuthChange: (_e, payload) => errors.push(payload) }, [PassflowEvent.Error]);
+
+    await service.removeTrustedDevicePush('d1');
+    expect(api.removeTrustedDevicePush).toHaveBeenCalledWith('d1');
+
+    api.removeTrustedDevicePush.mockRejectedValueOnce(Object.assign(new Error('not found'), { id: 'error.http.404' }));
+    await expect(service.removeTrustedDevicePush('nope')).rejects.toThrow('not found');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ operation: '2fa.trusted-devices.push.remove' });
   });
 });

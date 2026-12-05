@@ -852,6 +852,18 @@ export class TwoFactorService {
   }
 
   /**
+   * Turn off sign-in approvals on a trusted device. It stays trusted and keeps its device
+   * key. Rejects with the server's 404 when the user has no such device.
+   */
+  async removeTrustedDevicePush(deviceId: string): Promise<void> {
+    try {
+      await this.twoFactorApi.removeTrustedDevicePush(deviceId);
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.trusted-devices.push.remove', 'Remove trusted device push');
+    }
+  }
+
+  /**
    * The method the user prefers as their second factor on this app, or `null` when there is
    * none the app can use now.
    */

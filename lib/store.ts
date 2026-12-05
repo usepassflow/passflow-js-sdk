@@ -133,6 +133,7 @@ export type PassflowOperation =
   | '2fa.push.status'
   | '2fa.trusted-devices.list'
   | '2fa.trusted-devices.revoke'
+  | '2fa.trusted-devices.push.remove'
   | '2fa.preferred-method.read'
   | '2fa.preferred-method.set'
   | '2fa.preferred-method.clear'

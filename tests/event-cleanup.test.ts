@@ -136,6 +136,13 @@ describe('Error events carry an operation', () => {
       'revokeTrustedDevice',
       '2fa.trusted-devices.revoke',
     ],
+    [
+      'removeTrustedDevicePush',
+      (p) => p.removeTrustedDevicePush('d'),
+      'twoFactorService',
+      'removeTrustedDevicePush',
+      '2fa.trusted-devices.push.remove',
+    ],
   ];
 
   test.each(wrapperCases)('Passflow.%s reports operation %s', async (_name, call, owner, method, operation) => {
@@ -171,6 +178,12 @@ describe('Error events carry an operation', () => {
     ],
     ['getTrustedDevices', (p) => p.getTrustedDevices(), 'getTrustedDevices', '2fa.trusted-devices.list'],
     ['revokeTrustedDevice', (p) => p.revokeTrustedDevice('d'), 'revokeTrustedDevice', '2fa.trusted-devices.revoke'],
+    [
+      'removeTrustedDevicePush',
+      (p) => p.removeTrustedDevicePush('d'),
+      'removeTrustedDevicePush',
+      '2fa.trusted-devices.push.remove',
+    ],
   ];
 
   test.each(twoFactorCases)(

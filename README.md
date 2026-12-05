@@ -2,6 +2,14 @@
 
 ## Changelog
 
+### Version 0.45.0
+
+- Added: `passflow.removeTrustedDevicePush(deviceId)` (`DELETE /v2/user/2fa/trusted-devices/{id}/push`)
+  turns off sign-in approvals (push) on one of the user's trusted devices. The device stays trusted
+  and keeps its device key; only its push approval goes. Rejects with `PassflowError` 404
+  (`error.not.found`) when the user has no such device. Errors report operation
+  `'2fa.trusted-devices.push.remove'`. Also on `passflow.twoFactor` as `removeTrustedDevicePush`.
+
 ### Version 0.44.0
 
 - Added: warns once in the console when a tenant call runs on a token without tenant membership

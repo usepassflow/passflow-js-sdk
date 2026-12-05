@@ -15,6 +15,10 @@ Works with every Passflow server.
   (role id → role name) and `joined_via`. Its old fields (`user_id`, `phone_number`, `group_id`,
   `role_id`, `tenant_id`) never came from the server. `PassflowUserInGroup` is deprecated: the server
   never sends that shape.
+- Breaking for types only: `PassflowUserWithRoles` and `PassflowTenantResponse.users_in_groups` change
+  shape, so code typed against the old fields (`users_in_groups[i].user`, `.group_id`, `user_id`,
+  `phone_number`) stops compiling. Such code never matched a server response; read the group-id map
+  instead, e.g. `Object.entries(details.users_in_groups ?? {})`.
 - Changed: in `TenantUserMembership`, `User.name` is the display name: the preferred username, else the
   given and family name, else the nickname, else the username, else `null`. The server sends no `name`
   field. An empty email or phone is `null`. The rest of the return shape is unchanged.

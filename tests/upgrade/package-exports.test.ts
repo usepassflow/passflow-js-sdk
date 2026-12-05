@@ -116,7 +116,12 @@ describe('package entry point exposes the upgrade module', () => {
     const prepared: UpgradePrepared = { challengeId: 'c1', method: 'totp', expiresAt: '2026-01-01T00:00:00Z' };
     const assertion: UpgradeAssertion = { challenge_id: 'c1', code: '000000' };
     const ctx: UpgradeAssertContext = { code: '000000', platform: {} as UpgradeAssertContext['platform'] };
-    const codeSent: UpgradeCodeSent = { factor: 'email_otp', codeSentTo: 'j***@e***.com', expiresAt: '2026-01-01T00:00:00Z' };
+    const codeSent: UpgradeCodeSent = {
+      factor: 'email_otp',
+      codeSentTo: 'j***@e***.com',
+      expiresAt: '2026-01-01T00:00:00Z',
+      resent: false,
+    };
     const promptRequest: UpgradePromptRequest = {
       challenge,
       factors: [factor],

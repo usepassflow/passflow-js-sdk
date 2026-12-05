@@ -27,7 +27,7 @@ import type { UpgradeSessionPin } from './session';
 
 export type UpgradeTransportDeps = {
   /** `POST /auth/upgrade/start`. Returns the raw snake_case body; rejects with `PassflowError`. */
-  startUpgrade(payload: { method: string; relying_party_id?: string }): Promise<UpgradeStartWire>;
+  startUpgrade(payload: { method: string; relying_party_id?: string; resend?: boolean }): Promise<UpgradeStartWire>;
   /**
    * `POST /auth/refresh` carrying `upgrade`. Resolves once the elevated tokens
    * are STORED.
@@ -103,7 +103,7 @@ const isAlreadySettled = (e: unknown): boolean => isUpgradeSdkError(e) && !isUpg
 
 /** Builds the transport. Returns the port type, so the controller stays HTTP-agnostic. */
 export const createUpgradeTransport = (deps: UpgradeTransportDeps): UpgradeTransport => ({
-  async prepare(method: UpgradeFactorType): Promise<UpgradePrepared | undefined> {
+  async prepare(method: UpgradeFactorType, options?: { resend?: boolean }): Promise<UpgradePrepared | undefined> {
     // The server actively REJECTS a prepare call for a one-shot factor, so
     // "call it and see" costs a guaranteed round trip and a 400 on every TOTP
     // upgrade. The controller already gates on `requiresPrepare`; this is the
@@ -114,7 +114,11 @@ export const createUpgradeTransport = (deps: UpgradeTransportDeps): UpgradeTrans
 
     try {
       const relyingPartyId = deps.relyingPartyId?.();
-      const wire = await deps.startUpgrade(relyingPartyId ? { method, relying_party_id: relyingPartyId } : { method });
+      const wire = await deps.startUpgrade({
+        method,
+        ...(relyingPartyId ? { relying_party_id: relyingPartyId } : {}),
+        ...(options?.resend ? { resend: true } : {}),
+      });
       return toPrepared(wire);
     } catch (e) {
       if (isAlreadySettled(e)) {

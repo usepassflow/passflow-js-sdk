@@ -124,26 +124,36 @@ export type UpgradePromptRequest = {
    */
   codeSent?: UpgradeCodeSent;
   /**
-   * Called each time the controller sends a code: when the user picks an emailed
-   * or texted factor, on `resend`, and when the server says the held challenge is
-   * spent or expired. A prompt subscribes the same way as to `onRequirementRaised`.
+   * Called each time the server answers a code request: when the user picks an
+   * emailed or texted factor, on `resend`, and when the server says the held
+   * challenge is spent or expired. A prompt subscribes the same way as to
+   * `onRequirementRaised`.
    */
   onCodeSent?: (sent: UpgradeCodeSent) => void;
   /**
-   * Sends a new code for an emailed or texted factor and makes it the one the
-   * next submit uses. Rejects for a factor that sends no code, and with the
-   * transport's error when the send fails.
+   * Asks the server for a new code for an emailed or texted factor, and resolves
+   * with its answer, which the next submit uses. `resent` tells whether a new code
+   * went out: a server that keeps the live code answers with it again and sends
+   * nothing. Rejects for a factor that sends no code, once this prompt's step-up
+   * has ended, and with the transport's error when the request fails; the code
+   * held before then still works.
    */
   resend: (factor: UpgradeFactorType) => Promise<UpgradeCodeSent>;
 };
 
-/** A code the controller sent for an emailed or texted factor. */
+/** The server's answer to a code request for an emailed or texted factor. */
 export type UpgradeCodeSent = {
   factor: UpgradeFactorType;
   /** Masked address the code went to, e.g. `j***@e***.com`. */
   codeSentTo?: string;
   /** RFC 3339 time the code stops working. */
   expiresAt: string;
+  /**
+   * True when this answer is a new code in place of one this step-up already
+   * held. False on the first code, and when the server answered with the live
+   * code again: the code already sent is still the one to type.
+   */
+  resent: boolean;
 };
 
 /** The user's answer to an upgrade prompt. */
@@ -163,7 +173,7 @@ export type UpgradeTransport = {
    * the factor differs from ours. Both are recoveries: the factor then asserts
    * with no `prepared`, which is already the TOTP path.
    */
-  prepare(method: UpgradeFactorType): Promise<UpgradePrepared | undefined>;
+  prepare(method: UpgradeFactorType, options?: { resend?: boolean }): Promise<UpgradePrepared | undefined>;
   /** `POST /auth/refresh` carrying `upgrade`. Resolves once elevated tokens are stored. */
   commit(factor: UpgradeFactorType, assertion: UpgradeAssertion): Promise<void>;
 };
@@ -546,6 +556,9 @@ export class UpgradeController {
   /** Where the held code went, once its send has succeeded. */
   private codeSent: UpgradeCodeSent | null = null;
 
+  /** The challenge id of `codeSent`, to tell a new code from the live one answered again. */
+  private codeSentChallenge: string | null = null;
+
   /** Set while `awaitReports` is waiting; called by the reporting path. See H7. */
   private reportsSettled?: () => void;
 
@@ -790,6 +803,7 @@ export class UpgradeController {
     this.openPrompt = null;
     this.heldCode = null;
     this.codeSent = null;
+    this.codeSentChallenge = null;
     this.reportsSettled = undefined;
     this.state = 'idle';
   }
@@ -1058,8 +1072,10 @@ export class UpgradeController {
         // An emailed or texted code is sent the moment its factor is picked, so
         // it is on its way while the user switches to their inbox. Picking the
         // factor that already holds a code sends nothing.
+        // Only the open prompt of a live step-up sends: a prompt left on screen
+        // after its step-up ended must not hold a code for the next one.
         const picked = this.registry.get(factor);
-        if (picked && sendsCode(picked) && this.heldCode?.factor !== factor) {
+        if (this.openPrompt === request && picked && sendsCode(picked) && this.heldCode?.factor !== factor) {
           // A failed send surfaces on the submit, which awaits the held challenge.
           this.sendCode(factor).catch(() => undefined);
         }
@@ -1069,7 +1085,10 @@ export class UpgradeController {
         if (!picked || !sendsCode(picked)) {
           throw new UpgradeFactorError(factor, 'This factor does not send a code');
         }
-        await this.sendCode(factor);
+        if (this.openPrompt !== request) {
+          throw new UpgradeFactorError(factor, 'This step-up has ended');
+        }
+        await this.sendCode(factor, true);
         if (!this.codeSent || this.codeSent.factor !== factor) {
           throw new UpgradeFactorError(factor, 'The server sent no code');
         }
@@ -1165,37 +1184,64 @@ export class UpgradeController {
     try {
       await this.transport.commit(factor.type, assertion);
     } catch (e) {
-      // No new code when this was the last attempt: the prompt does not open again.
-      if (canRetry && e instanceof UpgradeTransportError && e.kind === 'challenge_spent') {
-        await this.sendCode(factor.type).catch(() => undefined);
+      if (e instanceof UpgradeTransportError && e.kind === 'challenge_spent') {
+        // The spent challenge is never answered again. A new code goes out now,
+        // except on the last attempt, where the prompt does not open again. A
+        // refused new code (a 429, say) is the error the user sees, and the next
+        // attempt asks again.
+        if (!canRetry) {
+          this.heldCode = null;
+        } else {
+          const fresh = this.sendCode(factor.type);
+          const resent = this.heldCode as NonNullable<typeof this.heldCode>;
+          try {
+            await fresh;
+          } catch (sendError) {
+            if (this.heldCode === resent) {
+              this.heldCode = null;
+            }
+            throw sendError;
+          }
+        }
       }
       throw e;
     }
     this.heldCode = null;
     this.codeSent = null;
+    this.codeSentChallenge = null;
   }
 
   /**
-   * Sends a code for an emailed or texted factor and holds its challenge.
+   * Asks for a code for an emailed or texted factor and holds its challenge.
    *
-   * A failed new code for the factor that already holds one (a refused resend)
-   * puts the previous hold back, so the code the user already has still works. A
-   * failed first send stays held as a rejection until the submit reports it.
+   * A refused `resend` puts the previous hold back, so the code the user already
+   * has still works. Any other failed send stays held as a rejection until the
+   * submit reports it.
    */
-  private sendCode(factor: UpgradeFactorType): Promise<UpgradePrepared | undefined> {
-    const previous = this.heldCode?.factor === factor ? { hold: this.heldCode, codeSent: this.codeSent } : null;
-    const prepared = this.transport.prepare(factor);
+  private sendCode(factor: UpgradeFactorType, resend = false): Promise<UpgradePrepared | undefined> {
+    const previous =
+      this.heldCode?.factor === factor
+        ? { hold: this.heldCode, codeSent: this.codeSent, challenge: this.codeSentChallenge }
+        : null;
+    const prepared = this.transport.prepare(factor, resend ? { resend: true } : undefined);
     const held = { factor, prepared };
     this.heldCode = held;
     if (!previous) {
       this.codeSent = null;
+      this.codeSentChallenge = null;
     }
     return prepared.then(
       (result) => {
         if (this.heldCode === held) {
           this.codeSent = result
-            ? { factor, expiresAt: result.expiresAt, ...(result.codeSentTo ? { codeSentTo: result.codeSentTo } : {}) }
+            ? {
+                factor,
+                expiresAt: result.expiresAt,
+                ...(result.codeSentTo ? { codeSentTo: result.codeSentTo } : {}),
+                resent: previous?.challenge != null && previous.challenge !== result.challengeId,
+              }
             : null;
+          this.codeSentChallenge = result?.challengeId ?? null;
           if (this.codeSent) {
             this.openPrompt?.onCodeSent?.(this.codeSent);
           }
@@ -1203,9 +1249,10 @@ export class UpgradeController {
         return result;
       },
       (e: unknown) => {
-        if (this.heldCode === held && previous) {
+        if (this.heldCode === held && previous && resend) {
           this.heldCode = previous.hold;
           this.codeSent = previous.codeSent;
+          this.codeSentChallenge = previous.challenge;
         }
         throw e;
       },

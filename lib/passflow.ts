@@ -2862,6 +2862,26 @@ export class Passflow {
   }
 
   /**
+   * Turn off sign-in approvals (push) on one of the signed-in user's trusted devices. The device
+   * stays trusted and keeps its device key; it no longer gets approval requests.
+   *
+   * @param deviceId - The trusted device's `id` from `getTrustedDevices()`
+   * @throws {PassflowError} If the request fails, including a 404 for an unknown id
+   *
+   * @example
+   * ```typescript
+   * await passflow.removeTrustedDevicePush(device.id);
+   * ```
+   */
+  async removeTrustedDevicePush(deviceId: string): Promise<void> {
+    try {
+      await this.twoFactorService.removeTrustedDevicePush(deviceId);
+    } catch (error) {
+      this.handleError(error, '2fa.trusted-devices.push.remove', 'Remove trusted device push');
+    }
+  }
+
+  /**
    * Read the second factor the signed-in user prefers on this app.
    *
    * @returns Promise with the method, or `null` when the user has no preference the app can use now

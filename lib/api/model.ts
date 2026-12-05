@@ -89,6 +89,7 @@ export enum PassflowEndpointPaths {
   TwoFactorPushStatus = '/v2/auth/2fa/push/status',
   TwoFactorTrustedDevices = '/v2/user/2fa/trusted-devices',
   TwoFactorTrustedDeviceRevoke = '/v2/user/2fa/trusted-devices/:id',
+  TwoFactorTrustedDevicePushRemove = '/v2/user/2fa/trusted-devices/:id/push',
   TwoFactorPreferredMethod = '/v2/user/2fa/preferred-method',
   // CLI Auth endpoints
   cliAuthStatus = '/cli/auth/status/:sessionId',

@@ -562,6 +562,16 @@ export class TwoFactorApiClient {
   }
 
   /**
+   * Turn off sign-in approvals (push) on one trusted device
+   * DELETE /v2/user/2fa/trusted-devices/:id/push
+   * The device key and trust grant stay. The server answers 404 when the user has no such device.
+   */
+  removeTrustedDevicePush(deviceId: string): Promise<void> {
+    const endpoint = pathWithParams(PassflowEndpointPaths.TwoFactorTrustedDevicePushRemove, { id: deviceId });
+    return this.axiosClient.delete<void>(endpoint);
+  }
+
+  /**
    * Get the user's preferred 2FA method
    * GET /v2/user/2fa/preferred-method
    * `null` when the user has no preference this app can use now.

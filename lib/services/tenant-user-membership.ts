@@ -1,12 +1,13 @@
 // lib/services/tenant-user-membership.ts
 
-import type { PassflowGroup, PassflowRole, PassflowTenantResponse, PassflowUserInGroup } from '../api/model';
+import type { PassflowGroup, PassflowRole, PassflowTenantResponse, PassflowUserWithRoles } from '../api/model';
 
 /**
  * Flat user representation
  */
 export interface User {
   id: string;
+  /** Display name: preferred username, else given and family name, else nickname, else username. */
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -56,6 +57,20 @@ export interface TenantData {
   rolesById: Map<string, Role>;
 }
 
+function toUser(member: PassflowUserWithRoles): User {
+  return {
+    id: member.id,
+    name: displayName(member),
+    email: member.email || null,
+    phone: member.phone || null,
+  };
+}
+
+function displayName(member: PassflowUserWithRoles): string | null {
+  const fullName = [member.given_name, member.family_name].filter(Boolean).join(' ');
+  return member.preferred_username || fullName || member.nickname || member.username || null;
+}
+
 /**
  * Utility for transforming raw PassflowTenantResponse
  * into a flattened TenantData model with quick lookup methods.
@@ -94,24 +109,23 @@ export class TenantUserMembership {
     });
 
     // process users and memberships
-    raw.users_in_groups?.forEach((uig: PassflowUserInGroup) => {
-      const u = uig.user;
-      if (u && !users.has(u.id)) {
-        users.set(u.id, {
-          id: u.id,
-          name: u.name ?? null,
-          email: u.email ?? null,
-          phone: u.phone ?? null,
-        });
+    for (const [groupId, members] of Object.entries(raw.users_in_groups ?? {})) {
+      for (const member of members ?? []) {
+        if (!member?.id) {
+          continue;
+        }
+        if (!users.has(member.id)) {
+          users.set(member.id, toUser(member));
+        }
+        if (groups.has(groupId)) {
+          memberships.push({
+            userId: member.id,
+            groupId,
+            roleIds: Object.keys(member.roles ?? {}),
+          });
+        }
       }
-      if (u && uig.group_id && groups.has(uig.group_id)) {
-        memberships.push({
-          userId: u.id,
-          groupId: uig.group_id,
-          roleIds: uig.roles?.map((r) => r.id) ?? [],
-        });
-      }
-    });
+    }
 
     return {
       tenant_id: raw.tenant_id,

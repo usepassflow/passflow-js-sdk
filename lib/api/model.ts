@@ -1283,22 +1283,30 @@ export type PassflowInvitePayload = {
   scopes: string[];
 };
 
+/**
+ * One member of a tenant group, as listed in `PassflowTenantResponse.users_in_groups`:
+ * the user's profile fields plus the roles the user holds in that group.
+ */
 export type PassflowUserWithRoles = {
-  user_id: string;
-  username: string;
-  email: string;
-  phone_number: string;
-  tenant_id: string;
-  group_id: string;
-  role_id: string;
+  id: string;
+  username?: string;
+  email?: string;
+  /** Always present; an empty string when the user has no phone number. */
+  phone?: string;
   preferred_username?: string;
   given_name?: string;
+  middle_name?: string;
   family_name?: string;
   nickname?: string;
   picture?: string;
-  roles: {
-    [role_id: string]: string; // Maps role_id to role_name
+  email_verified?: boolean;
+  phone_verified?: boolean;
+  /** Maps role id to role name. Absent when the user has no role in the group. */
+  roles?: {
+    [role_id: string]: string;
   };
+  /** How the user entered the tenant, e.g. `owner`, `invite`, `auto_join`. Absent for older memberships. */
+  joined_via?: string;
 };
 
 export type PassflowGroup = {
@@ -1318,13 +1326,15 @@ export type PassflowRole = {
 export type PassflowTenantResponse = {
   tenant_id: string;
   tenant_name: string;
-  users_in_groups?: PassflowUserInGroup[];
+  /** Maps group id to the members of that group. Absent when the tenant has no members. */
+  users_in_groups?: Record<string, PassflowUserWithRoles[]>;
   groups?: PassflowGroup[];
   roles?: PassflowRole[];
 };
 
 /**
- * Represents a user's membership in a group with their assigned roles
+ * @deprecated The server never sends this shape: `users_in_groups` maps a group id to
+ * `PassflowUserWithRoles[]`.
  */
 export type PassflowUserInGroup = {
   user: {

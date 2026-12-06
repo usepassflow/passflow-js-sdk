@@ -9,6 +9,8 @@ import type {
   Passflow,
   PassflowOperation,
   RegisteredTwoFactorMethod,
+  TwoFactorAlternativeRequest,
+  TwoFactorChallengeRequest,
   TwoFactorChallengeResponse,
   TwoFactorConfirmResponse,
   TwoFactorDisableResponse,
@@ -23,6 +25,18 @@ import type {
   TwoFactorVerifyResponse,
   TwoFactorVerifyResponseV2,
 } from '../../lib/index';
+
+describe('2FA request types', () => {
+  test('REQ-3 challenge requests accept an optional string relying party ID', () => {
+    expectTypeOf<TwoFactorChallengeRequest['relying_party_id']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf({}).toMatchTypeOf<TwoFactorChallengeRequest>();
+  });
+
+  test('REQ-3 alternative requests accept an optional string relying party ID', () => {
+    expectTypeOf<TwoFactorAlternativeRequest['relying_party_id']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<{ challenge_id: string; method: 'passkey' }>().toMatchTypeOf<TwoFactorAlternativeRequest>();
+  });
+});
 
 // REGRESSION: 2FA types describe what the server sends
 describe('2FA answer types', () => {

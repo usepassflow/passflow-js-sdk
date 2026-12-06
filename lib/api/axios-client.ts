@@ -7,7 +7,7 @@ import axios, {
   InternalAxiosRequestConfig,
 } from 'axios';
 import type { AntiBotHeader } from '../anti-bot/anti-bot';
-import { type AntiBotMark, readAntiBotMark } from '../anti-bot/markers';
+import { type AntiBotMark, readAntiBotMark, withoutAntiBotMark } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
 import {
   ANTI_BOT_HEADER_KEY,
@@ -199,8 +199,9 @@ export const withoutPathCredentials = (url: string): string =>
 
 /**
  * An error as the SDK passes it on. An `AxiosError`'s `config` (also on `response`) is a copy without
- * the request body and headers, and the request objects are gone; the url, method, the SDK's own
- * config keys, the status and the answer stay. A credential in the url, in the `AxiosError`'s config
+ * the request body and headers, and the request objects are gone; the anti-bot mark is left out
+ * with them. The url, method, the SDK's other config keys, the status and the answer stay. A
+ * credential in the url, in the `AxiosError`'s config
  * or in a `PassflowError`'s `location`, is replaced by a placeholder. The request's own config object
  * is not changed, so a retry or a replay still sends the whole request. Anything else is returned as
  * it is.
@@ -212,7 +213,7 @@ export const withoutRequestData = (error: unknown): unknown => {
   }
   if (!axios.isAxiosError(error)) return error;
   if (error.config) {
-    const { data: _data, headers: _headers, url, ...rest } = error.config;
+    const { data: _data, headers: _headers, url, ...rest } = withoutAntiBotMark(error.config);
     const config = {
       ...rest,
       ...(url === undefined ? {} : { url: withoutPathCredentials(url) }),

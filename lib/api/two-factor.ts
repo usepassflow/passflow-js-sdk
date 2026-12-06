@@ -69,6 +69,12 @@ const credentialed = (tfaToken?: string): AxiosRequestConfig => ({
   ...bearer(tfaToken),
 });
 
+/** `payload` as the request body: `relying_party_id` is left out unless it has a value. */
+const withRelyingParty = <T extends { relying_party_id?: string }>(payload: T): T => {
+  const { relying_party_id, ...rest } = payload;
+  return (relying_party_id ? { ...rest, relying_party_id } : rest) as T;
+};
+
 /** The setup answer as the server sends it; `qr_code` is what the SDK's callers read. */
 type TwoFactorSetupWireResponse = Omit<TwoFactorSetupResponse, 'qr_code'> & {
   qr_code?: string;
@@ -480,7 +486,7 @@ export class TwoFactorApiClient {
   requestChallenge(payload: TwoFactorChallengeRequest, tfaToken?: string): Promise<TwoFactorChallengeResponse> {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorChallengeRequest>(
       PassflowEndpointPaths.TwoFactorChallenge,
-      payload,
+      withRelyingParty(payload),
       withSendRefusals(bearer(tfaToken)),
     );
   }
@@ -514,7 +520,7 @@ export class TwoFactorApiClient {
   switchToAlternative(payload: TwoFactorAlternativeRequest, tfaToken?: string): Promise<TwoFactorChallengeResponse> {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorAlternativeRequest>(
       PassflowEndpointPaths.TwoFactorAlternative,
-      payload,
+      withRelyingParty(payload),
       withSendRefusals(bearer(tfaToken)),
     );
   }

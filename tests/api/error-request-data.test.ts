@@ -42,7 +42,7 @@ afterEach(() => {
 function setup(failing: string, failure: Failure) {
   const requests: Request[] = [];
   const adapter: AxiosAdapter = async (config) => {
-    requests.push(config);
+    requests.push({ ...config, headers: new AxiosHeaders(config.headers) });
     const answer = (status: number, data: unknown) => ({
       config,
       data,
@@ -50,16 +50,21 @@ function setup(failing: string, failure: Failure) {
       status,
       statusText: '',
     });
+    if (config.url === failing) {
+      if (failure === 'timeout') {
+        throw new AxiosError('timeout of 1000ms exceeded', AxiosError.ECONNABORTED, config, {});
+      }
+      const response = answer(
+        429,
+        failing === '/auth/login'
+          ? { error: { id: 'error.unrelated.limit' } }
+          : { error: { id: 'error.unrelated.limit', status: 429, message: 'Slow down.', time: '2026-12-01T00:00:00Z' } },
+      );
+      throw new AxiosError('HTTP 429', AxiosError.ERR_BAD_REQUEST, config, {}, response);
+    }
     if (config.url === '/app/settings') return answer(200, { id: CONFIG.appId, pkce_enabled: false });
     if (config.url === '/auth/login') return answer(200, PENDING);
-    if (config.url !== failing) throw new Error('Unexpected SDK request: ' + axios.getUri(config));
-    if (failure === 'timeout') {
-      throw new AxiosError('timeout of 1000ms exceeded', AxiosError.ECONNABORTED, config, {});
-    }
-    const response = answer(429, {
-      error: { id: 'error.unrelated.limit', status: 429, message: 'Slow down.', time: '2026-12-01T00:00:00Z' },
-    });
-    throw new AxiosError('HTTP 429', AxiosError.ERR_BAD_REQUEST, config, {}, response);
+    throw new Error('Unexpected SDK request: ' + axios.getUri(config));
   };
   const create = axios.create.bind(axios);
   vi.spyOn(axios, 'create').mockImplementation((config) => create({ ...config, adapter }));
@@ -145,6 +150,49 @@ describe.each(cases)('$label failing with an untyped error', ({ route, secrets, 
       expect(sent).toHaveLength(1);
       expect(String(sent[0]?.data)).toContain(CODE);
       expect(sent[0]?.headers.get('Authorization')).toBeTruthy();
+    },
+  );
+});
+
+describe('REQ-4 sign-in request data stays out of errors', () => {
+  test.each(['untyped-429', 'timeout'] as const)(
+    '%s: sends the login once and rejects and emits without exposing credentials',
+    async (failure) => {
+      const route = '/auth/login';
+      const email = 'signin-redaction@example.test';
+      const password = 'signin-password-7f53';
+      const { passflow, requests, events } = setup(route, failure);
+
+      const error = await rejection(passflow.signIn({ email, password }));
+
+      function expectRedacted(candidate: unknown) {
+        expectNoRequestData(candidate, [email, password]);
+        const config = (candidate as AxiosError).config;
+        const serialized = JSON.stringify(config);
+        expect(serialized).not.toContain(email);
+        expect(serialized).not.toContain(password);
+        expect(Object.keys(AxiosHeaders.from(config?.headers).toJSON())).toHaveLength(0);
+      }
+
+      expectRedacted(error);
+      const raw = error as AxiosError<{ error: { id: string } }>;
+      expect(raw.config?.url).toBe(route);
+      expect(raw.config?.method).toBe('post');
+      if (failure === 'untyped-429') {
+        expect(raw.response?.status).toBe(429);
+        expect(raw.response?.data.error.id).toBe('error.unrelated.limit');
+      }
+
+      expect(events.length).toBeGreaterThan(0);
+      for (const event of events) {
+        expectRedacted(event.originalError);
+        expect(event.originalError).toBe(error);
+      }
+
+      const sent = requests.filter((request) => request.url === route);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].method).toBe('post');
+      expect(JSON.parse(sent[0].data as string)).toMatchObject({ email });
     },
   );
 });

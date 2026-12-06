@@ -152,6 +152,59 @@ const sendingCalls = [
   },
 ];
 
+describe('relying_party_id on pending sign-in requests', () => {
+  const answer = ok({
+    challenge_id: 'challenge-2',
+    method: 'passkey',
+    expires_at: '2099-01-01T00:05:00Z',
+    webauthn_options: {},
+  });
+  const relyingPartyId = 'App.Example.test';
+  const cases = [
+    {
+      scenario: 'forwards a non-empty ID verbatim',
+      input: { relying_party_id: relyingPartyId },
+      wire: { relying_party_id: relyingPartyId },
+    },
+    { scenario: 'leaves the ID out when omitted', input: {}, wire: {} },
+    { scenario: 'omits an explicitly undefined ID', input: { relying_party_id: undefined }, wire: {} },
+    { scenario: 'omits an empty ID', input: { relying_party_id: '' }, wire: {} },
+    { scenario: 'omits a null ID from JavaScript', input: { relying_party_id: null }, wire: {} },
+  ];
+
+  test.each(cases)('REQ-1 requestChallenge $scenario and preserves the other fields', async ({ input, wire }) => {
+    const { passflow, requests } = await pendingSignIn({ [CHALLENGE]: answer });
+    const fields = { first_factor_method: 'password', trust_device: true, resend: false };
+
+    // Include null and explicit undefined as a JavaScript caller can.
+    await passflow.twoFactor.requestChallenge({
+      ...fields,
+      ...input,
+    } as Parameters<Passflow['twoFactor']['requestChallenge']>[0]);
+
+    const sent = onRoute(requests, CHALLENGE);
+    expect(sent).toHaveLength(1);
+    expectPost(sent[0], CHALLENGE, { ...fields, ...wire });
+    if (!('relying_party_id' in wire)) expect(bodyOf(sent[0])).not.toHaveProperty('relying_party_id');
+  });
+
+  test.each(cases)('REQ-2 switchToAlternative $scenario and preserves the other fields', async ({ input, wire }) => {
+    const { passflow, requests } = await pendingSignIn({ [ALTERNATIVE]: answer });
+    const fields = { challenge_id: PENDING.challenge_id, method: 'passkey' as const, resend: false };
+
+    // Include null and explicit undefined as a JavaScript caller can.
+    await passflow.twoFactor.switchToAlternative({
+      ...fields,
+      ...input,
+    } as Parameters<Passflow['twoFactor']['switchToAlternative']>[0]);
+
+    const sent = onRoute(requests, ALTERNATIVE);
+    expect(sent).toHaveLength(1);
+    expectPost(sent[0], ALTERNATIVE, { ...fields, ...wire });
+    if (!('relying_party_id' in wire)) expect(bodyOf(sent[0])).not.toHaveProperty('relying_party_id');
+  });
+});
+
 describe('error ids', () => {
   test('REQ-5 REQ-6 the exported ids are the server wire ids', () => {
     expect(TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID).toBe(SMS_QUOTA_ID);

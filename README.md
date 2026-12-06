@@ -2,6 +2,19 @@
 
 ## Changelog
 
+### Version 0.50.1
+
+Works with every Passflow server. Passflow server v0.161.0 or later reads `relying_party_id` on the
+two-factor challenge and the alternative switch; an older server ignores it.
+
+- Added: `relying_party_id` on `TwoFactorChallengeRequest` and `TwoFactorAlternativeRequest`.
+  `passflow.twoFactor.requestChallenge` and `switchToAlternative` send it when it is set, for a passkey
+  second factor on an app whose relying party is not the page's origin. Pass the value you pass to
+  `passkeyAuthenticate`. Without it the server uses the request's Origin and the requests are unchanged.
+  A relying party the app does not have is refused with 400: the call rejects with a `PassflowError`
+  whose `id` is `error.passkey.rp.not.allowed.for.app`.
+- Changed: errors the SDK passes on no longer carry the request body.
+
 ### Version 0.50.0
 
 The bank-lock calls need Passflow server v0.159.0 or later; an older server answers them 404. The rest
@@ -1370,6 +1383,16 @@ switch (enrollment) {
   `account_hint`, on the challenge and on `getTwoFactorEnrollment()`, is a masked name of the account
   signing in: the email (`h***@example.com`), else the phone (`***-***-1234`), else the username
   (`u***`). It is absent when the user has none. Older servers send neither field.
+- **Relying party for a passkey second factor.** `requestChallenge` and `switchToAlternative` take
+  an optional `relying_party_id`, the value the app passes to `passkeyAuthenticate`:
+
+  ```typescript
+  await passflow.twoFactor.requestChallenge({ relying_party_id: window.location.hostname });
+  ```
+
+  It is sent only when it is set. From server v0.161.0 the server reads it in the body; without it
+  the server uses the request's Origin. A relying party the app does not have is answered 400
+  `error.passkey.rp.not.allowed.for.app`. Older servers ignore the field.
 - **No second factor.** `verifyTwoFactor` and `useTwoFactorRecoveryCode` reject with 400
   `error.2fa.not_enabled` when the user has no second factor. The session and the pending sign-in
   are kept.

@@ -1728,6 +1728,11 @@ export interface TwoFactorChallengeRequest {
    * Without it, a live code of this sign-in is answered again and nothing is sent.
    */
   resend?: boolean;
+  /**
+   * Relying party id for a passkey second factor, the value `passkeyAuthenticate` takes. Sent only
+   * when it has a value; without it the server uses the request's Origin.
+   */
+  relying_party_id?: string;
 }
 
 /**
@@ -1871,6 +1876,11 @@ export interface TwoFactorAlternativeRequest {
   method: TwoFactorMethod;
   /** Send a new code; the answer has a new `challenge_id` and the previous code stops working. */
   resend?: boolean;
+  /**
+   * Relying party id for a passkey second factor, the value `passkeyAuthenticate` takes. Sent only
+   * when it has a value; without it the server uses the request's Origin.
+   */
+  relying_party_id?: string;
 }
 
 // ============================================

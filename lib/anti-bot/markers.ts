@@ -43,3 +43,9 @@ export const readAntiBotMark = (config: unknown): AntiBotMark | undefined => {
   const mark = (config as Record<string, unknown>)[ANTI_BOT_MARKER];
   return typeof mark === 'object' && mark !== null ? (mark as AntiBotMark) : undefined;
 };
+
+/** `config` without the anti-bot mark. `config` itself is not changed. */
+export const withoutAntiBotMark = <T extends object>(config: T): T => {
+  const { [ANTI_BOT_MARKER]: _mark, ...rest } = config as T & Record<string, unknown>;
+  return rest as T;
+};

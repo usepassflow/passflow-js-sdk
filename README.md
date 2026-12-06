@@ -4,8 +4,9 @@
 
 ### Version 0.49.3
 
-Works with every Passflow server. On a PKCE app the join's tokens come from the code exchange, so
-until the server carries the session through that exchange they start a new session (new `sid`).
+Works with every Passflow server. On a PKCE app the join's tokens come from the code exchange; from
+Passflow server v0.156.0 that exchange continues the session, and on an older server it starts a new
+one (new `sid`).
 
 - Fixed: `joinInvitation` works on apps with PKCE on. It sends `code_challenge`, exchanges the code the
   join answers with, and saves the tokens like a sign-in. Apps with PKCE off send the same request as
@@ -15,6 +16,14 @@ until the server carries the session through that exchange they start a new sess
 - Types: `PassflowEmailVerificationOperation` gains `'join-invitation'`, the operation of an
   `EmailVerificationRequired` event from `joinInvitation`. An exhaustive `switch` over that type stops
   compiling until it handles the new member.
+
+### Version 0.49.2
+
+Works with every Passflow server.
+
+- Types: `PassflowGroup.default` is now optional (`default?: boolean`). The server leaves it out when the
+  group is not the tenant's default group. Code that reads it should treat a missing value as `false`;
+  `TenantUserMembership` already does.
 
 ### Version 0.49.1
 

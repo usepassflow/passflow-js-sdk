@@ -25,6 +25,8 @@ The SDK adds the header to these requests, and only these:
 | `passwordlessSignIn` | `POST /auth/passwordless/start` |
 | `passkeyRegister` | `POST /auth/passkey/register/start` |
 | `passkeyAuthenticate` | `POST /auth/passkey/authenticate/start` |
+| `securityKeyRegister` | `POST /auth/webauthn/register/start` (operation `security-key.register`) |
+| `securityKeyAuthenticate` | `POST /auth/webauthn/authenticate/start` (operation `security-key.authenticate`) |
 | `sendPasswordResetEmail` | `POST /auth/password/reset` |
 | `federatedAuthWithPopup`, `federatedAuthWithRedirect` | `POST /auth/federated/start/{provider}` |
 | `enterpriseStart` | `POST /auth/enterprise/start` (operation `federated.start`) |

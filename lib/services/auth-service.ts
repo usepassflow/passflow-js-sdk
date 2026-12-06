@@ -23,6 +23,8 @@ import {
   PassflowPasswordlessSignInCompletePayload,
   PassflowPasswordlessSignInPayload,
   PassflowPasswordlessStatusResponse,
+  PassflowSecurityKeyAuthenticateStartPayload,
+  PassflowSecurityKeyRegisterStartPayload,
   PassflowSendPasswordResetEmailPayload,
   PassflowSignInPayload,
   PassflowSignUpPayload,
@@ -1953,6 +1955,9 @@ export class AuthService {
         !this.appId,
         ...optionArg(options),
       );
+      if (this.handleEmailVerificationStep(answer, 'sign-up', undefined, pkce, payload.scopes)) {
+        return answer;
+      }
       if (this.handlePendingSecondFactor(answer, undefined, pkce, payload.scopes)) {
         return answer;
       }
@@ -2028,6 +2033,117 @@ export class AuthService {
       const errorPayload: OperationErrorPayload = {
         operation: 'passkey.authenticate',
         message: error instanceof Error ? error.message : 'Passkey authentication failed',
+        originalError: error,
+        code: error instanceof PassflowError ? error.id : undefined,
+      };
+      notifyError(this.subscribeStore, errorPayload);
+      throw error;
+    }
+  }
+
+  async securityKeyRegister(
+    payload: PassflowSecurityKeyRegisterStartPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    if (!this.platform.passkeys) throw new Error('Security keys are not supported on this platform');
+    this.subscribeStore.notify(PassflowEvent.RegisterStart, {});
+    const deviceId = this.deviceService.getDeviceId();
+    const os = getOSFromDeviceType(this.platform.getDeviceType());
+    const scopes = payload.scopes ?? this.scopes;
+    const body: PassflowSecurityKeyRegisterStartPayload = { ...payload, scopes, create_tenant: this.createTenantForNewUser };
+
+    try {
+      const pkce = await this.startPkce();
+      const { challenge_id, publicKey } = await this.authApi.securityKeyRegisterStart(
+        pkce ? { ...body, code_challenge: pkce.challenge } : body,
+        deviceId,
+        os,
+        ...optionArg(options),
+      );
+      // user handle should be base64 encoded for simplewebauthn lib we are using
+      publicKey.user.id = this.platform.btoa(publicKey.user.id);
+      const webauthn = await this.platform.passkeys.startRegistration(publicKey);
+      if (!webauthn) throw new Error('Security key registration was not completed');
+
+      const answer = await this.authApi.securityKeyRegisterComplete(webauthn, deviceId, challenge_id, ...optionArg(options));
+      if (this.handleEmailVerificationStep(answer, 'sign-up', payload.email, pkce, scopes)) {
+        return answer;
+      }
+      if (this.handlePendingSecondFactor(answer, undefined, pkce, scopes)) {
+        return answer;
+      }
+
+      const responseRegisterComplete = await this.exchangeCode(answer, pkce);
+      if (this.handlePendingSecondFactor(responseRegisterComplete)) {
+        return responseRegisterComplete;
+      }
+
+      await this.processAuthResponse(responseRegisterComplete, scopes);
+      this.notifyRegisteredAndSignedIn(responseRegisterComplete);
+      await this.submitSessionCheck();
+      return responseRegisterComplete;
+    } catch (error) {
+      const errorPayload: OperationErrorPayload = {
+        operation: 'security-key.register',
+        message: error instanceof Error ? error.message : 'Security key registration failed',
+        originalError: error,
+        code: error instanceof PassflowError ? error.id : undefined,
+      };
+      notifyError(this.subscribeStore, errorPayload);
+      throw error;
+    }
+  }
+
+  async securityKeyAuthenticate(
+    payload: PassflowSecurityKeyAuthenticateStartPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    if (!this.platform.passkeys) throw new Error('Security keys are not supported on this platform');
+    this.subscribeStore.notify(PassflowEvent.SignInStart, {});
+    const deviceId = this.deviceService.getDeviceId();
+    const os = getOSFromDeviceType(this.platform.getDeviceType());
+    const scopes = payload.scopes ?? this.scopes;
+    const body: PassflowSecurityKeyAuthenticateStartPayload = { ...payload, scopes };
+
+    try {
+      const pkce = await this.startPkce();
+      const { challenge_id, publicKey } = await this.authApi.securityKeyAuthenticateStart(
+        pkce ? { ...body, code_challenge: pkce.challenge } : body,
+        deviceId,
+        os,
+        ...optionArg(options),
+      );
+      const webauthn = await this.platform.passkeys.startAuthentication(publicKey);
+      if (!webauthn) throw new Error('Security key authentication was not completed');
+
+      // Fetched after the ceremony, so the short-lived challenge cannot expire while the user touches the key.
+      const proof = await this.signInProof();
+      const answer = proof
+        ? await this.authApi.securityKeyAuthenticateComplete(webauthn, deviceId, challenge_id, options, proof)
+        : await this.authApi.securityKeyAuthenticateComplete(webauthn, deviceId, challenge_id, ...optionArg(options));
+      if (this.handlePendingSecondFactor(answer, undefined, pkce, scopes)) {
+        return answer;
+      }
+
+      const responseAuthenticateComplete = await this.exchangeCode(answer, pkce);
+      if (this.handlePendingSecondFactor(responseAuthenticateComplete)) {
+        return responseAuthenticateComplete;
+      }
+
+      if ('access_token' in responseAuthenticateComplete) {
+        await this.processAuthResponse(responseAuthenticateComplete, scopes);
+        this.subscribeStore.notify(PassflowEvent.SignIn, {
+          tokens: responseAuthenticateComplete,
+          parsedTokens: this.tokenCacheService.getParsedTokens(),
+        });
+        await this.submitSessionCheck();
+      }
+
+      return responseAuthenticateComplete;
+    } catch (error) {
+      const errorPayload: OperationErrorPayload = {
+        operation: 'security-key.authenticate',
+        message: error instanceof Error ? error.message : 'Security key authentication failed',
         originalError: error,
         code: error instanceof PassflowError ? error.id : undefined,
       };

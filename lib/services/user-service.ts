@@ -6,6 +6,7 @@ import {
   PassflowRevokeOtherSessionsResponse,
   PassflowSessionUser,
   PassflowSuccessResponse,
+  PassflowUserPasskey,
   PassflowUserSession,
   TwoFactorCodeMethod,
   UserAPI,
@@ -14,7 +15,7 @@ import type { PlatformAdapter } from '../platform';
 import { webAdapter } from '../platform';
 
 /**
- * Service for managing user profile, passkeys and sessions
+ * Service for managing user profile, passkeys, security keys and sessions
  */
 export class UserService {
   constructor(
@@ -79,6 +80,64 @@ export class UserService {
     const webauthn = await this.platform.passkeys.startRegistration(publicKey);
     if (!webauthn) throw new Error('Passkey registration was not completed');
     return await this.userAPI.addUserPasskeyComplete(webauthn, deviceId, challenge_id);
+  }
+
+  /**
+   * Get user's registered security keys
+   * @returns Promise with security keys array
+   */
+  getUserSecurityKeys(): Promise<PassflowUserPasskey[]> {
+    return this.userAPI.getUserSecurityKeys();
+  }
+
+  /**
+   * Rename a user security key
+   * @param name The new name for the security key
+   * @param securityKeyId The ID of the security key to rename
+   * @returns Promise with success response
+   */
+  renameUserSecurityKey(name: string, securityKeyId: string): Promise<PassflowSuccessResponse> {
+    return this.userAPI.renameUserSecurityKey(name, securityKeyId);
+  }
+
+  /**
+   * Delete a user security key
+   * @param securityKeyId The ID of the security key to delete
+   * @returns Promise with success response
+   */
+  deleteUserSecurityKey(securityKeyId: string): Promise<PassflowSuccessResponse> {
+    return this.userAPI.deleteUserSecurityKey(securityKeyId);
+  }
+
+  /**
+   * Add a new security key for the current user
+   * @param options Optional parameters for the security key
+   * @returns Promise that resolves when the security key is added
+   */
+  async addUserSecurityKey({
+    relyingPartyId,
+    passkeyUsername,
+    passkeyDisplayName,
+  }: {
+    relyingPartyId?: string;
+    passkeyUsername?: string;
+    passkeyDisplayName?: string;
+  } = {}): Promise<void> {
+    if (!this.platform.passkeys) throw new Error('Security keys are not supported on this platform');
+    const deviceId = this.deviceService.getDeviceId();
+    const os = getOSFromDeviceType(this.platform.getDeviceType());
+    const { challenge_id, publicKey } = await this.userAPI.addUserSecurityKeyStart({
+      relyingPartyId: (relyingPartyId || this.platform.getCurrentUrl()?.hostname) ?? '',
+      deviceId,
+      os,
+      passkeyDisplayName,
+      passkeyUsername,
+    });
+    // user handle should be base64 encoded for simplewebauthn lib we are using
+    publicKey.user.id = this.platform.btoa(publicKey.user.id);
+    const webauthn = await this.platform.passkeys.startRegistration(publicKey);
+    if (!webauthn) throw new Error('Security key registration was not completed');
+    return await this.userAPI.addUserSecurityKeyComplete(webauthn, deviceId, challenge_id);
   }
 
   /**

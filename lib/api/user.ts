@@ -14,6 +14,7 @@ import {
   PassflowPasskeyStart,
   PassflowProfileUpdate,
   PassflowRevokeOtherSessionsResponse,
+  PassflowSecurityKeyRegisterPayload,
   PassflowSessionUser,
   PassflowSuccessResponse,
   PassflowUserPasskey,
@@ -74,7 +75,7 @@ export class UserAPI {
       passkey_display_name: passkeyDisplayName,
       passkey_username: passkeyUsername,
       relying_party_id: relyingPartyId,
-      deviceId,
+      device: deviceId,
       os,
     };
 
@@ -86,6 +87,57 @@ export class UserAPI {
       challenge_id: challengeId,
       device: deviceId,
       passkey_data: passkeyData,
+    });
+  }
+
+  getUserSecurityKeys(): Promise<PassflowUserPasskey[]> {
+    return this.axiosClient.get<PassflowUserPasskey[]>(PassflowEndpointPaths.userSecurityKey);
+  }
+
+  renameUserSecurityKey(name: string, securityKeyId: string): Promise<PassflowSuccessResponse> {
+    return this.axiosClient.put<PassflowSuccessResponse, { name: string }>(
+      `${PassflowEndpointPaths.userSecurityKey}/${encodeURIComponent(securityKeyId)}`,
+      {
+        name,
+      },
+    );
+  }
+
+  deleteUserSecurityKey(securityKeyId: string): Promise<PassflowSuccessResponse> {
+    return this.axiosClient.delete<PassflowSuccessResponse>(
+      `${PassflowEndpointPaths.userSecurityKey}/${encodeURIComponent(securityKeyId)}`,
+    );
+  }
+
+  addUserSecurityKeyStart({
+    relyingPartyId,
+    deviceId,
+    os,
+    passkeyDisplayName,
+    passkeyUsername,
+  }: {
+    relyingPartyId: string;
+    deviceId: string;
+    os: OS;
+    passkeyDisplayName?: string;
+    passkeyUsername?: string;
+  }): Promise<PassflowPasskeyStart> {
+    const payload = {
+      passkey_display_name: passkeyDisplayName,
+      passkey_username: passkeyUsername,
+      relying_party_id: relyingPartyId,
+      device: deviceId,
+      os,
+    };
+
+    return this.axiosClient.post<PassflowPasskeyStart, typeof payload>(PassflowEndpointPaths.addUserSecurityKey, payload);
+  }
+
+  addUserSecurityKeyComplete(webauthnData: RegistrationResponseJSON, deviceId: string, challengeId: string): Promise<void> {
+    return this.axiosClient.post<void, PassflowSecurityKeyRegisterPayload>(PassflowEndpointPaths.completeAddUserSecurityKey, {
+      challenge_id: challengeId,
+      device: deviceId,
+      webauthn_data: webauthnData,
     });
   }
 

@@ -103,12 +103,15 @@ export class TenantService {
    * Join a tenant invitation
    * @param token The invitation token
    * @param scopes Optional scopes to request
+   * @param codeChallenge PKCE code challenge, sent only when given
    * @returns Promise with invite response
    */
-  async joinInvitation(token: string, scopes?: string[]): Promise<PassflowAuthorizationResponse> {
+  async joinInvitation(token: string, scopes?: string[], codeChallenge?: string): Promise<PassflowAuthorizationResponse> {
     try {
       const sscopes = scopes ?? this.scopes;
-      return await this.tenantApi.joinInvitation(token, sscopes);
+      return codeChallenge
+        ? await this.tenantApi.joinInvitation(token, sscopes, codeChallenge)
+        : await this.tenantApi.joinInvitation(token, sscopes);
     } catch (error) {
       this.handlePassflowError(error, 'Join invitation failed');
     }

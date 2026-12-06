@@ -2368,17 +2368,22 @@ export class Passflow {
 
   // Tenant methods delegated to TenantService
   /**
-   * Join a tenant invitation
+   * Join a tenant invitation and save the tokens the join issues, like a sign-in.
+   *
+   * On a PKCE app it sends a code challenge and exchanges the code the join answers with. An
+   * emailed-code answer (`isEmailVerificationStep`) is returned as it is; finish it with
+   * `verifyEmailCode`.
    * @param token The invitation token
    * @param scopes Optional scopes to request
-   * @returns Promise with invite response
+   * @returns Promise with the new token pair, or the email verification step
    */
   async joinInvitation(token: string, scopes?: string[]): Promise<PassflowAuthorizationResponse> {
     try {
-      const response = await this.tenant.joinInvitation(token, scopes);
-      response.scopes = scopes ?? this.scopes;
-      await this.authService.applyTokens(response);
-      return response;
+      const sscopes = scopes ?? this.scopes;
+      return await this.authService.joinInvitation(
+        (codeChallenge) => this.tenant.joinInvitation(token, sscopes, codeChallenge),
+        sscopes,
+      );
     } catch (error) {
       this.handleError(error, 'invitation.join', 'Join invitation');
     }

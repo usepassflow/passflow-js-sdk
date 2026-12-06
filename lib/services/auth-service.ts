@@ -1855,6 +1855,28 @@ export class AuthService {
     }
   }
 
+  /**
+   * Joins a tenant with an invitation and continues the session with the tokens the join issues.
+   *
+   * `join` posts the invitation; on a PKCE app it gets a code challenge, and the code the join
+   * answers with is exchanged with the verifier. An emailed-code step is returned as it is, with
+   * the verifier kept so `verifyEmailCode` finishes the join. Emits no event of its own beyond that
+   * step's `EmailVerificationRequired`, and reports no error: the caller does.
+   */
+  async joinInvitation(
+    join: (codeChallenge?: string) => Promise<PassflowAuthorizationResponse>,
+    scopes: string[],
+  ): Promise<PassflowAuthorizationResponse> {
+    const pkce = await this.startPkce();
+    const answer = await join(pkce?.challenge);
+    if (this.handleEmailVerificationStep(answer, 'join-invitation', undefined, pkce, scopes)) {
+      return answer;
+    }
+    const response = await this.exchangeCode(answer, pkce);
+    await this.processAuthResponse(response, scopes);
+    return response;
+  }
+
   async resetPassword(newPassword: string, scopes?: string[], token?: string): Promise<PassflowAuthorizationResponse> {
     this.subscribeStore.notify(PassflowEvent.SignInStart, {});
     // An explicit token wins; then the query, as before; then a hash route's query.

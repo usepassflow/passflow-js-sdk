@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### Version 0.50.0
+
+The bank-lock calls need Passflow server v0.159.0 or later; an older server answers them 404. The rest
+works with every Passflow server.
+
+- Added: `passflow.bankLock` for a tenant's bank lock: `listRequests`, `getRequest`, `cancelRequest`,
+  `startSign` / `finishSign` / `sign` (a security-key signature of a held request), `veto`, and the user's
+  own bank-lock keys: `listKeys`, `addKey`, `deleteKey`. Types `BankLockRequest`, `BankLockKey` and the list
+  and start answers. See `docs/bank-lock.md`.
+- Added: `PassflowBankLockStepUpRequiredError` with `challenge` (`acrValues` '2'; `maxAge` 600 on a key
+  add), for the veto's 401 and the key add's 403 `error.banklock.key.step_up_required`.
+- Fixed: an error answer whose body is not a Passflow error rejects with `PassflowError`
+  `error.http.<status>` instead of a `TypeError`.
+
 ### Version 0.49.4
 
 Works with every Passflow server.

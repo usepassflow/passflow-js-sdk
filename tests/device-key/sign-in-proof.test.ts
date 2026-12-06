@@ -16,12 +16,20 @@ import {
   LOGIN_PATH,
   networkDown,
   PASSKEY_COMPLETE_PATH,
+  pairAt,
   proofOf,
   seedKey,
   verifyProof,
 } from './harness';
 
 type Flow = { name: string; path: string; run: (b: ReturnType<typeof bench>) => Promise<unknown> };
+
+const SECURITY_KEY_COMPLETE_PATH = '/auth/webauthn/authenticate/complete';
+const securityKeySignIn = (b: ReturnType<typeof bench>) => {
+  b.reply('/auth/webauthn/authenticate/start', { challenge_id: 'sk-auth', publicKey: { challenge: 'ch', rpId: 'rp' } });
+  b.reply(SECURITY_KEY_COMPLETE_PATH, () => ({ ...pairAt(1_700_000_000) }));
+  return b.sdk.securityKeyAuthenticate({ email: CREDENTIALS.email, relying_party_id: 'rp' });
+};
 
 const FLOWS: Flow[] = [
   { name: 'password signIn', path: LOGIN_PATH, run: (b) => b.sdk.signIn(CREDENTIALS) },
@@ -30,6 +38,7 @@ const FLOWS: Flow[] = [
     path: PASSKEY_COMPLETE_PATH,
     run: (b) => b.sdk.passkeyAuthenticate({ relying_party_id: 'rp' } as never),
   },
+  { name: 'securityKeyAuthenticate', path: SECURITY_KEY_COMPLETE_PATH, run: securityKeySignIn },
 ];
 
 describe.each(FLOWS)('$name with the option on (REQ-2)', ({ path, run }) => {

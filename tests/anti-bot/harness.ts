@@ -116,6 +116,16 @@ export function harness(settings: Reply, options: { config?: Partial<PassflowCon
   replies.set('/auth/passkey/register/complete', { ...VALID_TOKENS });
   replies.set('/auth/passkey/authenticate/start', { challenge_id: 'pk-auth', publicKey: { challenge: 'ch', rpId: 'rp' } });
   replies.set('/auth/passkey/authenticate/complete', { ...VALID_TOKENS });
+  replies.set('/auth/webauthn/register/start', {
+    challenge_id: 'sk-reg',
+    publicKey: { user: { id: 'uid', name: 'u', displayName: 'u' }, challenge: 'ch', rp: { id: 'rp', name: 'rp' } },
+  });
+  replies.set('/auth/webauthn/register/complete', { ...VALID_TOKENS });
+  replies.set('/auth/webauthn/authenticate/start', {
+    challenge_id: 'sk-auth',
+    publicKey: { challenge: 'ch', rpId: 'rp', allowCredentials: [{ id: 'cred-1', type: 'public-key' }] },
+  });
+  replies.set('/auth/webauthn/authenticate/complete', { ...VALID_TOKENS });
   replies.set('/auth/federated/start/google', { auth_url: 'https://accounts.example/authorize?x=1' });
   replies.set('/auth/enterprise/start', { auth_url: 'https://api.example/continue?s=acme' });
   replies.set('/auth/pkce_exchange', { ...VALID_TOKENS });
@@ -302,6 +312,22 @@ export const COVERED: Array<{
     route: '/auth/passkey/authenticate/start',
     identifier: undefined,
     run: (h, o) => h.sdk.passkeyAuthenticate({ relying_party_id: 'rp' } as never, o),
+  },
+  {
+    name: 'securityKeyRegister',
+    route: '/auth/webauthn/register/start',
+    identifier: EMAIL,
+    run: (h, o) =>
+      h.sdk.securityKeyRegister(
+        { email: EMAIL, relying_party_id: 'rp', redirect_url: 'https://app.example', scopes: ['id'] },
+        o,
+      ),
+  },
+  {
+    name: 'securityKeyAuthenticate',
+    route: '/auth/webauthn/authenticate/start',
+    identifier: EMAIL,
+    run: (h, o) => h.sdk.securityKeyAuthenticate({ email: EMAIL, relying_party_id: 'rp' }, o),
   },
   {
     name: 'sendPasswordResetEmail',

@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.50.1
+
+Works with every Passflow server. Passflow server v0.161.0 or later reads `relying_party_id` on the
+two-factor challenge and the alternative switch; an older server ignores it.
+
+- Added: `relying_party_id` on `TwoFactorChallengeRequest` and `TwoFactorAlternativeRequest`.
+  `passflow.twoFactor.requestChallenge` and `switchToAlternative` send it when it is set, for a passkey
+  second factor on an app whose relying party is not the page's origin. Pass the value you pass to
+  `passkeyAuthenticate`. Without it the server uses the request's Origin and the requests are unchanged.
+  A relying party the app does not have is answered 400 `error.passkey.rp.not.allowed.for.app`.
+- Changed: errors the SDK passes on no longer carry the request body.
+
 ### Version 0.50.0
 
 The bank-lock calls need Passflow server v0.159.0 or later; an older server answers them 404. The rest

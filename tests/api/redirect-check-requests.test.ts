@@ -41,7 +41,18 @@ describe('checkRedirectUrl', () => {
 
   test('a failure with no server error still rejects', async () => {
     const { api } = setup(500, 'internal failure');
-    await expect(api.checkRedirectUrl('https://app.example')).rejects.toMatchObject({ id: 'error.redirect.check' });
+    await expect(api.checkRedirectUrl('https://app.example')).rejects.toMatchObject({
+      id: 'error.redirect.check',
+      status: 500,
+    });
+  });
+
+  test('a JSON body that is not a server error keeps the answer status', async () => {
+    const { api } = setup(403, { message: 'forbidden' });
+    await expect(api.checkRedirectUrl('https://app.example')).rejects.toMatchObject({
+      id: 'error.redirect.check',
+      status: 403,
+    });
   });
 
   test('a gateway 502 rejects with the service-unavailable error', async () => {

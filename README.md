@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### Version 0.50.0
+
+The bank-lock calls need Passflow server v0.159.0 or later; an older server answers them 404. The rest
+works with every Passflow server.
+
+- Added: `passflow.bankLock` for a tenant's bank lock: `listRequests`, `getRequest`, `cancelRequest`,
+  `startSign` / `finishSign` / `sign` (a security-key signature of a held request), `veto`, and the user's
+  own bank-lock keys: `listKeys`, `addKey`, `deleteKey`. Types `BankLockRequest`, `BankLockKey` and the list
+  and start answers. See `docs/bank-lock.md`.
+- Added: `PassflowBankLockStepUpRequiredError` with `challenge` (`acrValues` '2'; `maxAge` 600 on a key
+  add), for the veto's 401 and the key add's 403 `error.banklock.key.step_up_required`.
+- Fixed: an error answer whose body is not a Passflow error rejects with `PassflowError`
+  `error.http.<status>` instead of a `TypeError`.
+
 ### Version 0.49.4
 
 Works with every Passflow server.
@@ -1740,6 +1754,16 @@ Any other 429 on these calls rejects with the raw axios error, as on every other
 installed step-up handles it. Its `challenge` is the RFC 9470 challenge, at least
 `{ acrValues: '2', requiredLevel: 2, status: 403 }`. Step up or sign in again, then repeat the call.
 
+### Bank-lock step-up required
+
+`passflow.bankLock.veto` below level 2 (a 401 with an empty body) and `passflow.bankLock.addKey`
+without a level-2 sign-in in the last 10 minutes (403, id `error.banklock.key.step_up_required`,
+`BANK_LOCK_KEY_STEP_UP_REQUIRED_ERROR_ID`) reject with `PassflowBankLockStepUpRequiredError`, unless
+an installed step-up handles it. The veto's error has id `error.http.401`. Its `challenge` is the
+RFC 9470 challenge: `acrValues` `'2'` and `requiredLevel` 2, and on the key add also `maxAge` 600.
+Step up or sign in again, then repeat the call. Every other bank-lock error is a `PassflowError` with
+the server's id and status; see `docs/bank-lock.md`.
+
 ### Address change proof required
 
 `updateProfile` that changes `email` or `phone_number` without a proof that holds rejects with
@@ -1883,6 +1907,7 @@ The SDK includes several services that handle specific functionality:
 - `AuthService`: Handles authentication and session management
 - `UserService`: Handles user-related operations
 - `TenantService`: Handles tenant operations
+- `BankLockService` (`passflow.bankLock`): Handles a tenant's bank-lock requests and the user's bank-lock keys (`docs/bank-lock.md`)
 - `InvitationService`: Handles invitation operations
 - `DeviceService`: Manages device identification
 - `TokenService`: Handles token parsing and validation

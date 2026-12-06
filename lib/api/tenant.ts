@@ -109,10 +109,11 @@ export class TenantAPI {
     this.axiosClient.setAppId(appId);
   }
 
-  joinInvitation(token: string, scopes: string[]): Promise<PassflowAuthorizationResponse> {
+  joinInvitation(token: string, scopes: string[], codeChallenge?: string): Promise<PassflowAuthorizationResponse> {
     const payload = {
       invite_token: token,
       scopes,
+      ...(codeChallenge ? { code_challenge: codeChallenge } : {}),
     };
 
     return this.axiosClient.post<PassflowAuthorizationResponse, PassflowInvitePayload>(

@@ -164,7 +164,7 @@ export interface ErrorPayload {
 export type OperationErrorPayload = ErrorPayload & { operation: PassflowOperation };
 
 /** Which call produced an `EmailVerificationRequired` event. */
-export type PassflowEmailVerificationOperation = 'sign-up' | 'sign-in' | 'reset-password';
+export type PassflowEmailVerificationOperation = 'sign-up' | 'sign-in' | 'reset-password' | 'join-invitation';
 
 /**
  * Event-specific payload types

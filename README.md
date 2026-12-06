@@ -9,6 +9,21 @@ Works with every Passflow server.
 - Types: `signUp` takes a user with a username and a password alone. `PassflowUserPayload` now needs at
   least one of `email`, `phone_number` or `username`; before, it needed an email or a phone number.
 
+### Version 0.49.3
+
+Works with every Passflow server. On a PKCE app the join's tokens come from the code exchange; from
+Passflow server v0.156.0 that exchange continues the session, and on an older server it starts a new
+one (new `sid`).
+
+- Fixed: `joinInvitation` works on apps with PKCE on. It sends `code_challenge`, exchanges the code the
+  join answers with, and saves the tokens like a sign-in. Apps with PKCE off send the same request as
+  before.
+- Fixed: when a join answers with an emailed code, the proof key is kept, so `verifyEmailCode` finishes
+  the join on a PKCE app.
+- Types: `PassflowEmailVerificationOperation` gains `'join-invitation'`, the operation of an
+  `EmailVerificationRequired` event from `joinInvitation`. An exhaustive `switch` over that type stops
+  compiling until it handles the new member.
+
 ### Version 0.49.2
 
 Works with every Passflow server.
@@ -1650,8 +1665,8 @@ const subscriber = {
         // Handle token refresh
         break;
       case "email-verification:required":
-        // signIn, signUp or resetPassword is waiting for the email to be proven.
-        // source: { email?, challengeId?, operation: "sign-up" | "sign-in" | "reset-password" }
+        // signIn, signUp, resetPassword or joinInvitation is waiting for the email to be proven.
+        // source: { email?, challengeId?, operation: "sign-up" | "sign-in" | "reset-password" | "join-invitation" }
         // challengeId is set when a code was emailed (finish with verifyEmailCode),
         // and absent when a link was emailed instead. email is set when the SDK knows it.
         break;

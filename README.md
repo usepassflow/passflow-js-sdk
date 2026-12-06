@@ -11,7 +11,8 @@ two-factor challenge and the alternative switch; an older server ignores it.
   `passflow.twoFactor.requestChallenge` and `switchToAlternative` send it when it is set, for a passkey
   second factor on an app whose relying party is not the page's origin. Pass the value you pass to
   `passkeyAuthenticate`. Without it the server uses the request's Origin and the requests are unchanged.
-  A relying party the app does not have is answered 400 `error.passkey.rp.not.allowed.for.app`.
+  A relying party the app does not have is refused with 400: the call rejects with a `PassflowError`
+  whose `id` is `error.passkey.rp.not.allowed.for.app`.
 - Changed: errors the SDK passes on no longer carry the request body.
 
 ### Version 0.50.0

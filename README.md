@@ -2,6 +2,14 @@
 
 ## Changelog
 
+### Version 0.49.2
+
+Works with every Passflow server.
+
+- Types: `PassflowGroup.default` is now optional (`default?: boolean`). The server leaves it out when the
+  group is not the tenant's default group. Code that reads it should treat a missing value as `false`;
+  `TenantUserMembership` already does.
+
 ### Version 0.49.1
 
 Works with every Passflow server.

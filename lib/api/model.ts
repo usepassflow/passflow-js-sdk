@@ -1312,7 +1312,8 @@ export type PassflowUserWithRoles = {
 export type PassflowGroup = {
   id: string;
   name: string;
-  default: boolean;
+  /** True for the tenant's default group. Absent when false. */
+  default?: boolean;
   updated_at: string;
   created_at: string;
 };

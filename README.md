@@ -1370,6 +1370,16 @@ switch (enrollment) {
   `account_hint`, on the challenge and on `getTwoFactorEnrollment()`, is a masked name of the account
   signing in: the email (`h***@example.com`), else the phone (`***-***-1234`), else the username
   (`u***`). It is absent when the user has none. Older servers send neither field.
+- **Relying party for a passkey second factor.** `requestChallenge` and `switchToAlternative` take
+  an optional `relying_party_id`, the value the app passes to `passkeyAuthenticate`:
+
+  ```typescript
+  await passflow.twoFactor.requestChallenge({ relying_party_id: window.location.hostname });
+  ```
+
+  It is sent only when it is set. From server v0.161.0 the server reads it in the body; without it
+  the server uses the request's Origin. A relying party the app does not have is answered 400
+  `error.passkey.rp.not.allowed.for.app`. Older servers ignore the field.
 - **No second factor.** `verifyTwoFactor` and `useTwoFactorRecoveryCode` reject with 400
   `error.2fa.not_enabled` when the user has no second factor. The session and the pending sign-in
   are kept.

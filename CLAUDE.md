@@ -96,6 +96,13 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   `error.device.*` at refresh deletes the key and ends the session (`classify` row 0). Option off: no
   IndexedDB, no header, `/auth/refresh` unchanged. Contract: `docs/device-key.md`.
 
+### Bank lock
+- `lib/api/bank-lock.ts` (`BankLockAPI`, types) and `lib/services/bank-lock-service.ts` (`passflow.bankLock`):
+  a tenant's held requests (list, read, cancel, security-key sign, veto) and the user's bank-lock keys. The
+  ceremonies pass the server's `public_key` to `platform.passkeys` unchanged; `payload_hash` is never
+  recomputed. Veto 401 (empty body) and key add 403 `error.banklock.key.step_up_required` →
+  `PassflowBankLockStepUpRequiredError` (`challenge`). Contract: `docs/bank-lock.md`.
+
 ### Event System
 - Centralized event notifications via `PassflowStore`
 - Events: signin, signout, register, error, refresh

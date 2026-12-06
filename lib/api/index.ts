@@ -1,5 +1,6 @@
 export * from './app';
 export * from './auth';
+export * from './bank-lock';
 export * from './cli-auth';
 export * from './invitation';
 export * from './model';

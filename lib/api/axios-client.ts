@@ -36,9 +36,11 @@ import {
   ANTI_BOT_REQUIRED_ERROR_ID,
   type AntiBotProviderName,
   type AntiBotSettings,
+  BANK_LOCK_KEY_STEP_UP_REQUIRED_ERROR_ID,
   PASSWORD_CHANGE_REQUIRED_ERROR_ID,
   PassflowAddressChangeProofRequiredError,
   PassflowAntiBotChallengeError,
+  PassflowBankLockStepUpRequiredError,
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowError,
@@ -230,6 +232,9 @@ const isRefreshEndpoint = (url?: string): boolean => url?.includes(PassflowEndpo
 /** The hosted sign-in session's cookie-only endpoints. The stored token session never takes part. */
 const isHostedSessionEndpoint = (url?: string): boolean => url?.includes('/auth/session/') ?? false;
 
+/** The app API's bank-lock routes. */
+const isBankLockEndpoint = (url?: string): boolean => url?.includes('/user/bank-lock/') ?? false;
+
 /** Any logout endpoint: it revokes the session, so it never refreshes one first. */
 const isLogoutEndpoint = (url?: string): boolean => url?.includes('logout') ?? false;
 
@@ -308,6 +313,16 @@ const sendRefusal = (e: AxiosError): PassflowError | undefined => {
  * cross-origin answer that does not expose it): the error id alone says the route needs level 2.
  */
 const LEVEL_2_CHALLENGE: UpgradeChallenge = { acrValues: '2', requiredLevel: 2, status: HttpStatuses.forbidden };
+
+/** The challenge of a bank-lock key add's 403 when its header cannot be read: level 2 within the last 10 minutes. */
+const BANK_LOCK_KEY_CHALLENGE: UpgradeChallenge = { ...LEVEL_2_CHALLENGE, maxAge: 600 };
+
+/** The challenge of a bank-lock 401 without a body when its header cannot be read: the route needs level 2. */
+const BANK_LOCK_LEVEL_2_CHALLENGE: UpgradeChallenge = {
+  acrValues: '2',
+  requiredLevel: 2,
+  status: HttpStatuses.unauthorized,
+};
 
 export class AxiosClient {
   private instance: AxiosInstance;
@@ -769,11 +784,9 @@ export class AxiosClient {
     if (GATEWAY_STATUSES.includes(status) && !hasPassflowError(e.response.data)) {
       return Promise.reject(serviceUnavailable(e, status));
     }
-    const errorData = e.response.data as Record<string, unknown>;
-
     // If we have a response with error data in Passflow format
-    if ('error' in errorData && typeof errorData.error === 'object' && errorData.error !== null) {
-      const { error } = errorData as PassflowResponseError;
+    if (hasPassflowError(e.response.data)) {
+      const { error } = e.response.data as PassflowResponseError;
 
       const antiBot = forcedAntiBot(e);
       if (antiBot) return Promise.reject(new PassflowAntiBotChallengeError(error, antiBot));
@@ -790,21 +803,36 @@ export class AxiosClient {
               readUpgradeChallengeFrom(e.response) ?? { ...LEVEL_2_CHALLENGE },
             ),
           );
+        case BANK_LOCK_KEY_STEP_UP_REQUIRED_ERROR_ID:
+          return Promise.reject(
+            new PassflowBankLockStepUpRequiredError(
+              error,
+              readUpgradeChallengeFrom(e.response) ?? { ...BANK_LOCK_KEY_CHALLENGE },
+            ),
+          );
         default:
           return Promise.reject(new PassflowError(error));
       }
     }
 
     // For non-Passflow format errors, create a generic PassflowError
-    return Promise.reject(
-      new PassflowError({
-        id: `error.http.${status}`,
-        message: e.message || 'An error occurred',
-        status: status,
-        location: e.config?.url || 'unknown',
-        time: new Date().toISOString(),
-      }),
-    );
+    const generic = {
+      id: `error.http.${status}`,
+      message: e.message || 'An error occurred',
+      status: status,
+      location: e.config?.url || 'unknown',
+      time: new Date().toISOString(),
+    };
+    // On the bank-lock routes the only 401 without a Passflow body is the level-2 check's (the veto).
+    if (status === HttpStatuses.unauthorized && isBankLockEndpoint(e.config?.url)) {
+      return Promise.reject(
+        new PassflowBankLockStepUpRequiredError(
+          generic,
+          readUpgradeChallengeFrom(e.response) ?? { ...BANK_LOCK_LEVEL_2_CHALLENGE },
+        ),
+      );
+    }
+    return Promise.reject(new PassflowError(generic));
   }
 
   private async send<T, D>(method: RequestMethod, path: string, options?: RequestOptions<D>): Promise<T> {

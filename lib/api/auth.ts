@@ -83,7 +83,8 @@ const TRY_AGAIN_LATER_MESSAGE = 'Something went wrong. Try again later.';
  * A network failure already arrives as a `PassflowError` whose cause carries no config.
  */
 const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, message: string): PassflowError => {
-  if (error instanceof PassflowError) return error;
+  // A generic `error.http.*` error carries no server error: the call's own id and message say more.
+  if (error instanceof PassflowError && !error.id.startsWith('error.http.')) return error;
   const body = (error as { response?: { data?: Partial<PassflowResponseError> } } | undefined)?.response?.data?.error;
   return new PassflowError({
     id: typeof body?.id === 'string' ? body.id : id,

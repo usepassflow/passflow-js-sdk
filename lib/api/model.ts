@@ -110,6 +110,17 @@ export enum PassflowEndpointPaths {
   // Device keys: a one-use challenge for an enrol or sign-in proof, and the enrolment itself.
   deviceChallenge = '/auth/device/challenge',
   userDeviceKey = '/user/device/key',
+  // Bank lock: a tenant's held requests, their signatures and vetoes, and the user's own bank-lock keys.
+  bankLockRequests = '/user/bank-lock/tenants/:tenantID/requests',
+  bankLockRequest = '/user/bank-lock/tenants/:tenantID/requests/:requestID',
+  bankLockRequestCancel = '/user/bank-lock/tenants/:tenantID/requests/:requestID/cancel',
+  bankLockSignStart = '/user/bank-lock/tenants/:tenantID/requests/:requestID/sign/start',
+  bankLockSignComplete = '/user/bank-lock/tenants/:tenantID/requests/:requestID/sign/complete',
+  bankLockVeto = '/user/bank-lock/tenants/:tenantID/requests/:requestID/veto',
+  bankLockKeys = '/user/bank-lock/keys',
+  bankLockKeyAddStart = '/user/bank-lock/keys/add/start',
+  bankLockKeyAddComplete = '/user/bank-lock/keys/add/complete',
+  bankLockKey = '/user/bank-lock/keys/:keyID',
 }
 
 export enum PassflowAdminEndpointPaths {
@@ -525,6 +536,29 @@ export class PassflowRecoveryCodesStepUpRequiredError extends PassflowError {
   constructor(error: PassflowResponseError['error'], challenge: UpgradeChallenge, options?: { cause?: unknown }) {
     super(error, options);
     this.name = 'PassflowRecoveryCodesStepUpRequiredError';
+    this.challenge = challenge;
+  }
+}
+
+/** Id of the 403 a bank-lock key add answers with when the session did not reach level 2 in the last 10 minutes. */
+export const BANK_LOCK_KEY_STEP_UP_REQUIRED_ERROR_ID = 'error.banklock.key.step_up_required';
+/** Id of the 400 a bank-lock sign or key add answers with when the page's origin may not run the ceremony: show `approval_url`. */
+export const BANK_LOCK_ORIGIN_NOT_ALLOWED_ERROR_ID = 'error.banklock.origin.not_allowed';
+/** Id of the 501 every bank-lock call answers with when the server runs no bank-lock service. */
+export const BANK_LOCK_NOT_CONFIGURED_ERROR_ID = 'error.banklock.not_configured';
+
+/**
+ * A bank-lock call needs a stronger or fresher sign-in: the key add's 403
+ * `error.banklock.key.step_up_required` and the veto's 401. Step up to `challenge`, or sign in again,
+ * then repeat the call.
+ */
+export class PassflowBankLockStepUpRequiredError extends PassflowError {
+  /** The RFC 9470 challenge: `acrValues` '2' and `requiredLevel` 2; on the key add also `maxAge` 600. */
+  readonly challenge: UpgradeChallenge;
+
+  constructor(error: PassflowResponseError['error'], challenge: UpgradeChallenge, options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowBankLockStepUpRequiredError';
     this.challenge = challenge;
   }
 }

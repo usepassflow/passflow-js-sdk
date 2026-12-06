@@ -7,6 +7,7 @@ import {
   AppAPI,
   type AppSettings,
   AuthAPI,
+  BankLockAPI,
   InvitationAPI,
   type InvitationsPaginatedList,
   type InviteLinkResponse,
@@ -75,6 +76,7 @@ import { resolveCoordination } from './refresh/resolve';
 import {
   type AuthRedirectOptions,
   AuthService,
+  BankLockService,
   InvitationService,
   type LogOutOptions,
   type LogOutResult,
@@ -128,6 +130,7 @@ export class Passflow {
   private invitationApi: InvitationAPI;
   private twoFactorApi: TwoFactorApiClient;
   private upgradeApi: UpgradeAPI;
+  private bankLockApi: BankLockAPI;
 
   // Configuration
   private scopes: string[];
@@ -153,6 +156,8 @@ export class Passflow {
   // Public services
   public tenant: TenantService;
   public twoFactor: TwoFactorService;
+  /** A tenant's bank lock: held requests, their signatures and vetoes, and the user's bank-lock keys. */
+  public bankLock: BankLockService;
 
   /**
    * Step-up (assurance upgrade) wiring. Always present, inert until
@@ -223,6 +228,7 @@ export class Passflow {
     this.invitationApi = new InvitationAPI(config, this.storageManager, this.deviceService);
     this.twoFactorApi = new TwoFactorApiClient(config, this.storageManager, this.deviceService);
     this.upgradeApi = new UpgradeAPI(config, this.storageManager, this.deviceService);
+    this.bankLockApi = new BankLockAPI(config, this.storageManager, this.deviceService);
     this.upgradeDomain = resolveUpgradeDomain(config.url);
 
     // Initialize PassflowStore
@@ -318,6 +324,8 @@ export class Passflow {
 
     this.twoFactorService = new TwoFactorService(this.twoFactorApi, this.subscribeStore, this.authService);
     this.twoFactor = this.twoFactorService;
+
+    this.bankLock = new BankLockService(this.bankLockApi, this.platform);
 
     this.upgrade = createUpgradeFacade({
       // The prepare round. The commit round is `/auth/refresh`, which must go
@@ -440,6 +448,7 @@ export class Passflow {
     this.invitationApi.setAppId(appId);
     this.twoFactorApi.setAppId(appId);
     this.upgradeApi.setAppId(appId);
+    this.bankLockApi.setAppId(appId);
 
     this.authService.setAppId(appId);
 
@@ -561,6 +570,7 @@ export class Passflow {
       this.invitationApi['axiosClient'],
       this.twoFactorApi['axiosClient'],
       this.upgradeApi['axiosClient'],
+      this.bankLockApi['axiosClient'],
     ];
   }
 

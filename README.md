@@ -2,6 +2,13 @@
 
 ## Changelog
 
+### Version 0.49.4
+
+Works with every Passflow server.
+
+- Types: `signUp` takes a user with a username and a password alone. `PassflowUserPayload` now needs at
+  least one of `email`, `phone_number` or `username`; before, it needed an email or a phone number.
+
 ### Version 0.49.2
 
 Works with every Passflow server.

@@ -1162,12 +1162,11 @@ export class Passflow {
   }
 
   /**
-   * Register a new user account with email and password.
+   * Register a new user account with a password.
    *
    * @param payload - Registration details
-   * @param payload.email - User's email address
-   * @param payload.password - User's password
-   * @param payload.username - Optional username
+   * @param payload.user - The new user: `password` and at least one of `email`, `phone_number` or
+   *   `username`. A username alone is enough.
    * @param payload.scopes - Optional scopes to request
    * @returns Promise with authorization response containing tokens
    * May answer an email verification step instead of tokens: check it with
@@ -1178,9 +1177,7 @@ export class Passflow {
    * ```typescript
    * try {
    *   const response = await passflow.signUp({
-   *     email: 'newuser@example.com',
-   *     password: 'secure-password',
-   *     username: 'newuser'
+   *     user: { username: 'newuser', password: 'secure-password' },
    *   });
    *   console.log('Account created', response.access_token);
    * } catch (error) {

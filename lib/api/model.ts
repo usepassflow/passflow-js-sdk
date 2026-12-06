@@ -598,7 +598,7 @@ export type PassflowUserPayload = {
   timezone?: string;
   locale?: string;
   addresses?: PassflowAddressPayload;
-} & ({ email: string } | { phone_number: string });
+} & ({ email: string } | { phone_number: string } | { username: string });
 
 export type PassflowSignUpPayload = {
   user: PassflowUserPayload;

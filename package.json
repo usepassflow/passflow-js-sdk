@@ -1,7 +1,7 @@
 {
   "name": "@passflow/core",
   "description": "Passflow JS SDK",
-  "version": "0.49.3",
+  "version": "0.49.4",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",

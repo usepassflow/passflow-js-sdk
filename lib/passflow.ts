@@ -30,6 +30,8 @@ import {
   type PassflowPasswordPolicySettings,
   type PassflowProfileUpdate,
   type PassflowRevokeOtherSessionsResponse,
+  type PassflowSecurityKeyAuthenticateStartPayload,
+  type PassflowSecurityKeyRegisterStartPayload,
   type PassflowSendPasswordResetEmailPayload,
   type PassflowSessionUser,
   type PassflowSettingsAll,
@@ -37,6 +39,7 @@ import {
   type PassflowSignUpPayload,
   type PassflowSuccessResponse,
   type PassflowTenantResponse,
+  type PassflowUserPasskey,
   type PassflowUserSession,
   type PassflowValidationResponse,
   type PasswordlessApprovalInfo,
@@ -1984,6 +1987,76 @@ export class Passflow {
     return response;
   }
 
+  // Security key methods
+  /**
+   * Sign up a new user with a security key: a WebAuthn credential the user picks after typing an
+   * email, phone or username. Needs an app whose `security_keys` is `sign_in`.
+   *
+   * @param payload - The passkey sign-up fields plus exactly one of `email`, `phone` or `username`
+   * @param payload.relying_party_id - The relying party id the key is created for
+   * @param payload.redirect_url - A registered redirect URL, or empty
+   * @param payload.scopes - Optional scopes to request
+   * @param options - Optional call options
+   * @returns Promise with the authorization response: tokens, a second-factor step or an email code step
+   * @throws {PassflowError} If the security key sign-up fails
+   *
+   * @example
+   * ```typescript
+   * try {
+   *   const response = await passflow.securityKeyRegister({
+   *     email: 'user@example.com',
+   *     relying_party_id: window.location.hostname,
+   *     redirect_url: '',
+   *     scopes: ['id', 'offline', 'email', 'openid'],
+   *   });
+   *   console.log('Signed up with a security key', response.access_token);
+   * } catch (error) {
+   *   console.error('Security key sign-up failed', error.message);
+   * }
+   * ```
+   */
+  async securityKeyRegister(
+    payload: PassflowSecurityKeyRegisterStartPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    const response = await this.authService.securityKeyRegister(payload, options);
+
+    return response;
+  }
+
+  /**
+   * Sign in with a security key the user picks after typing an email, phone or username (or for a
+   * known user id). Needs an app whose `security_keys` is `sign_in`.
+   *
+   * @param payload - Exactly one of `email`, `phone`, `username` or `user_id`, plus the relying party id
+   * @param payload.relying_party_id - The relying party id the key was created for
+   * @param payload.scopes - Optional scopes to request
+   * @param options - Optional call options
+   * @returns Promise with the authorization response: tokens or a second-factor step
+   * @throws {PassflowError} If the security key sign-in fails
+   *
+   * @example
+   * ```typescript
+   * try {
+   *   const response = await passflow.securityKeyAuthenticate({
+   *     email: 'user@example.com',
+   *     relying_party_id: window.location.hostname,
+   *   });
+   *   console.log('Signed in with a security key', response.access_token);
+   * } catch (error) {
+   *   console.error('Security key sign-in failed', error.message);
+   * }
+   * ```
+   */
+  async securityKeyAuthenticate(
+    payload: PassflowSecurityKeyAuthenticateStartPayload,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    const response = await this.authService.securityKeyAuthenticate(payload, options);
+
+    return response;
+  }
+
   /**
    * Whether `googleNativeSignIn` can be used on this page: the browser has its own Google sign-in
    * (FedCM with `mode` and `params`), the app's settings carry a `google` block, and the app does
@@ -2228,6 +2301,102 @@ export class Passflow {
       return await this.userService.addUserPasskey(options);
     } catch (error) {
       this.handleError(error, 'passkey.add', 'Add user passkey');
+    }
+  }
+
+  // User security key methods delegated to UserService
+  /**
+   * Get list of security keys registered for the current user.
+   *
+   * @returns Promise with array of user's security keys
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * const keys = await passflow.getUserSecurityKeys();
+   * keys.forEach(key => {
+   *   console.log('Security key:', key.name, key.id);
+   * });
+   * ```
+   */
+  async getUserSecurityKeys(): Promise<PassflowUserPasskey[]> {
+    try {
+      return await this.userService.getUserSecurityKeys();
+    } catch (error) {
+      this.handleError(error, 'security-key.list', 'Get user security keys');
+    }
+  }
+
+  /**
+   * Rename a user's security key to a friendly name.
+   *
+   * @param name - New friendly name for the security key
+   * @param securityKeyId - ID of the security key to rename
+   * @returns Promise with success response
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * await passflow.renameUserSecurityKey('Office YubiKey', 'key-123');
+   * console.log('Security key renamed successfully');
+   * ```
+   */
+  async renameUserSecurityKey(name: string, securityKeyId: string): Promise<PassflowSuccessResponse> {
+    try {
+      return await this.userService.renameUserSecurityKey(name, securityKeyId);
+    } catch (error) {
+      this.handleError(error, 'security-key.rename', 'Rename user security key');
+    }
+  }
+
+  /**
+   * Delete a security key from the user's account.
+   *
+   * @param securityKeyId - ID of the security key to delete
+   * @returns Promise with success response
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * await passflow.deleteUserSecurityKey('key-123');
+   * console.log('Security key deleted successfully');
+   * ```
+   */
+  async deleteUserSecurityKey(securityKeyId: string): Promise<PassflowSuccessResponse> {
+    try {
+      return await this.userService.deleteUserSecurityKey(securityKeyId);
+    } catch (error) {
+      this.handleError(error, 'security-key.delete', 'Delete user security key');
+    }
+  }
+
+  /**
+   * Add a new security key to the current user's account (requires active session). Refused when
+   * the app's `security_keys` is `off`.
+   *
+   * @param options - Optional security key configuration
+   * @param options.relyingPartyId - Optional RP ID for the security key
+   * @param options.passkeyUsername - Optional username to associate with the security key
+   * @param options.passkeyDisplayName - Optional display name for the security key
+   * @returns Promise that resolves when the security key is added
+   * @throws {PassflowError} If request fails
+   *
+   * @example
+   * ```typescript
+   * await passflow.addUserSecurityKey({
+   *   passkeyDisplayName: 'Office YubiKey'
+   * });
+   * ```
+   */
+  async addUserSecurityKey(options?: {
+    relyingPartyId?: string;
+    passkeyUsername?: string;
+    passkeyDisplayName?: string;
+  }): Promise<void> {
+    try {
+      return await this.userService.addUserSecurityKey(options);
+    } catch (error) {
+      this.handleError(error, 'security-key.add', 'Add user security key');
     }
   }
 

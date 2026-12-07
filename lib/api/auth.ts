@@ -45,6 +45,14 @@ import {
   PassflowPasswordlessStatusPayload,
   PassflowPasswordlessStatusResponse,
   PassflowResponseError,
+  PassflowSecurityKeyAuthenticatePayload,
+  PassflowSecurityKeyAuthenticateStartExtendedPayload,
+  PassflowSecurityKeyAuthenticateStartPayload,
+  PassflowSecurityKeyIdentifier,
+  PassflowSecurityKeyRegisterPayload,
+  PassflowSecurityKeyRegisterStartExtendedPayload,
+  PassflowSecurityKeyRegisterStartPayload,
+  PassflowSecurityKeySignInIdentifier,
   PassflowSendPasswordResetEmailPayload,
   PassflowSessionUser,
   PassflowSignInExtendedPayload,
@@ -117,6 +125,10 @@ const callConfig = (
 /** `config` with the device-proof header added; `config` itself when there is no proof. */
 const withDeviceProof = (config: AxiosRequestConfig | undefined, proof: string | undefined): AxiosRequestConfig | undefined =>
   proof ? { ...config, headers: { ...config?.headers, [DEVICE_PROOF_HEADER_KEY]: proof } } : config;
+
+/** The identifier a security-key start sets the anti-bot difficulty by; none for a user-id sign-in. */
+const identifierOf = (payload: PassflowSecurityKeyIdentifier | PassflowSecurityKeySignInIdentifier): string | undefined =>
+  payload.email ?? payload.phone ?? payload.username;
 
 /** What a refresh sends for device keys: credentials always, and the proof header when there is a proof. */
 export type RefreshDeviceArg = { proof?: string };
@@ -673,6 +685,86 @@ export class AuthAPI {
 
     return this.axiosClient.post<PassflowAuthorizationResponse, PassflowPasskeyAuthenticatePayload>(
       endpoint,
+      payload,
+      withDeviceProof(callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options), deviceProof),
+    );
+  }
+
+  securityKeyRegisterStart(
+    payload: PassflowSecurityKeyRegisterStartPayload,
+    deviceId: string,
+    os: OS,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowPasskeyStart> {
+    const { create_tenant } = payload;
+    const defaultPayload: PassflowSecurityKeyRegisterStartExtendedPayload = {
+      ...payload,
+      create_tenant: create_tenant ?? false,
+      device: deviceId,
+      os,
+    };
+
+    return this.axiosClient.post<PassflowPasskeyStart, PassflowSecurityKeyRegisterStartExtendedPayload>(
+      PassflowEndpointPaths.securityKeyRegisterStart,
+      defaultPayload,
+      callConfig(undefined, 'security-key.register', identifierOf(payload), options),
+    );
+  }
+
+  securityKeyRegisterComplete(
+    webauthnData: RegistrationResponseJSON,
+    deviceId: string,
+    challengeId: string,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowAuthorizationResponse> {
+    const payload: PassflowSecurityKeyRegisterPayload = {
+      challenge_id: challengeId,
+      device: deviceId,
+      webauthn_data: webauthnData,
+    };
+
+    return this.axiosClient.post<PassflowAuthorizationResponse, PassflowSecurityKeyRegisterPayload>(
+      PassflowEndpointPaths.securityKeyRegisterComplete,
+      payload,
+      callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options),
+    );
+  }
+
+  securityKeyAuthenticateStart(
+    payload: PassflowSecurityKeyAuthenticateStartPayload,
+    deviceId: string,
+    os: OS,
+    options?: PassflowAuthOptions,
+  ): Promise<PassflowPasskeyStart> {
+    const defaultPayload: PassflowSecurityKeyAuthenticateStartExtendedPayload = {
+      ...payload,
+      device: deviceId,
+      os,
+    };
+
+    return this.axiosClient.post<PassflowPasskeyStart, PassflowSecurityKeyAuthenticateStartExtendedPayload>(
+      PassflowEndpointPaths.securityKeyAuthenticateStart,
+      defaultPayload,
+      callConfig(undefined, 'security-key.authenticate', identifierOf(payload), options),
+    );
+  }
+
+  /** `deviceProof`: a `use: "sign_in"` device proof, sent as `X-Passflow-Device-Proof`. */
+  securityKeyAuthenticateComplete(
+    webauthnData: AuthenticationResponseJSON,
+    deviceId: string,
+    challengeId: string,
+    options?: PassflowAuthOptions,
+    deviceProof?: string,
+  ): Promise<PassflowAuthorizationResponse> {
+    const payload: PassflowSecurityKeyAuthenticatePayload = {
+      challenge_id: challengeId,
+      device: deviceId,
+      webauthn_data: webauthnData,
+    };
+
+    return this.axiosClient.post<PassflowAuthorizationResponse, PassflowSecurityKeyAuthenticatePayload>(
+      PassflowEndpointPaths.securityKeyAuthenticateComplete,
       payload,
       withDeviceProof(callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options), deviceProof),
     );

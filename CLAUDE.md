@@ -102,6 +102,10 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   ceremonies pass the server's `public_key` to `platform.passkeys` unchanged; `payload_hash` is never
   recomputed. Veto 401 (empty body) and key add 403 `error.banklock.key.step_up_required` →
   `PassflowBankLockStepUpRequiredError` (`challenge`). Contract: `docs/bank-lock.md`.
+- Held writes: the 17 tenant and invite writes the lock can hold resolve with `BankLockHoldable<usual answer>`
+  (a 202 body `{ bank_lock_request }`, no runtime special case); `isBankLockHeld()` tells them apart.
+- Step-up by redirect: `authRedirect({ acrValues, maxAge })` (SDK mode only) adds `acr_values`/`max_age` to
+  `/oidc/authorize`; in BFF mode that is the step-up (landing → `callbackUrl`). Contract: `docs/pkce-sign-in.md`.
 
 ### Security keys
 - Identifier-first WebAuthn next to passkeys, never mixed with them: `securityKeyRegister` /

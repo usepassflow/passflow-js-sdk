@@ -6,6 +6,7 @@ import {
   type AppSecretName,
   type AppSettings,
   type ErrorPayload,
+  isBankLockHeld,
   isEmailVerificationStep,
   isMaskedSecret,
   M2MClient,
@@ -87,3 +88,13 @@ export const masked: MaskedSecret = `${MASKED_SECRET_PREFIX}********`;
 export const isMasked: boolean = isMaskedSecret(masked);
 export const maskedErrorId: string = SETTINGS_MASKED_VALUE_UNKNOWN_ERROR_ID;
 export const otpCodeSet: AppSettings['debug_otp_code_set'] = true;
+
+// Held tenant writes: a lockable write's usual fields still read without narrowing, and the
+// guard narrows to the held request.
+export const groupId: Promise<string> = pf.tenant.createGroup('t', 'g').then((group) => group.id);
+export const roleName: Promise<string> = pf.tenant.updateRole('t', 'r', 'n').then((role) => role.name);
+export const inviteLink: Promise<string> = pf.requestInviteLink({ email: 'a@example.com' }).then((invite) => invite.link);
+export const heldId: Promise<string | undefined> = pf.tenant
+  .deleteTenant('t')
+  .then((answer) => (isBankLockHeld(answer) ? answer.bank_lock_request.id : undefined));
+export const stepUp: Promise<void> = pf.authRedirect({ acrValues: '2', maxAge: 600 });

@@ -5,8 +5,16 @@
  * 'on' or 'off' (whether that server has bank lock configured); INTEGRATION_TEST_MANAGEMENT_KEY when it
  * differs from the in-memory config's. The user signs up with a password (a level-1 session) and is made
  * owner of a new tenant through the management API.
+ *
+ * Held write (needs INTEGRATION_TEST_BANK_LOCK='on' and INTEGRATION_TEST_BANK_LOCK_SEED): the seed is a
+ * shell command run with TENANT_ID set to the new tenant's id. It must turn the bank lock on for that
+ * tenant with `tenant.update` held (no wait), for example by writing its `bank_lock_settings` row (the
+ * server keeps running; a restart drops the SDK's open connections), and return once it is on. Turning a lock on through the API
+ * needs two approvers with attested hardware keys, which a test cannot provide.
  */
+import { execSync } from 'node:child_process';
 import { describe, expect, test } from 'vitest';
+import { isBankLockHeld } from '../../lib/api/bank-lock';
 import { PassflowBankLockStepUpRequiredError, PassflowError } from '../../lib/api/model';
 import { Passflow } from '../../lib/passflow';
 import { parseToken, TokenType } from '../../lib/token';
@@ -14,6 +22,7 @@ import { parseToken, TokenType } from '../../lib/token';
 const url = process.env.INTEGRATION_TEST_BANK_LOCK_URL;
 const managementKey = process.env.INTEGRATION_TEST_MANAGEMENT_KEY ?? 'test-management-key';
 const bankLock = process.env.INTEGRATION_TEST_BANK_LOCK === 'on' ? 'on' : 'off';
+const seed = process.env.INTEGRATION_TEST_BANK_LOCK_SEED;
 
 async function management(path: string, body: unknown): Promise<any> {
   const response = await fetch(`${url}/management${path}`, {
@@ -118,5 +127,37 @@ describe.skipIf(!url)(`bank lock against a live server (${bankLock})`, () => {
       expect(missingKey.id).toBe('error.banklock.key.not_found');
     },
     30_000,
+  );
+
+  test.runIf(bankLock === 'on' && !!seed)(
+    'a held tenant write resolves with the request and changes nothing',
+    async () => {
+      const { passflow, tenantId } = await signedInOwner();
+      const before = await passflow.tenant.getTenantDetails(tenantId);
+
+      execSync(seed as string, { env: { ...process.env, TENANT_ID: tenantId }, stdio: 'inherit' });
+
+      const answer = await passflow.tenant.updateTenant(tenantId, 'renamed');
+      expect(isBankLockHeld(answer)).toBe(true);
+      if (!isBankLockHeld(answer)) throw new Error('unreachable');
+      const request = answer.bank_lock_request;
+      expect(request).toMatchObject({ tenant_id: tenantId, action: 'tenant.update', state: 'created', entry: 'app' });
+      expect(request.viewer).toBeDefined();
+      expect('status' in answer).toBe(false);
+
+      const after = await passflow.tenant.getTenantDetails(tenantId);
+      expect(after.tenant_name).toBe(before.tenant_name);
+      expect(after.tenant_name).not.toBe('renamed');
+
+      const open = await passflow.bankLock.listRequests(tenantId);
+      expect(open.requests.map((r) => r.id)).toContain(request.id);
+
+      // Control: an action the lock does not hold keeps its usual answer.
+      const role = await passflow.tenant.createRoleForTenant(tenantId, `role-${Date.now()}`);
+      expect(isBankLockHeld(role)).toBe(false);
+      expect(role.id).toEqual(expect.any(String));
+      expect(role.tenant_id).toBe(tenantId);
+    },
+    120_000,
   );
 });

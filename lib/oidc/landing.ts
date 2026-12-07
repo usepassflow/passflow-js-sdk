@@ -117,6 +117,8 @@ export const redeemOidcCode = async (url: string, code: string, slot: OidcSlot):
     access_token: body.access_token,
     ...(typeof body.refresh_token === 'string' ? { refresh_token: body.refresh_token } : {}),
     ...(idToken ? { id_token: idToken } : {}),
+    // Not part of `Tokens`; kept so a BFF callback receives it as on every other sign-in.
+    ...(typeof body.expires_in === 'number' ? { expires_in: body.expires_in } : {}),
     scopes: slot.scopes,
   };
 };

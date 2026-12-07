@@ -2,6 +2,7 @@ import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
 import { AxiosClient } from './axios-client';
+import type { BankLockHoldable } from './bank-lock';
 import {
   PassflowAuthorizationResponse,
   PassflowConfig,
@@ -148,7 +149,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param name New tenant name
    */
-  updateTenant(tenantId: string, name: string): Promise<PassflowStatusResponse> {
+  updateTenant(tenantId: string, name: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}`;
     const payload: PassflowUpdateTenantPayload = { name };
     return this.axiosClient.put<PassflowStatusResponse, PassflowUpdateTenantPayload>(path, payload);
@@ -158,7 +159,7 @@ export class TenantAPI {
    * Delete a tenant
    * @param tenantId Tenant ID
    */
-  deleteTenant(tenantId: string): Promise<PassflowStatusResponse> {
+  deleteTenant(tenantId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}`;
     return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
@@ -177,7 +178,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param name Group name
    */
-  createGroup(tenantId: string, name: string): Promise<PassflowGroupResponse> {
+  createGroup(tenantId: string, name: string): Promise<BankLockHoldable<PassflowGroupResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group`;
     const payload: PassflowCreateGroupPayload = { name };
     return this.axiosClient.post<PassflowGroupResponse, PassflowCreateGroupPayload>(path, payload);
@@ -199,7 +200,7 @@ export class TenantAPI {
    * @param groupId Group ID
    * @param name New group name
    */
-  updateGroup(tenantId: string, groupId: string, name: string): Promise<PassflowGroupResponse> {
+  updateGroup(tenantId: string, groupId: string, name: string): Promise<BankLockHoldable<PassflowGroupResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}`;
     const payload: PassflowUpdateGroupPayload = { name };
     return this.axiosClient.put<PassflowGroupResponse, PassflowUpdateGroupPayload>(path, payload);
@@ -210,7 +211,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    */
-  deleteGroup(tenantId: string, groupId: string): Promise<PassflowStatusResponse> {
+  deleteGroup(tenantId: string, groupId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}`;
     return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
@@ -222,7 +223,12 @@ export class TenantAPI {
    * @param userId User ID
    * @param role Role to assign
    */
-  addUserToGroup(tenantId: string, groupId: string, userId: string, role: string): Promise<PassflowStatusResponse> {
+  addUserToGroup(
+    tenantId: string,
+    groupId: string,
+    userId: string,
+    role: string,
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/add`;
     const payload: PassflowAddUserToGroupPayload = { user_id: userId, role };
     return this.axiosClient.post<PassflowStatusResponse, PassflowAddUserToGroupPayload>(path, payload);
@@ -240,7 +246,7 @@ export class TenantAPI {
     groupId: string,
     userId: string,
     roles: string[],
-  ): Promise<PassflowStatusResponse> {
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/remove_roles`;
     const payload: PassflowRemoveUserRolesPayload = { user_id: userId, roles };
     return this.axiosClient.post<PassflowStatusResponse, PassflowRemoveUserRolesPayload>(path, payload);
@@ -253,7 +259,12 @@ export class TenantAPI {
    * @param userId User ID
    * @param roles New roles to assign
    */
-  changeUserRoles(tenantId: string, groupId: string, userId: string, roles: string[]): Promise<PassflowStatusResponse> {
+  changeUserRoles(
+    tenantId: string,
+    groupId: string,
+    userId: string,
+    roles: string[],
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/change`;
     const payload: PassflowChangeUserRolesPayload = { user_id: userId, roles };
     return this.axiosClient.post<PassflowStatusResponse, PassflowChangeUserRolesPayload>(path, payload);
@@ -265,7 +276,7 @@ export class TenantAPI {
    * @param groupId Group ID
    * @param userId User ID
    */
-  deleteUserFromGroup(tenantId: string, groupId: string, userId: string): Promise<PassflowStatusResponse> {
+  deleteUserFromGroup(tenantId: string, groupId: string, userId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/${userId}`;
     return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
@@ -286,7 +297,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param name Role name
    */
-  createRoleForTenant(tenantId: string, name: string): Promise<PassflowRoleResponse> {
+  createRoleForTenant(tenantId: string, name: string): Promise<BankLockHoldable<PassflowRoleResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/role`;
     const payload: PassflowCreateRolePayload = { name };
     return this.axiosClient.post<PassflowRoleResponse, PassflowCreateRolePayload>(path, payload);
@@ -298,7 +309,7 @@ export class TenantAPI {
    * @param roleId Role ID
    * @param name New role name
    */
-  updateRole(tenantId: string, roleId: string, name: string): Promise<PassflowRoleResponse> {
+  updateRole(tenantId: string, roleId: string, name: string): Promise<BankLockHoldable<PassflowRoleResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/role/${roleId}`;
     const payload: PassflowUpdateRolePayload = { name };
     return this.axiosClient.put<PassflowRoleResponse, PassflowUpdateRolePayload>(path, payload);
@@ -309,7 +320,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param roleId Role ID
    */
-  deleteRole(tenantId: string, roleId: string): Promise<PassflowStatusResponse> {
+  deleteRole(tenantId: string, roleId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/role/${roleId}`;
     return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
@@ -321,7 +332,7 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param userId User ID
    */
-  deleteUserFromTenant(tenantId: string, userId: string): Promise<PassflowStatusResponse> {
+  deleteUserFromTenant(tenantId: string, userId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/user/${userId}`;
     return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
@@ -361,9 +372,9 @@ export class TenantAPI {
    * @param groupId Group ID
    * @param inviteId Invitation ID
    */
-  invalidateInviteById(tenantId: string, groupId: string, inviteId: string): Promise<Record<string, never>> {
+  invalidateInviteById(tenantId: string, groupId: string, inviteId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/invite/${inviteId}`;
-    return this.axiosClient.delete<Record<string, never>>(path);
+    return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
 
   /**
@@ -372,8 +383,8 @@ export class TenantAPI {
    * @param groupId Group ID
    * @param email Email address
    */
-  invalidateInviteByEmail(tenantId: string, groupId: string, email: string): Promise<Record<string, never>> {
+  invalidateInviteByEmail(tenantId: string, groupId: string, email: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/invite/email/${email}`;
-    return this.axiosClient.delete<Record<string, never>>(path);
+    return this.axiosClient.delete<PassflowStatusResponse>(path);
   }
 }

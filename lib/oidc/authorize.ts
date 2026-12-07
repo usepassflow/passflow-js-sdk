@@ -50,6 +50,10 @@ export const startOidcAuthorization = async (options: {
   clientId: string;
   redirectUri: string;
   scopes: string[];
+  /** Sent as `acr_values` when given. */
+  acrValues?: string;
+  /** Sent as `max_age` when given. */
+  maxAge?: number;
 }): Promise<string> => {
   if (!hasWebCrypto()) {
     throw new PassflowOidcError(
@@ -86,6 +90,8 @@ export const startOidcAuthorization = async (options: {
     code_challenge: pkce.challenge,
     code_challenge_method: 'S256',
     ...(slot.nonce ? { nonce: slot.nonce } : {}),
+    ...(options.acrValues ? { acr_values: options.acrValues } : {}),
+    ...(options.maxAge !== undefined ? { max_age: String(options.maxAge) } : {}),
   }).toString();
   return authorize.toString();
 };

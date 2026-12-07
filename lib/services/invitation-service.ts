@@ -1,5 +1,7 @@
 import type {
+  BankLockHoldable,
   InvitationAPI,
+  InvitationDeleteResponse,
   InvitationsPaginatedList,
   InviteLinkResponse,
   PassflowSuccessResponse,
@@ -17,7 +19,7 @@ export class InvitationService {
    * @param payload Request invitation payload
    * @returns Promise with invitation link and token
    */
-  requestInviteLink(payload: RequestInviteLinkPayload): Promise<InviteLinkResponse> {
+  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
     return this.invitationApi.requestInviteLink(payload);
   }
 
@@ -40,7 +42,7 @@ export class InvitationService {
    * @param token The invitation token to delete
    * @returns Promise with success response
    */
-  deleteInvitation(token: string): Promise<PassflowSuccessResponse> {
+  deleteInvitation(token: string): Promise<BankLockHoldable<InvitationDeleteResponse>> {
     return this.invitationApi.deleteInvitation(token);
   }
 

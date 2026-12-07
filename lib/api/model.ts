@@ -141,17 +141,20 @@ export enum PassflowAdminEndpointPaths {
 
 /**
  * BFF (Backend-for-Frontend) configuration for secure token storage.
- * When enabled, tokens are sent to the BFF server which stores them in httpOnly cookies.
+ * When enabled, the browser forwards every new token pair to the BFF server, which stores it in
+ * httpOnly cookies. The browser keeps only the ID token.
  */
 export type TokenExchangeConfig = {
   /**
-   * Enable token exchange mode. When true, authorization code is sent to your server
-   * for token exchange instead of being exchanged directly from the browser.
+   * Enable token exchange mode. When true, every sign-in (the SDK-mode landing included, where the
+   * browser redeems the code with PKCE) ends by forwarding the new token pair to `callbackUrl`
+   * instead of storing it in the browser.
    */
   enabled: boolean;
   /**
-   * URL to send authorization code for server-side token exchange.
-   * Your server exchanges the code for tokens and stores them in httpOnly cookies.
+   * URL the new token pair is sent to: `POST` with `credentials: 'include'` and the JSON body
+   * `{ access_token, refresh_token, id_token, expires_in }`. No authorization code is sent. Your
+   * server stores the tokens in httpOnly cookies, replacing any it held.
    * @example '/api/auth/callback'
    */
   callbackUrl: string;

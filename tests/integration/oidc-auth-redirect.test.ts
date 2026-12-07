@@ -200,6 +200,106 @@ describe('SDK mode: authorize URL and proof key record', () => {
   });
 });
 
+describe('SDK mode: step-up parameters', () => {
+  test('acrValues and maxAge are sent as acr_values and max_age; the rest and the record stay as without them', async () => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    const { url, slot } = await startSdkSignIn(h, c, { acrValues: '2', maxAge: 600 });
+    expect(url.origin + url.pathname).toBe(AUTHORIZE_URL);
+    expect(url.searchParams.get('acr_values')).toBe('2');
+    expect(url.searchParams.get('max_age')).toBe('600');
+    expect(url.searchParams.get('state')).toBe(slot.state);
+    expect(url.searchParams.get('code_challenge')).toBe(s256(slot.verifier));
+    expect(Object.keys(slot).sort()).toEqual(['clientId', 'expiresAt', 'nonce', 'redirectUri', 'scopes', 'state', 'verifier']);
+
+    const plain = await startSdkSignIn(h, c);
+    const names = (u: URL) => [...u.searchParams.keys()].sort();
+    expect(names(url).filter((n) => n !== 'acr_values' && n !== 'max_age')).toEqual(names(plain.url));
+    expect(c.of(PassflowEvent.Error)).toEqual([]);
+  });
+
+  test('a space-separated acrValues list is sent as given; maxAge 0 is sent', async () => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    const { url } = await startSdkSignIn(h, c, { acrValues: '2 3', maxAge: 0 });
+    expect(url.searchParams.get('acr_values')).toBe('2 3');
+    expect(url.search).toContain('acr_values=2+3');
+    expect(url.searchParams.get('max_age')).toBe('0');
+  });
+
+  test('only one of them is sent when only one is given', async () => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    const acrOnly = await startSdkSignIn(h, c, { acrValues: '2' });
+    expect(acrOnly.url.searchParams.get('acr_values')).toBe('2');
+    expect(acrOnly.url.searchParams.has('max_age')).toBe(false);
+    const maxAgeOnly = await startSdkSignIn(h, c, { maxAge: 300 });
+    expect(maxAgeOnly.url.searchParams.has('acr_values')).toBe(false);
+    expect(maxAgeOnly.url.searchParams.get('max_age')).toBe('300');
+  });
+
+  test.each([
+    ['neither given', {}],
+    ['an empty acrValues', { acrValues: '' }],
+  ])('%s: no acr_values or max_age', async (_name, options) => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    const { url } = await startSdkSignIn(h, c, options);
+    expect(url.searchParams.has('acr_values')).toBe(false);
+    expect(url.searchParams.has('max_age')).toBe(false);
+  });
+
+  test('an explicit redirectUrl goes with the step-up unchanged', async () => {
+    const h = modeHarness(SDK_APP, { url: 'https://app.example/settings/team' });
+    const c = h.client();
+    const { url, slot } = await startSdkSignIn(h, c, { acrValues: '2', redirectUrl: PAGE });
+    expect(url.searchParams.get('redirect_uri')).toBe(PAGE);
+    expect(slot.redirectUri).toBe(PAGE);
+  });
+
+  test.each([
+    ['-1', -1],
+    ['1.5', 1.5],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+  ])('maxAge %s: INVALID_MAX_AGE before any settings read, one Error, no navigation', async (_name, maxAge) => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    await expectRefused(h, c, c.sdk.authRedirect({ acrValues: '2', maxAge }), 'INVALID_MAX_AGE');
+    expect(h.settingsReads()).toBe(0);
+    expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
+  });
+});
+
+describe('Simple mode: step-up parameters', () => {
+  test.each([
+    ['acrValues', { acrValues: '2' }],
+    ['maxAge', { maxAge: 600 }],
+    ['maxAge 0', { maxAge: 0 }],
+    ['both', { acrValues: '2', maxAge: 600 }],
+  ])('%s: STEP_UP_NEEDS_PKCE, one Error, no navigation', async (_name, options) => {
+    const h = modeHarness(SIMPLE_APP);
+    const c = h.client();
+    const { error } = await expectRefused(h, c, c.sdk.authRedirect(options), 'STEP_UP_NEEDS_PKCE');
+    expect(error.message).toContain('PKCE');
+  });
+
+  test('without an app id (Simple leg): STEP_UP_NEEDS_PKCE', async () => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client({ appId: undefined });
+    await expectRefused(h, c, c.sdk.authRedirect({ acrValues: '2' }), 'STEP_UP_NEEDS_PKCE');
+  });
+
+  test('an empty acrValues alone is no step-up: the /web URL as today', async () => {
+    const h = modeHarness(SIMPLE_APP);
+    const c = h.client();
+    expect((await drive(c.sdk.authRedirect({ acrValues: '' }))).ok).toBe(true);
+    const sent = new URL(h.navigations[0]);
+    expect(sent.pathname).toBe('/web');
+    expect(paramsOf(sent)).toEqual(paramsOf(new URL(c.sdk.authRedirectUrl())));
+  });
+});
+
 describe('SDK mode: public client check', () => {
   test.each([
     ['true', { ...SDK_APP, public_client: true }],

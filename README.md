@@ -2,6 +2,33 @@
 
 ## Changelog
 
+### Version 0.52.0
+
+Works with every Passflow server. A server that holds a tenant write answers 202 with the request;
+any other server sends the usual answer.
+
+- Added: held tenant writes are typed. The 17 writes the bank lock can hold (`passflow.tenant`'s tenant,
+  group, role, member and invite-invalidation writes, `requestInviteLink` and `deleteInvitation`) resolve
+  with `BankLockHoldable<their usual answer>`, and `isBankLockHeld(answer)` tells a held answer
+  (`{ bank_lock_request }`, 202) from the usual one. Types `BankLockHeld` and `BankLockHoldable`. Nothing
+  changes at run time: a held write already resolved with that body. See "Held writes" in
+  `docs/bank-lock.md`.
+- Added: `acrValues` and `maxAge` on `authRedirect()`, sent as `acr_values` and `max_age` to
+  `/oidc/authorize` on apps in SDK mode, for a step-up through the hosted sign-in. New `OidcErrorCode`s:
+  `STEP_UP_NEEDS_PKCE` (an app in Simple mode cannot send them) and `INVALID_MAX_AGE`.
+- Documented: step-up in BFF mode, as a redirect sign-in whose landing forwards the new token pair to
+  `tokenExchange.callbackUrl`; what the app's server must relay. See `docs/pkce-sign-in.md`.
+- Fixed: the SDK-mode landing forwards `expires_in` to the BFF `callbackUrl`, as every other sign-in does.
+- Fixed: `deleteInvitation` is typed with the answer the server sends, `{ status: 'ok' }`
+  (`InvitationDeleteResponse`). The old `result` field stays, optional and deprecated: the server never
+  sends it.
+- Changed (types only): `invalidateInviteById` and `invalidateInviteByEmail` resolve with
+  `BankLockHoldable<PassflowStatusResponse>` instead of `Record<string, never>`; the server answers
+  `{ status: 'ok' }`. Only code that annotates the result as `Record<string, never>`, or assigns
+  `deleteInvitation`'s result to a `PassflowSuccessResponse`, needs a change.
+- Changed: the `TokenExchangeConfig` comments say that core forwards the new token pair to `callbackUrl`,
+  not an authorization code.
+
 ### Version 0.51.1
 
 Works with every Passflow server.

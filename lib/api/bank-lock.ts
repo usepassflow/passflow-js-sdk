@@ -24,7 +24,7 @@ export type BankLockState =
   | 'failed';
 
 /** The surface a held command came in through. */
-export type BankLockEntry = 'app' | 'management' | 'admin_panel' | 'emergency' | (string & {});
+export type BankLockEntry = 'app' | 'management' | 'admin' | (string & {});
 
 /** Who acted: a signed-in user, or one of the operator surfaces. */
 export type BankLockActorKind = 'user' | 'admin_panel' | 'management' | 'emergency';

@@ -22,6 +22,15 @@ works with every Passflow server.
   (`EmailVerificationRequired` with `operation: 'sign-up'`, finished with `verifyEmailCode`) instead of
   going on as if the answer held tokens.
 
+### Version 0.50.2
+
+Works with every Passflow server.
+
+- Fixed: `BankLockEntry` names the values the server sends in a held request's `entry`: `app`,
+  `management` or `admin`. It listed `admin_panel` and `emergency`, which the server never sends there;
+  an emergency login comes in through the admin panel, so its entry is `admin`. `BankLockActorKind`
+  (`requested_by.kind`) still has `admin_panel`.
+
 ### Version 0.50.1
 
 Works with every Passflow server. Passflow server v0.161.0 or later reads `relying_party_id` on the

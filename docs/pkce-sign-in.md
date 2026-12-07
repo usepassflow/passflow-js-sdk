@@ -221,6 +221,94 @@ Every refused landing clears the slot, removes `code`, `state`, `iss`, `error` a
 from the URL, stores nothing, and is not retried. Every outcome is emitted after an `await`, so a
 subscriber attached right after the call hears it.
 
+### Step-up: `acrValues` and `maxAge`
+
+`authRedirect({ acrValues, maxAge })` asks the hosted sign-in for a stronger or more recent sign-in:
+
+- `acrValues` is sent as `acr_values`: the authentication levels the new session must reach,
+  space-separated, for example `'2'` from a step-up challenge's `acrValues`. An empty string sends
+  nothing.
+- `maxAge` is sent as `max_age`: the most seconds since the user last proved who they are, for example
+  a challenge's `maxAge`. It must be a non-negative integer; `0` asks for a new sign-in.
+
+```typescript
+try {
+  await passflow.bankLock.addKey('Desk key');
+} catch (e) {
+  if (e instanceof PassflowBankLockStepUpRequiredError) {
+    await passflow.authRedirect({ acrValues: e.challenge.acrValues, maxAge: e.challenge.maxAge, redirectUrl: SIGN_IN_LANDING });
+  }
+}
+```
+
+If the browser holds a hosted session below the level, the hosted login runs its step-up with a
+factor the server offers; without one, the user signs in and is asked for the stronger factor. The
+landing is the usual one: `SignIn` with `source: 'oidc-landing'`, and a **new** session whose `acr`
+and `auth_time` come from that sign-in. Nothing is repeated for you: the page navigated away, so the
+app repeats the refused action itself (keep a marker in sessionStorage if it wants to).
+
+| Case | Result |
+|---|---|
+| SDK mode, either or both given | sent as `acr_values` / `max_age` |
+| `maxAge` not a non-negative integer (`-1`, `1.5`, `NaN`) | rejects `PassflowOidcError` `INVALID_MAX_AGE`, before the settings read |
+| Simple mode (PKCE off, or no app id), a non-empty `acrValues` or any `maxAge` | rejects `PassflowOidcError` `STEP_UP_NEEDS_PKCE`: the `/web` sign-in cannot carry them |
+| Neither given | as before |
+| A user with no factor that reaches the level | the landing emits `Error` with operation `oidc.redirect` and code `unmet_authentication_requirements` (or the hosted login offers nothing) |
+
+Each refusal is one `Error` with operation `auth-redirect` and a rejection; nothing navigates.
+`authRedirectUrl()` does not take these options: its `/web` URL starts no OIDC request, so the server
+would drop them and the user would sign in at the old level.
+
+The `redirectUrl` must be one of the app's registered redirect URLs, and the server compares the path
+exactly. A sign-in starts on the login page, which is registered; a step-up starts on whatever page the
+refused action lives on (`/settings/team`, `/tenants/123/members`), which usually is not. **Pass the
+app's registered sign-in landing as `redirectUrl` for a step-up**, the same one its sign-in uses, and
+not the current page. An unregistered `redirect_uri` is refused at `/oidc/authorize`, which cannot send
+the user back, so they are left on the Passflow error page. Keep your own "return to" path, and go
+back to it after `SignIn` with `source: 'oidc-landing'`.
+
+### Step-up in BFF mode
+
+In BFF mode (`tokenExchange.enabled`) `passflow.upgrade` cannot commit, so a step-up challenge reaches
+the caller as an error (`PassflowBankLockStepUpRequiredError` with `challenge`, or an RFC 9470 answer
+read with the exported challenge readers). The step-up is the redirect above; nothing else is needed
+in core:
+
+1. A call rejects with a step-up challenge.
+2. The app sees that it cannot step up in place: `passflow.getDeliveryMode() === TokenDeliveryMode.BFF`.
+   (`passflow.upgrade.enabled` is not a BFF test: it is also false in any mode until
+   `upgrade.enable()` is called.) It calls
+   `passflow.authRedirect({ acrValues: challenge.acrValues, maxAge: challenge.maxAge, redirectUrl: SIGN_IN_LANDING })`.
+3. The Passflow server runs the step-up at the hosted login and redirects back with a code.
+4. The landing redeems the code with PKCE and forwards the new token pair to
+   `tokenExchange.callbackUrl`: `POST` with `credentials: 'include'` and the JSON body
+   `{ access_token, refresh_token, id_token, expires_in }`. The browser keeps only the ID token.
+   `SignIn` follows with `source: 'oidc-landing'`. A `callbackUrl` that does not answer 2xx ends the
+   landing with one `Error` (operation `oidc.redirect`) and no `SignIn`.
+5. The user repeats the action.
+
+What the app's server does:
+
+- **Relay challenges unchanged.** In BFF mode a call reaches Passflow through the app's own server or
+  proxy, which turns the cookie into a bearer token, so the challenge reaches that server first. It
+  must pass Passflow's 401 or 403 status, the `WWW-Authenticate` header and the JSON body through to
+  the browser unchanged. A 401 without a readable `WWW-Authenticate` challenge is taken as an expired
+  session: the SDK refreshes, sends the call again, and on a second 401 marks the session invalid. A
+  proxy that drops the header therefore turns every step-up into a sign-out.
+- **Keep the `callbackUrl` handler it has.** It receives the new token pair as at sign-in and stores it
+  in its HttpOnly cookies, replacing the old ones. Its later Passflow calls carry the level-2 token.
+  Optionally it revokes the replaced refresh token, so the old session does not live on until it
+  expires.
+
+Limits:
+
+- **PKCE public clients only.** Core's redirect needs the app in SDK mode with PKCE on and no secret.
+  A BFF registered as a confidential client gets `CONFIDENTIAL_CLIENT` from `authRedirect`, as at
+  sign-in. Its server builds its own `/oidc/authorize` URL with `acr_values` and `max_age` (the server
+  supports them) and redeems the code with its secret. An app in Simple mode gets
+  `STEP_UP_NEEDS_PKCE`; keep showing the request's `approval_url` there.
+- **A user with no factor that reaches the level** lands with `unmet_authentication_requirements`.
+
 ## Magic link under an OIDC parent
 
 When the hosted login runs a magic-link sign-in for an app in SDK mode, the status poll answers with

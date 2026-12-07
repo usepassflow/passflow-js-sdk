@@ -2,6 +2,7 @@ import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
 import { AxiosClient } from './axios-client';
+import type { BankLockHoldable } from './bank-lock';
 import { type PassflowConfig, PassflowEndpointPaths, type PassflowSuccessResponse, pathWithParams } from './model';
 
 export interface RequestInviteLinkPayload {
@@ -13,6 +14,13 @@ export interface RequestInviteLinkPayload {
   send_to_email?: boolean;
   data?: Record<string, unknown>;
 }
+
+/** The usual answer of an invitation delete: the server sends `{"status":"ok"}`. */
+export type InvitationDeleteResponse = {
+  status: 'ok';
+  /** @deprecated The server never sends it; read `status`. */
+  result?: 'ok';
+};
 
 export interface InviteLinkResponse {
   link: string;
@@ -66,7 +74,7 @@ export class InvitationAPI {
    * @param payload Request invitation payload
    * @returns Promise with invitation link and token
    */
-  requestInviteLink(payload: RequestInviteLinkPayload): Promise<InviteLinkResponse> {
+  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
     return this.axiosClient.post<InviteLinkResponse, RequestInviteLinkPayload>(
       PassflowEndpointPaths.requestInvitation,
       payload,
@@ -105,11 +113,11 @@ export class InvitationAPI {
    * @param invitationID The invitation ID to delete
    * @returns Promise with success response
    */
-  deleteInvitation(invitationID: string): Promise<PassflowSuccessResponse> {
+  deleteInvitation(invitationID: string): Promise<BankLockHoldable<InvitationDeleteResponse>> {
     const path = pathWithParams(PassflowEndpointPaths.invitationDelete, {
       invitationID,
     });
-    return this.axiosClient.delete<PassflowSuccessResponse>(path);
+    return this.axiosClient.delete<BankLockHoldable<InvitationDeleteResponse>>(path);
   }
 
   /**

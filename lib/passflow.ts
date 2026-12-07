@@ -8,7 +8,9 @@ import {
   type AppSettings,
   AuthAPI,
   BankLockAPI,
+  type BankLockHoldable,
   InvitationAPI,
+  type InvitationDeleteResponse,
   type InvitationsPaginatedList,
   type InviteLinkResponse,
   type PassflowAuthOptions,
@@ -2435,7 +2437,7 @@ export class Passflow {
    * console.log('Invitation link:', invitation.link);
    * ```
    */
-  async requestInviteLink(payload: RequestInviteLinkPayload): Promise<InviteLinkResponse> {
+  async requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
     try {
       // default is true
       if (payload.send_to_email === undefined) {
@@ -2478,7 +2480,7 @@ export class Passflow {
    * console.log('Invitation deleted');
    * ```
    */
-  async deleteInvitation(token: string): Promise<PassflowSuccessResponse> {
+  async deleteInvitation(token: string): Promise<BankLockHoldable<InvitationDeleteResponse>> {
     try {
       return await this.invitationService.deleteInvitation(token);
     } catch (error) {
@@ -2573,8 +2575,11 @@ export class Passflow {
    * @param options.scopes - Optional scopes to request
    * @param options.appId - Must equal the instance's `appId` when given (`OVERRIDE_NOT_SUPPORTED` otherwise)
    * @param options.state - Simple mode only: echoed back with the tokens
+   * @param options.acrValues - SDK mode only: sent as `acr_values` (e.g. `'2'` from a step-up challenge)
+   * @param options.maxAge - SDK mode only: sent as `max_age`, a non-negative integer of seconds
    * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `CONFIDENTIAL_CLIENT`,
-   * `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`; or the error of a failed settings read
+   * `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`, `STEP_UP_NEEDS_PKCE`; or
+   * the error of a failed settings read
    *
    * @example
    * ```typescript

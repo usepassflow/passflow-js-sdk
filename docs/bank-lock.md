@@ -40,6 +40,54 @@ A request (`BankLockRequest`) carries the held command (`action`, `payload`), it
 or checks it, and neither should the page. `payload.args` is the command's canonical JSON: show it,
 never re-serialise it.
 
+## Held writes
+
+On a tenant whose bank lock holds the action, a tenant write does not run. The server answers
+`202 Accepted` with the new request, and nothing has changed yet:
+
+```
+HTTP/1.1 202 Accepted
+Location: /user/bank-lock/tenants/{tenantId}/requests/{requestId}
+
+{"bank_lock_request": { …the same BankLockRequest getRequest answers, viewer included… }}
+```
+
+The call resolves with that body; it does not reject. An unlocked write keeps its usual answer. These
+17 calls can be held, and each resolves with `BankLockHoldable<its usual answer>`:
+
+| Call | Usual answer |
+|---|---|
+| `passflow.tenant.updateTenant`, `deleteTenant`, `deleteUserFromTenant` | `PassflowStatusResponse` |
+| `passflow.tenant.createGroup`, `updateGroup` | `PassflowGroupResponse` |
+| `passflow.tenant.deleteGroup`, `addUserToGroup`, `removeUserRolesFromGroup`, `changeUserRoles`, `deleteUserFromGroup` | `PassflowStatusResponse` |
+| `passflow.tenant.createRoleForTenant`, `updateRole` | `PassflowRoleResponse` |
+| `passflow.tenant.deleteRole` | `PassflowStatusResponse` |
+| `passflow.tenant.invalidateInviteById`, `invalidateInviteByEmail` | `PassflowStatusResponse` |
+| `passflow.requestInviteLink` (`POST /user/invite`) | `InviteLinkResponse` |
+| `passflow.deleteInvitation` (`DELETE /user/invite/{id}`) | `InvitationDeleteResponse` (`{ status: 'ok' }`) |
+
+`TenantAPI`, `TenantService`, `InvitationAPI` and `InvitationService` have the same return types.
+`createTenant`, `joinInvitation`, `resendInvitation`, `getInvitationLink` and every read are never held.
+
+`BankLockHoldable<T>` is `T & { bank_lock_request?: BankLockRequest }`, so code that reads the usual
+fields still compiles. On a held answer those fields are typed but **absent**: check
+`isBankLockHeld(answer)` first. It is true when the answer carries a `bank_lock_request` object, and
+narrows the answer to `BankLockHeld` (`{ bank_lock_request: BankLockRequest }`).
+
+```typescript
+import { isBankLockHeld } from '@passflow/core';
+
+const answer = await passflow.tenant.deleteUserFromTenant(tenantId, userId);
+if (isBankLockHeld(answer)) {
+  showPending(answer.bank_lock_request); // approval_url, state, payload_hash, viewer …
+} else {
+  refreshMembers();
+}
+```
+
+The held request then goes through [signing](#signing-a-request) and its veto window like any other;
+`passflow.bankLock.listRequests(tenantId)` lists it.
+
 ## Signing a request
 
 ```typescript
@@ -111,6 +159,11 @@ the request is sent once more, as for recovery codes; on decline or cancel the c
 step-up's own error. Without it, `PassflowBankLockStepUpRequiredError` reaches the caller. An emailed
 code can satisfy the prompt while the key add still refuses (its 10-minute rule ignores emailed
 codes); handle both errors.
+
+In BFF mode (`passflow.getDeliveryMode() === TokenDeliveryMode.BFF`) the step-up cannot run in place.
+Pass the challenge to a redirect sign-in instead:
+`passflow.authRedirect({ acrValues: e.challenge.acrValues, maxAge: e.challenge.maxAge, redirectUrl })`.
+See "Step-up in BFF mode" in `docs/pkce-sign-in.md`.
 
 The veto's 401 with a readable challenge does not mark the session invalid and does not refresh it.
 

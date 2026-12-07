@@ -27,7 +27,11 @@ export type OidcErrorCode =
   /** The token endpoint refused the code. */
   | 'invalid_grant'
   /** URL tokens were received but the app is not known to be in Simple mode. */
-  | 'TOKENS_IN_URL_NOT_ALLOWED';
+  | 'TOKENS_IN_URL_NOT_ALLOWED'
+  /** `authRedirect()` got `acrValues` or `maxAge` for an app in Simple mode, which cannot send them. */
+  | 'STEP_UP_NEEDS_PKCE'
+  /** `authRedirect()` got a `maxAge` that is not a non-negative integer. */
+  | 'INVALID_MAX_AGE';
 
 /** An error of the hosted sign-in in SDK mode, with a code a caller can branch on. */
 export class PassflowOidcError extends Error {

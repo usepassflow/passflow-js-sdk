@@ -1,5 +1,6 @@
 import axios from 'axios';
 import {
+  type BankLockHoldable,
   PassflowAuthorizationResponse,
   PassflowGroupResponse,
   PassflowInvitationsResponse,
@@ -174,7 +175,7 @@ export class TenantService {
    * @param name New tenant name
    * @returns Promise with status response
    */
-  async updateTenant(tenantId: string, name: string): Promise<PassflowStatusResponse> {
+  async updateTenant(tenantId: string, name: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.updateTenant(tenantId, name);
     } catch (error) {
@@ -187,7 +188,7 @@ export class TenantService {
    * @param tenantId Tenant ID
    * @returns Promise with status response
    */
-  async deleteTenant(tenantId: string): Promise<PassflowStatusResponse> {
+  async deleteTenant(tenantId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.deleteTenant(tenantId);
     } catch (error) {
@@ -216,7 +217,7 @@ export class TenantService {
    * @param name Group name
    * @returns Promise with group response
    */
-  async createGroup(tenantId: string, name: string): Promise<PassflowGroupResponse> {
+  async createGroup(tenantId: string, name: string): Promise<BankLockHoldable<PassflowGroupResponse>> {
     try {
       return await this.tenantApi.createGroup(tenantId, name);
     } catch (error) {
@@ -245,7 +246,7 @@ export class TenantService {
    * @param name New group name
    * @returns Promise with group response
    */
-  async updateGroup(tenantId: string, groupId: string, name: string): Promise<PassflowGroupResponse> {
+  async updateGroup(tenantId: string, groupId: string, name: string): Promise<BankLockHoldable<PassflowGroupResponse>> {
     try {
       return await this.tenantApi.updateGroup(tenantId, groupId, name);
     } catch (error) {
@@ -259,7 +260,7 @@ export class TenantService {
    * @param groupId Group ID
    * @returns Promise with status response
    */
-  async deleteGroup(tenantId: string, groupId: string): Promise<PassflowStatusResponse> {
+  async deleteGroup(tenantId: string, groupId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.deleteGroup(tenantId, groupId);
     } catch (error) {
@@ -275,7 +276,12 @@ export class TenantService {
    * @param role Role to assign
    * @returns Promise with status response
    */
-  async addUserToGroup(tenantId: string, groupId: string, userId: string, role: string): Promise<PassflowStatusResponse> {
+  async addUserToGroup(
+    tenantId: string,
+    groupId: string,
+    userId: string,
+    role: string,
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.addUserToGroup(tenantId, groupId, userId, role);
     } catch (error) {
@@ -299,7 +305,7 @@ export class TenantService {
     groupId: string,
     userId: string,
     roles: string[],
-  ): Promise<PassflowStatusResponse> {
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.removeUserRolesFromGroup(tenantId, groupId, userId, roles);
     } catch (error) {
@@ -318,7 +324,12 @@ export class TenantService {
    * @param roles New roles to assign
    * @returns Promise with status response
    */
-  async changeUserRoles(tenantId: string, groupId: string, userId: string, roles: string[]): Promise<PassflowStatusResponse> {
+  async changeUserRoles(
+    tenantId: string,
+    groupId: string,
+    userId: string,
+    roles: string[],
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.changeUserRoles(tenantId, groupId, userId, roles);
     } catch (error) {
@@ -336,7 +347,11 @@ export class TenantService {
    * @param userId User ID
    * @returns Promise with status response
    */
-  async deleteUserFromGroup(tenantId: string, groupId: string, userId: string): Promise<PassflowStatusResponse> {
+  async deleteUserFromGroup(
+    tenantId: string,
+    groupId: string,
+    userId: string,
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.deleteUserFromGroup(tenantId, groupId, userId);
     } catch (error) {
@@ -368,7 +383,7 @@ export class TenantService {
    * @param name Role name
    * @returns Promise with role response
    */
-  async createRoleForTenant(tenantId: string, name: string): Promise<PassflowRoleResponse> {
+  async createRoleForTenant(tenantId: string, name: string): Promise<BankLockHoldable<PassflowRoleResponse>> {
     try {
       return await this.tenantApi.createRoleForTenant(tenantId, name);
     } catch (error) {
@@ -383,7 +398,7 @@ export class TenantService {
    * @param name New role name
    * @returns Promise with role response
    */
-  async updateRole(tenantId: string, roleId: string, name: string): Promise<PassflowRoleResponse> {
+  async updateRole(tenantId: string, roleId: string, name: string): Promise<BankLockHoldable<PassflowRoleResponse>> {
     try {
       return await this.tenantApi.updateRole(tenantId, roleId, name);
     } catch (error) {
@@ -397,7 +412,7 @@ export class TenantService {
    * @param roleId Role ID
    * @returns Promise with status response
    */
-  async deleteRole(tenantId: string, roleId: string): Promise<PassflowStatusResponse> {
+  async deleteRole(tenantId: string, roleId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.deleteRole(tenantId, roleId);
     } catch (error) {
@@ -413,7 +428,7 @@ export class TenantService {
    * @param userId User ID
    * @returns Promise with status response
    */
-  async deleteUserFromTenant(tenantId: string, userId: string): Promise<PassflowStatusResponse> {
+  async deleteUserFromTenant(tenantId: string, userId: string): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.deleteUserFromTenant(tenantId, userId);
     } catch (error) {
@@ -464,9 +479,13 @@ export class TenantService {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    * @param inviteId Invitation ID
-   * @returns Promise with empty record
+   * @returns Promise with status response, or the held bank-lock request
    */
-  async invalidateInviteById(tenantId: string, groupId: string, inviteId: string): Promise<Record<string, never>> {
+  async invalidateInviteById(
+    tenantId: string,
+    groupId: string,
+    inviteId: string,
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.invalidateInviteById(tenantId, groupId, inviteId);
     } catch (error) {
@@ -482,9 +501,13 @@ export class TenantService {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    * @param email Email address
-   * @returns Promise with empty record
+   * @returns Promise with status response, or the held bank-lock request
    */
-  async invalidateInviteByEmail(tenantId: string, groupId: string, email: string): Promise<Record<string, never>> {
+  async invalidateInviteByEmail(
+    tenantId: string,
+    groupId: string,
+    email: string,
+  ): Promise<BankLockHoldable<PassflowStatusResponse>> {
     try {
       return await this.tenantApi.invalidateInviteByEmail(tenantId, groupId, email);
     } catch (error) {

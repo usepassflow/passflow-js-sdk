@@ -161,6 +161,24 @@ export type BankLockRequest = {
   viewer?: BankLockViewer;
 };
 
+/** A tenant write the bank lock held (202): nothing changed yet; approvers sign the request. */
+export type BankLockHeld = {
+  bank_lock_request: BankLockRequest;
+};
+
+/**
+ * What a lockable tenant write answers: its usual answer, or, on a tenant whose bank lock holds the
+ * action, `bank_lock_request` and none of the usual fields. Check `isBankLockHeld(answer)` first.
+ */
+export type BankLockHoldable<T> = T & { bank_lock_request?: BankLockRequest };
+
+/** Whether a tenant write's answer is a held bank-lock request rather than its usual answer. */
+export function isBankLockHeld(answer: unknown): answer is BankLockHeld {
+  if (typeof answer !== 'object' || answer === null) return false;
+  const request = (answer as { bank_lock_request?: unknown }).bank_lock_request;
+  return typeof request === 'object' && request !== null;
+}
+
 /** Filters of a request list. Only the keys given are sent; without `open` the server lists open requests. */
 export type BankLockRequestListQuery = {
   open?: boolean;

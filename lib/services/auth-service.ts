@@ -155,6 +155,16 @@ export type AuthRedirectOptions = {
   appId?: string;
   /** Simple mode only: echoed back with the tokens. In SDK mode the SDK generates `state` itself. */
   state?: string;
+  /**
+   * SDK mode (PKCE on) only: sent as `acr_values`, the authentication levels the new session must
+   * reach, space-separated, e.g. `'2'` from a step-up challenge's `acrValues`. Empty means none.
+   */
+  acrValues?: string;
+  /**
+   * SDK mode only: sent as `max_age`, the most seconds since the user last proved who they are,
+   * e.g. a challenge's `maxAge`. A non-negative integer; `0` asks for a new sign-in.
+   */
+  maxAge?: number;
 };
 
 /** Options of `logOut()`. */
@@ -2528,13 +2538,15 @@ export class AuthService {
    * Sends the user to hosted sign-in, in the app's mode. Simple (`pkce_enabled` false or absent,
    * or no app id): the `/web` URL of `authRedirectUrl()`, plus `state` when given. SDK
    * (`pkce_enabled` true): `/oidc/authorize` with PKCE, `state` generated here, and `redirect_uri`
-   * = `redirectUrl` or this page's origin and pathname.
+   * = `redirectUrl` or this page's origin and pathname. `acrValues` and `maxAge` are sent as
+   * `acr_values` and `max_age` in SDK mode only; Simple mode refuses them (`STEP_UP_NEEDS_PKCE`).
    *
    * Every failure is one `Error` with operation `auth-redirect` and a rejection; nothing navigates.
    */
   async authRedirect(options: AuthRedirectOptions = {}): Promise<void> {
     try {
-      const { url, appId, redirectUrl, scopes, state } = options;
+      const { url, appId, redirectUrl, scopes, state, maxAge } = options;
+      const acrValues = options.acrValues || undefined;
       if (
         (url !== undefined && normaliseUrl(url) !== normaliseUrl(this.url)) ||
         (appId !== undefined && appId !== (this.appId ?? ''))
@@ -2545,8 +2557,18 @@ export class AuthService {
         );
       }
 
+      if (maxAge !== undefined && !(Number.isSafeInteger(maxAge) && maxAge >= 0)) {
+        throw new PassflowOidcError('INVALID_MAX_AGE', 'maxAge must be a non-negative integer number of seconds');
+      }
+
       const settings = await this.readAppSettings?.();
       if (settings?.pkce_enabled !== true) {
+        if (acrValues !== undefined || maxAge !== undefined) {
+          throw new PassflowOidcError(
+            'STEP_UP_NEEDS_PKCE',
+            'acrValues and maxAge need an app in SDK mode (PKCE on); the Simple-mode sign-in cannot ask for them',
+          );
+        }
         const target = this.authRedirectUrl({ redirectUrl, scopes });
         this.platform.navigateTo(state ? `${target}&${new URLSearchParams({ state })}` : target);
         return;
@@ -2561,6 +2583,8 @@ export class AuthService {
         clientId: this.appId ?? '',
         redirectUri: redirectUrl ?? (current ? current.origin + current.pathname : ''),
         scopes: scopes ?? this.scopes,
+        acrValues,
+        maxAge,
       });
       this.platform.navigateTo(target);
     } catch (error) {

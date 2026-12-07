@@ -407,7 +407,8 @@ check on the answer's id token `sub`.
   non-OK answer becomes a `PassflowError` with the HTTP status and the body's `error.id` (or
   `error.http.<status>`), and is classified like any other answer. BFF without a `refreshUrl`
   refreshes in JSON mode, as before. An upgrade commit is refused in BFF mode before any request
-  and before `RefreshStart`.
+  and before `RefreshStart`. A step-up in BFF mode is a redirect sign-in with `acrValues` and
+  `maxAge`: see "Step-up in BFF mode" in `docs/pkce-sign-in.md`.
 - Blocked in fallback (no channel): the successor is a change of the stored id token or CSRF token
   after the send; failing that, one retry 1 s after the blocked answer.
 

@@ -45,6 +45,29 @@ describe('BYO provider', () => {
     expect(ANTI_BOT_ACTION).toBe('passflow_auth');
   });
 
+  test('REQ-2 the security-key starts ask the provider with their own operations', async () => {
+    const h = harness(HUMAN_BYO);
+    const operations: string[] = [];
+    h.sdk.setAntiBotTokenProvider(async (ctx) => {
+      operations.push(ctx.operation);
+      return 'tok';
+    });
+
+    await h.sdk.securityKeyRegister({
+      email: EMAIL,
+      relying_party_id: 'rp',
+      redirect_url: 'https://app.example',
+      scopes: ['id'],
+    });
+    await h.sdk.securityKeyAuthenticate({ email: EMAIL, relying_party_id: 'rp' });
+
+    expect(operations).toEqual(['security-key.register', 'security-key.authenticate']);
+    expect(header(h.wire('/auth/webauthn/register/start')[0], ANTI_BOT)).toBe('tok');
+    expect(header(h.wire('/auth/webauthn/authenticate/start')[0], ANTI_BOT)).toBe('tok');
+    expect(header(h.wire('/auth/webauthn/register/complete')[0], ANTI_BOT)).toBeUndefined();
+    expect(header(h.wire('/auth/webauthn/authenticate/complete')[0], ANTI_BOT)).toBeUndefined();
+  });
+
   test('REQ-R1.1 a human_only BYO call gives the provider the provider name and site key from /app/settings', async () => {
     const h = harness(HUMAN_BYO);
     const contexts: Array<{ provider?: string; siteKey?: string }> = [];

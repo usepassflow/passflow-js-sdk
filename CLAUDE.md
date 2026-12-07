@@ -107,6 +107,13 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
 - Step-up by redirect: `authRedirect({ acrValues, maxAge })` (SDK mode only) adds `acr_values`/`max_age` to
   `/oidc/authorize`; in BFF mode that is the step-up (landing → `callbackUrl`). Contract: `docs/pkce-sign-in.md`.
 
+### Security keys
+- Identifier-first WebAuthn next to passkeys, never mixed with them: `securityKeyRegister` /
+  `securityKeyAuthenticate` (`AuthService`, `/auth/webauthn/*`, exactly one of email/phone/username, or
+  `user_id` on sign-in) and the user's keys (`UserService`, `/user/webauthn`, rename is PUT). Completes
+  send `webauthn_data`; both starts carry anti-bot operations `security-key.*`; sign-in complete takes the
+  device proof. `AppSettings.security_keys` gates them server-side. Contract: `docs/security-keys.md`.
+
 ### Event System
 - Centralized event notifications via `PassflowStore`
 - Events: signin, signout, register, error, refresh

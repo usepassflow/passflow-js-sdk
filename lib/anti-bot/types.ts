@@ -7,6 +7,8 @@ export type AntiBotOperation =
   | 'passwordless.start'
   | 'passkey.register'
   | 'passkey.authenticate'
+  | 'security-key.register'
+  | 'security-key.authenticate'
   | 'password-reset.send'
   | 'federated.start'
   | 'session.exchange'

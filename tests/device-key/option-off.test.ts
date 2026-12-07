@@ -54,6 +54,19 @@ describe.each<[string, boolean | undefined]>([
     expect(open).not.toHaveBeenCalled();
   });
 
+  test('TEST-2b security-key sign-in: no proof header, no device challenge, no IndexedDB', async () => {
+    const b = bench({ deviceKey });
+    b.reply('/auth/webauthn/authenticate/start', { challenge_id: 'sk-auth', publicKey: { challenge: 'ch', rpId: 'rp' } });
+    b.reply('/auth/webauthn/authenticate/complete', () => ({ ...pairAt(1_700_000_000) }));
+
+    await b.sdk.securityKeyAuthenticate({ email: CREDENTIALS.email, relying_party_id: 'rp' });
+
+    expect(b.wire('/auth/webauthn/authenticate/complete')).toHaveLength(1);
+    expect(b.withProof()).toEqual([]);
+    expect(b.wire(CHALLENGE_PATH)).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   test('TEST-3 JSON refresh: refreshToken gets exactly (refresh, scopes, access); no withCredentials, no proof', async () => {
     const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshToken');
     const b = bench({ deviceKey });

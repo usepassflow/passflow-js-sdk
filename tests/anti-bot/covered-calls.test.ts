@@ -134,6 +134,23 @@ describe('uncovered calls carry no header and get no challenge', () => {
     expectOnlyCoveredHaveHeader(h, ['/auth/passkey/register/start', '/auth/passkey/authenticate/start']);
     expect(h.wire(CHALLENGE_PATH)).toHaveLength(2);
   });
+
+  test('REQ-1 security-key complete calls carry no header', async () => {
+    const h = harness(HUMAN_BUILTIN);
+    await attempt(
+      h.sdk.securityKeyRegister({
+        email: EMAIL,
+        relying_party_id: 'rp',
+        redirect_url: 'https://app.example',
+        scopes: ['id'],
+      }),
+    );
+    await attempt(h.sdk.securityKeyAuthenticate({ email: EMAIL, relying_party_id: 'rp' }));
+    expect(h.wire('/auth/webauthn/register/complete')).toHaveLength(1);
+    expect(h.wire('/auth/webauthn/authenticate/complete')).toHaveLength(1);
+    expectOnlyCoveredHaveHeader(h, ['/auth/webauthn/register/start', '/auth/webauthn/authenticate/start']);
+    expect(h.wire(CHALLENGE_PATH)).toHaveLength(2);
+  });
 });
 
 describe('human_only with no anti_bot means builtin', () => {

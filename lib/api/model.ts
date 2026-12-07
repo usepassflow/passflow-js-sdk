@@ -55,6 +55,13 @@ export enum PassflowEndpointPaths {
   userPasskey = '/user/passkey',
   addUserPasskey = `${PassflowEndpointPaths.userPasskey}/add/start`,
   completeAddUserPasskey = `${PassflowEndpointPaths.userPasskey}/add/complete`,
+  securityKeyRegisterStart = '/auth/webauthn/register/start',
+  securityKeyRegisterComplete = '/auth/webauthn/register/complete',
+  securityKeyAuthenticateStart = '/auth/webauthn/authenticate/start',
+  securityKeyAuthenticateComplete = '/auth/webauthn/authenticate/complete',
+  userSecurityKey = '/user/webauthn',
+  addUserSecurityKey = `${PassflowEndpointPaths.userSecurityKey}/add/start`,
+  completeAddUserSecurityKey = `${PassflowEndpointPaths.userSecurityKey}/add/complete`,
   userSessions = '/user/sessions',
   userSessionsRevokeOthers = `${PassflowEndpointPaths.userSessions}/revoke-others`,
   userProfile = '/user/profile',
@@ -777,7 +784,8 @@ export type AppSettingsConnection = {
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * `connections`, `defaults` and `google` when the server has them; the rest come with admin reads.
+ * `connections`, `defaults`, `google` and `security_keys` when the server has them; the rest come
+ * with admin reads.
  */
 export type AppSettings = {
   id: string;
@@ -843,7 +851,16 @@ export type AppSettings = {
    * protection may ask for a challenge; absent otherwise.
    */
   attack_protection?: AttackProtectionSettings;
+  /**
+   * What a security key may do on this app. `sign_in`: sign up and sign in with one
+   * (`securityKeyRegister`, `securityKeyAuthenticate`), and add one. `second_factor`: a signed-in user
+   * may add one. `off`: neither. Absent on servers that do not report it, which means `second_factor`.
+   */
+  security_keys?: SecurityKeysSetting;
 };
+
+/** `AppSettings.security_keys`. */
+export type SecurityKeysSetting = 'off' | 'second_factor' | 'sign_in';
 
 /** `AppSettings.google`: what the browser's own Google sign-in needs. Every value is public. */
 export type AppSettingsGoogle = {
@@ -1142,6 +1159,58 @@ export type PassflowPasskeyAuthenticateStartPayload = {
 export type PassflowPasskeyAuthenticateStartExtendedPayload = PassflowPasskeyAuthenticateStartPayload & {
   device: string;
   os: OS;
+};
+
+/** Who signs up with a security key: exactly one of email, phone or username. */
+export type PassflowSecurityKeyIdentifier =
+  | { email: string; phone?: never; username?: never }
+  | { phone: string; email?: never; username?: never }
+  | { username: string; email?: never; phone?: never };
+
+/** Who signs in with a security key: an identifier the user typed, or a known user id. */
+export type PassflowSecurityKeySignInIdentifier =
+  | (PassflowSecurityKeyIdentifier & { user_id?: never })
+  | { user_id: string; email?: never; phone?: never; username?: never };
+
+/** `securityKeyRegister`: the passkey sign-up fields plus the identifier. */
+export type PassflowSecurityKeyRegisterStartPayload = PassflowSecurityKeyIdentifier &
+  PassflowPasskeyRegisterStartPayload & {
+    /** The hosted login's OIDC sign-in this one continues. */
+    parent_challenge_id?: string;
+  };
+
+/** `securityKeyAuthenticate`. */
+export type PassflowSecurityKeyAuthenticateStartPayload = PassflowSecurityKeySignInIdentifier & {
+  relying_party_id: string;
+  scopes?: string[];
+  /** Same rule as the passkey `redirect_url`: a registered redirect URL, or empty. */
+  redirect_url?: string;
+  invite_token?: string;
+  code_challenge?: string;
+  /** The hosted login's OIDC sign-in this one continues. */
+  parent_challenge_id?: string;
+};
+
+/** The security-key sign-up start body: the payload plus `device` and `os` (the SDK adds them). */
+export type PassflowSecurityKeyRegisterStartExtendedPayload = PassflowSecurityKeyRegisterStartPayload & {
+  device: string;
+  os: OS;
+};
+
+/** The security-key sign-in start body: the payload plus `device` and `os` (the SDK adds them). */
+export type PassflowSecurityKeyAuthenticateStartExtendedPayload = PassflowSecurityKeyAuthenticateStartPayload & {
+  device: string;
+  os: OS;
+};
+
+/** The security-key sign-up complete body: the credential goes as `webauthn_data`. */
+export type PassflowSecurityKeyRegisterPayload = PassflowPasskeyPayload & {
+  webauthn_data: RegistrationResponseJSON;
+};
+
+/** The security-key sign-in complete body: the credential goes as `webauthn_data`. */
+export type PassflowSecurityKeyAuthenticatePayload = PassflowPasskeyPayload & {
+  webauthn_data: AuthenticationResponseJSON;
 };
 
 export type PassflowFederatedAuthPayload = {

@@ -116,6 +116,24 @@ describe('both providers on', () => {
     },
   );
 
+  test('REQ-R2.5 security-key sign-up and sign-in carry no provider-id header and never call the function', async () => {
+    const h = harness(BOTH);
+    const contexts = recordingProvider(h);
+
+    await h.sdk.securityKeyRegister({
+      email: EMAIL,
+      relying_party_id: 'rp',
+      redirect_url: 'https://app.example',
+      scopes: ['id'],
+    });
+    await h.sdk.securityKeyAuthenticate({ email: EMAIL, relying_party_id: 'rp' });
+
+    expect(h.wire('/auth/webauthn/register/start')).toHaveLength(1);
+    expect(h.wire('/auth/webauthn/authenticate/start')).toHaveLength(1);
+    expect(contexts).toEqual([]);
+    noRiskHeaders(h);
+  });
+
   test('REQ-R2.5 GET /app/settings and every other request after sign-in carry no provider-id header', async () => {
     const h = harness(BOTH);
     recordingProvider(h);

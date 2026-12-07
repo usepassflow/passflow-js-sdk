@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Unreleased (0.51.0)
+### Version 0.52.0
 
 Works with every Passflow server. A server that holds a tenant write answers 202 with the request;
 any other server sends the usual answer.
@@ -28,6 +28,35 @@ any other server sends the usual answer.
   `deleteInvitation`'s result to a `PassflowSuccessResponse`, needs a change.
 - Changed: the `TokenExchangeConfig` comments say that core forwards the new token pair to `callbackUrl`,
   not an authorization code.
+
+### Version 0.51.1
+
+Works with every Passflow server.
+
+- Fixed: `passkeyAuthenticate` and `securityKeyAuthenticate` on an app that requires a proven email return
+  the email code step (`EmailVerificationRequired` with `operation: 'sign-in'`) and keep the PKCE verifier,
+  so `verifyEmailCode` finishes the sign-in. Before, `verifyEmailCode` threw on a PKCE app because the
+  verifier was gone.
+
+### Version 0.51.0
+
+The security-key calls need Passflow server v0.159.1 or later; an older server answers them 404. The rest
+works with every Passflow server.
+
+- Added: security keys, the WebAuthn credentials a user picks after typing an email, phone or username.
+  `securityKeyRegister` and `securityKeyAuthenticate` sign up and sign in with one on an app whose
+  `security_keys` is `sign_in`; `getUserSecurityKeys`, `renameUserSecurityKey`, `deleteUserSecurityKey`
+  and `addUserSecurityKey` manage the signed-in user's keys. Types `PassflowSecurityKeyIdentifier`,
+  `PassflowSecurityKeySignInIdentifier` and the start and complete payloads. See `docs/security-keys.md`.
+- Added: `AppSettings.security_keys` (`'off' | 'second_factor' | 'sign_in'`).
+- Added: `AntiBotOperation` and `PassflowOperation` members `security-key.register` and
+  `security-key.authenticate`; `PassflowOperation` members `security-key.list`, `security-key.rename`,
+  `security-key.delete` and `security-key.add`. A `switch` that lists every member needs the new ones.
+- Fixed: `addUserPasskey` sends the device id as `device`, the key the server reads, so the added passkey
+  records this device.
+- Fixed: `passkeyRegister` on an app that requires a proven email returns the email code step
+  (`EmailVerificationRequired` with `operation: 'sign-up'`, finished with `verifyEmailCode`) instead of
+  going on as if the answer held tokens.
 
 ### Version 0.50.2
 

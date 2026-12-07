@@ -2,6 +2,15 @@
 
 ## Changelog
 
+### Version 0.51.1
+
+Works with every Passflow server.
+
+- Fixed: `passkeyAuthenticate` and `securityKeyAuthenticate` on an app that requires a proven email return
+  the email code step (`EmailVerificationRequired` with `operation: 'sign-in'`) and keep the PKCE verifier,
+  so `verifyEmailCode` finishes the sign-in. Before, `verifyEmailCode` threw on a PKCE app because the
+  verifier was gone.
+
 ### Version 0.51.0
 
 The security-key calls need Passflow server v0.159.1 or later; an older server answers them 404. The rest

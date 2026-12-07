@@ -2010,6 +2010,9 @@ export class AuthService {
       const answer = proof
         ? await this.authApi.passkeyAuthenticateComplete(webauthn, deviceId, challenge_id, !this.appId, options, proof)
         : await this.authApi.passkeyAuthenticateComplete(webauthn, deviceId, challenge_id, !this.appId, ...optionArg(options));
+      if (this.handleEmailVerificationStep(answer, 'sign-in', undefined, pkce, payload.scopes)) {
+        return answer;
+      }
       if (this.handlePendingSecondFactor(answer, undefined, pkce, payload.scopes)) {
         return answer;
       }
@@ -2121,6 +2124,9 @@ export class AuthService {
       const answer = proof
         ? await this.authApi.securityKeyAuthenticateComplete(webauthn, deviceId, challenge_id, options, proof)
         : await this.authApi.securityKeyAuthenticateComplete(webauthn, deviceId, challenge_id, ...optionArg(options));
+      if (this.handleEmailVerificationStep(answer, 'sign-in', payload.email, pkce, scopes)) {
+        return answer;
+      }
       if (this.handlePendingSecondFactor(answer, undefined, pkce, scopes)) {
         return answer;
       }

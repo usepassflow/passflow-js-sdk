@@ -1407,9 +1407,10 @@ export class Passflow {
   /**
    * Sets the function that gives the id of each browser risk provider the app has on
    * (`attack_protection` in the app settings): the Fingerprint agent's `event_id`, the Stytch
-   * telemetry id. Before each `signIn` and `signUp` request (a resend included) the SDK calls it
-   * once per provider with that provider's public values, and sends the id in
-   * `X-Passflow-Fingerprint-Event` or `X-Passflow-Stytch-Telemetry`. The request waits for it.
+   * telemetry id, the Castle request token. Before each `signIn` and `signUp` request (a resend
+   * included) the SDK calls it once per provider with that provider's public values, and sends the
+   * id in `X-Passflow-Fingerprint-Event`, `X-Passflow-Stytch-Telemetry` or `X-Passflow-Castle-Token`.
+   * The request waits for it.
    *
    * A rejection or `''` sends no header for that provider and the sign-in goes on; so does an app
    * with a provider on and no function set (a warning is logged). The SDK loads no vendor script.
@@ -1417,11 +1418,16 @@ export class Passflow {
    *
    * @example
    * ```typescript
-   * passflow.setRiskIdProvider(async (context) =>
-   *   context.provider === 'fingerprint'
-   *     ? (await fingerprintAgent.get()).event_id
-   *     : stytch.getTelemetryId({ publicToken: context.publicToken }),
-   * );
+   * passflow.setRiskIdProvider(async (context) => {
+   *   switch (context.provider) {
+   *     case 'fingerprint':
+   *       return (await fingerprintAgent.get()).event_id;
+   *     case 'stytch':
+   *       return stytch.getTelemetryId({ publicToken: context.publicToken });
+   *     case 'castle':
+   *       return castle.createRequestToken();
+   *   }
+   * });
    * ```
    */
   setRiskIdProvider(provider: RiskIdProvider | undefined): void {

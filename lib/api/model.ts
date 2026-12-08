@@ -881,6 +881,7 @@ export type AppSettingsGoogle = {
 export type AttackProtectionSettings = {
   fingerprint?: { public_key: string; region: string };
   stytch?: { public_token: string };
+  castle?: { publishable_key: string };
   /** true when the app's attack protection may ask for a challenge; federated starts then go out as a POST. */
   challenge?: boolean;
 };

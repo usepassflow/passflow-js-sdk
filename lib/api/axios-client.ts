@@ -126,7 +126,7 @@ export type AxiosAntiBotHandler = (mark: AntiBotMark) => Promise<AntiBotHeader |
 
 /**
  * Produces the provider-id headers of a covered request (`X-Passflow-Fingerprint-Event`,
- * `X-Passflow-Stytch-Telemetry`). Installed by `Passflow` on its auth client. Resolves `{}` for
+ * `X-Passflow-Stytch-Telemetry`, `X-Passflow-Castle-Token`). Installed by `Passflow` on its auth client. Resolves `{}` for
  * any request whose answer the risk providers do not judge.
  */
 export type AxiosRiskIdHandler = (operation: AntiBotOperation) => Promise<Record<string, string>>;

@@ -17,6 +17,8 @@ export const DEVICE_PROOF_HEADER_KEY = 'X-Passflow-Device-Proof';
 export const FINGERPRINT_EVENT_HEADER_KEY = 'X-Passflow-Fingerprint-Event';
 /** The Stytch telemetry id on `signIn` and `signUp`, when the app has Stytch on. */
 export const STYTCH_TELEMETRY_HEADER_KEY = 'X-Passflow-Stytch-Telemetry';
+/** The Castle request token on `signIn` and `signUp`, when the app has Castle on. */
+export const CASTLE_REQUEST_TOKEN_HEADER_KEY = 'X-Passflow-Castle-Token';
 /** The `action` a token provider receives; a reCAPTCHA score key must be executed with it. */
 export const ANTI_BOT_ACTION = 'passflow_auth';
 

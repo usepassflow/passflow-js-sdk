@@ -322,6 +322,39 @@ describe("the server's available_factors at step-up", () => {
       'passkey',
     ]);
   });
+
+  test.each([
+    { join: 'is stronger', level: 3, hasList: true, digits: 6, takesIncomingList: true },
+    { join: 'has equal strength', level: 2, hasList: true, digits: 6, takesIncomingList: true },
+    { join: 'is weaker', level: 1, hasList: true, digits: 6, takesIncomingList: false },
+    { join: 'is stronger but has no factor list', level: 3, hasList: false, digits: 6, takesIncomingList: false },
+    { join: 'is stronger but has no digit count', level: 3, hasList: true, digits: undefined, takesIncomingList: true },
+  ])(
+    'takes totpDigits from the selected factor list when the incoming challenge $join',
+    ({ level, hasList, digits, takesIncomingList }) => {
+      const current = { ...challenge(2), availableFactors: ['totp' as const], signInRequired: false, totpDigits: 8 };
+      const incoming = {
+        ...challenge(level),
+        ...(hasList ? { availableFactors: ['totp' as const, 'passkey' as const] } : {}),
+        signInRequired: true,
+        ...(digits === undefined ? {} : { totpDigits: digits }),
+      };
+
+      const merged = mergeChallenges(current, incoming);
+
+      expect(merged).toMatchObject(
+        takesIncomingList
+          ? { availableFactors: ['totp', 'passkey'], signInRequired: true }
+          : { availableFactors: ['totp'], signInRequired: false },
+      );
+      const expectedDigits = takesIncomingList ? digits : 8;
+      if (expectedDigits === undefined) {
+        expect(merged).not.toHaveProperty('totpDigits');
+      } else {
+        expect(merged.totpDigits).toBe(expectedDigits);
+      }
+    },
+  );
 });
 
 describe('UNKNOWN assurance is not authorization', () => {

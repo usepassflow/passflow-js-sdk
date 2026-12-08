@@ -1,7 +1,13 @@
 /// <reference types="vitest" />
 
-import { describe, expect, test } from 'vitest';
-import { parseChallengeBody, parseChallengeHeader, parseUpgradeChallenge } from '../../lib/upgrade/challenge';
+import { describe, expect, expectTypeOf, test } from 'vitest';
+import {
+  parseChallengeBody,
+  parseChallengeHeader,
+  parseUpgradeChallenge,
+  readUpgradeChallenge,
+  type UpgradeChallenge,
+} from '../../lib/upgrade/challenge';
 
 /** Convenience: builds the header getter `parseUpgradeChallenge` expects. */
 const headers = (map: Record<string, string>) => (name: string) => map[name.toLowerCase()];
@@ -73,7 +79,33 @@ describe('parseChallengeHeader', () => {
   });
 });
 
+describe('UpgradeChallenge', () => {
+  test('exposes totpDigits as an optional number', () => {
+    expectTypeOf<Pick<UpgradeChallenge, 'totpDigits'>>().toEqualTypeOf<{ totpDigits?: number }>();
+  });
+});
+
 describe('parseChallengeBody', () => {
+  test.each([8, 6, 1])('copies the positive integer %i from totp_digits', (digits) => {
+    const challenge = parseChallengeBody({ error: 'upgrade_required', available_factors: ['totp'], totp_digits: digits }, 403);
+
+    expect(challenge?.totpDigits).toBe(digits);
+  });
+
+  test('omits the totpDigits key when the body does not include totp_digits', () => {
+    const challenge = parseChallengeBody({ error: 'upgrade_required', available_factors: ['totp'] }, 403);
+
+    expect(challenge).toBeDefined();
+    expect(challenge).not.toHaveProperty('totpDigits');
+  });
+
+  test.each(['6', 0, -6, 6.5, null, true])('omits the totpDigits key for invalid totp_digits %j', (digits) => {
+    const challenge = parseChallengeBody({ error: 'upgrade_required', available_factors: ['totp'], totp_digits: digits }, 403);
+
+    expect(challenge).toBeDefined();
+    expect(challenge).not.toHaveProperty('totpDigits');
+  });
+
   test('parses the ADR-2 403 upgrade_required body', () => {
     const challenge = parseChallengeBody({ error: 'upgrade_required', acr_values: '2', max_age: 300 }, 403);
 
@@ -135,7 +167,53 @@ describe('parseChallengeBody', () => {
   });
 });
 
+describe('readUpgradeChallenge', () => {
+  test('carries totpDigits from the body when there is no step-up header', () => {
+    const { challenge } = readUpgradeChallenge({
+      status: 403,
+      getHeader: () => undefined,
+      body: { error: 'upgrade_required', available_factors: ['totp'], totp_digits: 8 },
+    });
+
+    expect(challenge?.totpDigits).toBe(8);
+  });
+
+  test('leaves out the body digit count when a step-up header is required', () => {
+    const { challenge } = readUpgradeChallenge(
+      {
+        status: 403,
+        getHeader: headers({ 'www-authenticate': 'Bearer error="insufficient_user_authentication", acr_values="2"' }),
+        body: { error: 'upgrade_required', available_factors: ['totp'], totp_digits: 8 },
+      },
+      { requireChallengeChannel: 'header' },
+    );
+
+    expect(challenge).toBeDefined();
+    expect(challenge).not.toHaveProperty('totpDigits');
+  });
+
+  test('leaves out totpDigits when only a step-up header is present', () => {
+    const { challenge } = readUpgradeChallenge({
+      status: 401,
+      getHeader: headers({ 'www-authenticate': 'Bearer error="insufficient_user_authentication", acr_values="2"' }),
+    });
+
+    expect(challenge).toBeDefined();
+    expect(challenge).not.toHaveProperty('totpDigits');
+  });
+});
+
 describe('parseUpgradeChallenge', () => {
+  test('retains the body digit count even with a stronger step-up header', () => {
+    const challenge = parseUpgradeChallenge(
+      403,
+      headers({ 'www-authenticate': 'Bearer error="insufficient_user_authentication", acr_values="3"' }),
+      { error: 'upgrade_required', acr_values: '2', available_factors: ['totp'], totp_digits: 8 },
+    );
+
+    expect(challenge?.totpDigits).toBe(8);
+  });
+
   test('REQ-C19 keeps the stronger header when both are present', () => {
     const challenge = parseUpgradeChallenge(
       403,

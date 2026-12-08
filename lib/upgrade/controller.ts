@@ -473,11 +473,11 @@ export const mergeChallenges = (current: UpgradeChallenge, incoming: UpgradeChal
 
   const channels = Array.from(new Set([...(current.channels ?? []), ...(incoming.channels ?? [])]));
   // The server lists the factors that meet ITS requirement, so the list follows the requirement that
-  // set the bar, with the sign_in_required that came with it: a weaker joiner's list never replaces
-  // a stronger one's. Otherwise the newest list stands.
+  // set the bar, with the sign_in_required and the TOTP digit count that came with it: a weaker
+  // joiner's list never replaces a stronger one's. Otherwise the newest list stands.
   const incomingWeaker = isStrictlyStronger(incoming, current) && !isStrictlyStronger(current, incoming);
   const listFrom = incomingWeaker || !incoming.availableFactors ? current : incoming;
-  const { availableFactors, signInRequired } = listFrom;
+  const { availableFactors, signInRequired, totpDigits } = listFrom;
 
   return {
     acrValues,
@@ -487,6 +487,7 @@ export const mergeChallenges = (current: UpgradeChallenge, incoming: UpgradeChal
     ...(channels.length > 0 ? { channels } : {}),
     ...(availableFactors ? { availableFactors } : {}),
     ...(signInRequired !== undefined ? { signInRequired } : {}),
+    ...(totpDigits !== undefined ? { totpDigits } : {}),
   };
 };
 

@@ -69,6 +69,12 @@ export type UpgradeChallenge = {
    */
   signInRequired?: boolean;
   /**
+   * The `403` body's `totp_digits`: how many digits a TOTP code has. Present when
+   * `availableFactors` includes `totp`. Absent from older servers and from the
+   * `WWW-Authenticate` header channel.
+   */
+  totpDigits?: number;
+  /**
    * Every channel that PARSED AS A CHALLENGE in any field — not only the
    * channels that won a comparison. An opaque header contributes no constraint
    * yet must still be counted, because only something that saw and discarded it
@@ -201,6 +207,9 @@ export const parseChallengeBody = (body: unknown, status: number): UpgradeChalle
     status,
     ...(availableFactors ? { availableFactors } : {}),
     ...(typeof data.sign_in_required === 'boolean' ? { signInRequired: data.sign_in_required } : {}),
+    ...(typeof data.totp_digits === 'number' && Number.isInteger(data.totp_digits) && data.totp_digits > 0
+      ? { totpDigits: data.totp_digits }
+      : {}),
   };
 };
 
@@ -457,6 +466,7 @@ export const readUpgradeChallenge = (input: ChallengeInput, options?: ChallengeR
       channels: channels.map((reading) => reading.channel),
       ...(bodyChallenge?.availableFactors ? { availableFactors: bodyChallenge.availableFactors } : {}),
       ...(bodyChallenge?.signInRequired !== undefined ? { signInRequired: bodyChallenge.signInRequired } : {}),
+      ...(bodyChallenge?.totpDigits !== undefined ? { totpDigits: bodyChallenge.totpDigits } : {}),
     },
     diagnostics,
   };

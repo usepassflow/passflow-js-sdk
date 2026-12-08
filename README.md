@@ -2,6 +2,15 @@
 
 ## Changelog
 
+### Version 0.54.0
+
+Works with every Passflow server; a server that does not send `totp_digits` leaves the new field unset.
+
+- Added: `UpgradeChallenge.totpDigits`, the number of digits in a TOTP code, from `totp_digits` in the
+  step-up 403 body of `/auth/session/exchange`. The server sends it when `available_factors` includes
+  `totp`. A UI can use it to show one box per digit. It is unset when the body has no positive whole
+  number there, and when the challenge came only from the `WWW-Authenticate` header.
+
 ### Version 0.53.0
 
 Works with every Passflow server; a server without Castle sends no `castle` block and nothing changes.
@@ -1477,7 +1486,10 @@ switch (enrollment) {
   `available_factors`, the factors this user can step up with, and the SDK offers exactly those in
   that order, emailed and texted codes included (see
   [docs/two-factor-codes.md](docs/two-factor-codes.md#codes-at-step-up)). Without it (older servers),
-  the order is TOTP, passkey, emailed code, texted code, recovery codes. When the list is empty,
+  the order is TOTP, passkey, emailed code, texted code, recovery codes. When the list includes
+  `totp`, the body also carries `totp_digits`, which the SDK gives as `challenge.totpDigits` (a
+  positive integer, 6 or 8 today), so a UI can show one box per digit. It is absent from older
+  servers and from the `WWW-Authenticate` header. When the list is empty,
   no prompt opens and an open prompt is closed (its `onClosed` is called). The body's
   `sign_in_required` says why:
   - `true`: no step-up can meet the requirement, and the user must sign in again (`prompt=login`,

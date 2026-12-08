@@ -1,12 +1,13 @@
 # Browser risk provider ids
 
-An app can turn on browser risk providers on the server: Fingerprint and Stytch. Their public values
+An app can turn on browser risk providers on the server: Fingerprint, Stytch and Castle. Their public values
 come in `GET /app/settings`, only when a provider is on:
 
 ```json
 "attack_protection": {
   "fingerprint": { "public_key": "pk_...", "region": "eu" },
   "stytch": { "public_token": "public-token-live-..." },
+  "castle": { "publishable_key": "pk_..." },
   "challenge": true
 }
 ```
@@ -27,6 +28,7 @@ requests, and only these:
 |---|---|---|
 | Fingerprint | `X-Passflow-Fingerprint-Event` (`FINGERPRINT_EVENT_HEADER_KEY`) | the agent's `event_id` |
 | Stytch | `X-Passflow-Stytch-Telemetry` (`STYTCH_TELEMETRY_HEADER_KEY`) | the telemetry id |
+| Castle | `X-Passflow-Castle-Token` (`CASTLE_REQUEST_TOKEN_HEADER_KEY`) | the request token from `createRequestToken()`; the server accepts at most 8 KiB |
 
 ## Giving the SDK the ids
 
@@ -35,19 +37,25 @@ that returns the id:
 
 ```typescript
 passflow.setRiskIdProvider(async (context) => {
-  if (context.provider === 'fingerprint') {
-    // context.publicKey, context.region
-    return (await fingerprintAgent.get()).event_id;
+  switch (context.provider) {
+    case 'fingerprint':
+      // context.publicKey, context.region
+      return (await fingerprintAgent.get()).event_id;
+    case 'stytch':
+      // context.publicToken
+      return stytch.getTelemetryId({ publicToken: context.publicToken });
+    case 'castle':
+      // context.publishableKey
+      return castle.createRequestToken();
   }
-  // context.publicToken
-  return stytch.getTelemetryId({ publicToken: context.publicToken });
 });
 ```
 
 The SDK calls it before each `signIn` and `signUp` request, once for each provider that is on, with
-that provider's public values and the `operation`. The two providers are asked at the same time, and
+that provider's public values and the `operation`. The providers are asked at the same time, and
 at the same time as the anti-bot value. A resend (after a [forced challenge](anti-bot.md#forced-challenge))
-calls it again, so each request carries a fresh id.
+calls it again, so each request carries a fresh id. This matters most for Castle: a request token is
+single use, so never cache it and hand the same one out twice.
 
 The request waits for the function. Resolve quickly; wrap the vendor call in your own timeout if it
 can hang. `setRiskIdProvider(undefined)` removes the function.
@@ -57,10 +65,10 @@ can hang. `setRiskIdProvider(undefined)` removes the function.
 The sign-in always goes on. The header for a provider is left out, and a warning is logged, when:
 
 - no function is set while a provider is on;
-- the function rejects, or resolves `''` for that provider. The other provider's header is still sent.
+- the function rejects, or resolves `''` for that provider. The other providers' headers are still sent.
 
 The server then treats the missing id as the app's policy says. No header is sent at all when the
-settings have no `attack_protection`, carry neither provider, or cannot be read; the function is not
+settings have no `attack_protection`, carry no provider, or cannot be read; the function is not
 called then.
 
 ## Refused sign-ins

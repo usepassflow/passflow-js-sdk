@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.53.0
+
+Works with every Passflow server; a server without Castle sends no `castle` block and nothing changes.
+
+- Added: Castle as a browser risk provider. With `attack_protection.castle` in the app settings, `signIn`
+  and `signUp` call the `setRiskIdProvider` function with `{ provider: 'castle', publishableKey, operation }`
+  and send its token in `X-Passflow-Castle-Token` (`CASTLE_REQUEST_TOKEN_HEADER_KEY`). Type
+  `AttackProtectionSettings.castle`. See `docs/risk-provider-ids.md`.
+- Check your risk id function: one that treats every provider other than `fingerprint` as Stytch (as the
+  earlier docs example did) now gets the Castle call too and sends a Stytch id as the Castle token. Switch
+  on `context.provider` for all three: `fingerprint`, `stytch` and `castle`.
+
 ### Version 0.52.0
 
 Works with every Passflow server. A server that holds a tenant write answers 202 with the request;

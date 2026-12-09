@@ -536,6 +536,23 @@ export class PassflowSendLimitError extends PassflowError {
 }
 
 /**
+ * No code was sent, for any reason other than the two above (402 no text credit, 403 a country not
+ * allowed, 400 a number that cannot take texts, 429 a spend or daily cap, 503 the limit could not be
+ * counted, and so on): the answer carried a `challenge_id`, so the sign-in goes on with `challenge`.
+ * `id`, `status` and `message` are the server's.
+ */
+export class PassflowSendRefusedError extends PassflowError {
+  /** The sign-in's challenge to go on with. */
+  readonly challenge: TwoFactorSendRefusalChallenge;
+
+  constructor(error: PassflowResponseError['error'], challenge: TwoFactorSendRefusalChallenge, options?: { cause?: unknown }) {
+    super(error, options);
+    this.name = 'PassflowSendRefusedError';
+    this.challenge = challenge;
+  }
+}
+
+/**
  * Recovery codes need a session at level 2 (403). Step up to `challenge`, or sign in again, then
  * repeat the call.
  */

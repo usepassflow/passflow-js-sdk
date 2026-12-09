@@ -2,6 +2,21 @@
 
 ## Changelog
 
+### Version 0.55.0
+
+Works with every Passflow server; a server that sends no `challenge_id` with a refused send gets the
+same errors as before.
+
+- Added: `PassflowSendRefusedError` (a `PassflowError` with `challenge`, `TwoFactorSendRefusalChallenge`).
+  A refused code send on `requestChallenge`, `switchToAlternative` or a resend whose body carries a
+  `challenge_id` now rejects typed at any status, so the sign-in can go on with another method: for
+  example 400 `error.sms.number.invalid`, 402 `error.sms.credit.empty`, 403
+  `error.sms.country.not_allowed`, 429 `error.sms.project.spend_cap` and `error.sms.project.daily_cap`,
+  503 `error.rate_limit.unavailable`.
+- Changed: with a `challenge_id`, `PassflowSmsQuotaExceededError` and `PassflowSendLimitError` keep
+  their class at any status, not only 429. Before, such a refusal was a plain `PassflowError` (or, for
+  another 429, the raw axios error) and its challenge was lost.
+
 ### Version 0.54.0
 
 Works with every Passflow server; a server that does not send `totp_digits` leaves the new field unset.

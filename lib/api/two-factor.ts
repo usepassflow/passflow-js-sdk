@@ -2,7 +2,7 @@ import type { AxiosRequestConfig } from 'axios';
 import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
-import { AxiosClient, withOwnBearer, withSendRefusals } from './axios-client';
+import { AxiosClient, withLoginSendRefusals, withOwnBearer, withSendRefusals } from './axios-client';
 import {
   PassflowConfig,
   PassflowEndpointPaths,
@@ -487,7 +487,7 @@ export class TwoFactorApiClient {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorChallengeRequest>(
       PassflowEndpointPaths.TwoFactorChallenge,
       withRelyingParty(payload),
-      withSendRefusals(bearer(tfaToken)),
+      withLoginSendRefusals(bearer(tfaToken)),
     );
   }
 
@@ -521,7 +521,7 @@ export class TwoFactorApiClient {
     return this.axiosClient.post<TwoFactorChallengeResponse, TwoFactorAlternativeRequest>(
       PassflowEndpointPaths.TwoFactorAlternative,
       withRelyingParty(payload),
-      withSendRefusals(bearer(tfaToken)),
+      withLoginSendRefusals(bearer(tfaToken)),
     );
   }
 

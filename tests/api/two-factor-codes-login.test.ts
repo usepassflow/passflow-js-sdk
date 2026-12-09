@@ -11,6 +11,7 @@ import {
   PassflowError,
   PassflowEvent,
   PassflowSendLimitError,
+  PassflowSendRefusedError,
   PassflowSmsQuotaExceededError,
   TWO_FACTOR_SEND_LIMIT_ERROR_ID,
   TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID,
@@ -469,6 +470,140 @@ describe('REQ-10 the challenge beside a refused login-code send', () => {
 
     expect(error).toBeInstanceOf(c.type);
     expect(error.challenge).toBeUndefined();
+  });
+});
+
+describe('REQ-11 any refused login-code send with a challenge_id keeps the challenge', () => {
+  const refusingCalls = [
+    ...sendingCalls,
+    {
+      label: 'requestChallenge with resend',
+      route: CHALLENGE,
+      operation: '2fa.challenge.request',
+      call: (pf: Passflow) => pf.twoFactor.requestChallenge({ resend: true }),
+    },
+    {
+      label: 'switchToAlternative with resend',
+      route: ALTERNATIVE,
+      operation: '2fa.method.switch',
+      call: (pf: Passflow) =>
+        pf.twoFactor.switchToAlternative({ challenge_id: PENDING.challenge_id, method: 'sms_otp', resend: true }),
+    },
+  ];
+  const refusals = [
+    { status: 402, id: 'error.sms.credit.empty', message: 'Text messages are not available right now.' },
+    { status: 403, id: 'error.sms.country.not_allowed', message: 'Text messages cannot be sent to this country.' },
+    { status: 429, id: 'error.sms.project.spend_cap', message: 'The text message spend cap is reached.' },
+    { status: 429, id: 'error.sms.project.daily_cap', message: 'The daily text message cap is reached.' },
+    { status: 400, id: 'error.sms.number.invalid', message: 'This phone number cannot receive text messages.' },
+    { status: 503, id: 'error.rate_limit.unavailable', message: 'Try again later.' },
+  ];
+  const cases = refusingCalls.flatMap((c) => refusals.map((r) => ({ ...c, ...r })));
+  const live = { challenge_id: 'challenge-live', suggested_method: 'email_otp', alternative_methods: ['totp', 'email_otp'] };
+
+  const withBody = (status: number, id: string, message: string, extra: Record<string, unknown>): Answer => {
+    const answer = refusal(status, id, message, { 'retry-after': '30' });
+    return { ...answer, data: { ...(answer.data as object), ...extra } };
+  };
+
+  test.each(cases)('TEST-18 $label, $status $id: PassflowSendRefusedError with challenge', async (c) => {
+    const { passflow, requests } = await pendingSignIn({ [c.route]: withBody(c.status, c.id, c.message, live) });
+    const errors = captureErrors(passflow);
+
+    const error = await rejection(c.call(passflow));
+
+    expect(error).toBeInstanceOf(PassflowSendRefusedError);
+    expect(error).toBeInstanceOf(PassflowError);
+    expect(error).not.toBeInstanceOf(PassflowSendLimitError);
+    expect(error).not.toBeInstanceOf(PassflowSmsQuotaExceededError);
+    const typed = error as PassflowSendRefusedError;
+    expect(typed.name).toBe('PassflowSendRefusedError');
+    expect(typed.id).toBe(c.id);
+    expect(typed.status).toBe(c.status);
+    expect(typed.message).toBe(c.message);
+    expect(typed.challenge).toEqual(live);
+    // A refused send is not retried, whatever its status.
+    expect(onRoute(requests, c.route)).toHaveLength(1);
+    expect(errors).toEqual([expect.objectContaining({ operation: c.operation, code: c.id })]);
+  });
+
+  test.each([
+    { status: 403, id: SMS_QUOTA_ID, message: SMS_QUOTA_MESSAGE, type: PassflowSmsQuotaExceededError },
+    { status: 503, id: SEND_LIMIT_ID, message: SEND_LIMIT_MESSAGE, type: PassflowSendLimitError },
+  ])('TEST-19 a known id at $status with a challenge_id keeps its own class', async (c) => {
+    const { passflow } = await pendingSignIn({ [CHALLENGE]: withBody(c.status, c.id, c.message, live) });
+
+    const error = await rejection(passflow.twoFactor.requestChallenge({ resend: true }));
+
+    expect(error).toBeInstanceOf(c.type);
+    expect(error).not.toBeInstanceOf(PassflowSendRefusedError);
+    const typed = error as PassflowSmsQuotaExceededError | PassflowSendLimitError;
+    expect(typed.id).toBe(c.id);
+    expect(typed.status).toBe(c.status);
+    expect(typed.challenge).toEqual(live);
+  });
+
+  test.each(refusals.filter((r) => r.status !== 429))(
+    'TEST-20 $status $id without challenge_id stays a plain PassflowError',
+    async (c) => {
+      const { passflow } = await pendingSignIn({
+        [CHALLENGE]: withBody(c.status, c.id, c.message, { suggested_method: 'email_otp', alternative_methods: ['totp'] }),
+      });
+
+      const error = await rejection(passflow.twoFactor.requestChallenge({}));
+
+      expect(error).toBeInstanceOf(PassflowError);
+      expect(error).not.toBeInstanceOf(PassflowSendRefusedError);
+      expect(error?.constructor).toBe(PassflowError);
+      expect((error as PassflowError).id).toBe(c.id);
+      expect((error as PassflowError).status).toBe(c.status);
+    },
+  );
+
+  test.each(refusals.filter((r) => r.status === 429))(
+    'TEST-21 429 $id without challenge_id still rejects with the raw AxiosError',
+    async (c) => {
+      const { passflow } = await pendingSignIn({ [CHALLENGE]: withBody(c.status, c.id, c.message, {}) });
+
+      const error = await rejection(passflow.twoFactor.requestChallenge({}));
+
+      expect((error as { isAxiosError?: boolean }).isAxiosError).toBe(true);
+      expect(error).not.toBeInstanceOf(PassflowError);
+    },
+  );
+
+  test('TEST-22 an empty challenge_id counts as none', async () => {
+    const { passflow } = await pendingSignIn({
+      [CHALLENGE]: withBody(402, 'error.sms.credit.empty', 'No credit.', { challenge_id: '' }),
+    });
+
+    const error = await rejection(passflow.twoFactor.requestChallenge({}));
+
+    expect(error?.constructor).toBe(PassflowError);
+  });
+
+  test('TEST-23 a challenge_id on a call that sends no code changes nothing', async () => {
+    const { passflow } = await pendingSignIn({
+      [VERIFY]: withBody(400, 'error.sms.number.invalid', 'Bad number.', live),
+    });
+
+    const error = await rejection(
+      passflow.twoFactor.verifyV2({ challenge_id: 'challenge-2', method: 'email_otp', response: '123456' }),
+    );
+
+    expect(error?.constructor).toBe(PassflowError);
+  });
+
+  test('TEST-24 a challenge_id on a marked call that is not a login-code send changes nothing', async () => {
+    const PUSH_STATUS = '/v2/auth/2fa/push/status';
+    const { passflow } = await pendingSignIn({
+      [PUSH_STATUS]: withBody(403, 'error.sms.country.not_allowed', 'Not here.', live),
+    });
+
+    const error = await rejection(passflow.twoFactor.pushStatus('challenge-2'));
+
+    expect(error?.constructor).toBe(PassflowError);
+    expect((error as PassflowError).id).toBe('error.sms.country.not_allowed');
   });
 });
 

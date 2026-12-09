@@ -141,12 +141,29 @@ A call that sends a code can be refused with 429. Two of those refusals reject a
 
 The calls that reject with them: `requestChallenge`, `switchToAlternative`,
 `startRecoveryCodesByCode`, `completeRecoveryCodesByCode`, `requestAddressChangeProof` and
-`updateProfile`. Any other 429 on these calls, and every 429 on any other call (`verifyV2` included),
-rejects as before: a POST with the raw axios error (`error.response.status`), not retried.
+`updateProfile`. Any other 429 on these calls without a `challenge_id` (see below), and every 429 on
+any other call (`verifyV2` included), rejects as before: a POST with the raw axios error (`error.response.status`), not retried.
 
 A refused login code (`requestChallenge`, `switchToAlternative`, a resend) also says how the sign-in
-goes on: both errors carry `challenge` (`TwoFactorSendRefusalChallenge`) when the 429 body has a
+goes on: both errors carry `challenge` (`TwoFactorSendRefusalChallenge`) when the body has a
 `challenge_id`, and `undefined` otherwise.
+
+On `requestChallenge` and `switchToAlternative` (a resend included), and on no other call, any
+other refused send whose body carries a `challenge_id`, whatever its status, rejects as
+`PassflowSendRefusedError`: a `PassflowError` subclass with the server's `id`, `status` and
+`message`, and `challenge` always set. The server answers these, among others:
+
+| id | Status | Meaning |
+|---|---|---|
+| `error.sms.number.invalid` | 400 | The phone number cannot take text messages. |
+| `error.sms.credit.empty` | 402 | No text credit is left. |
+| `error.sms.country.not_allowed` | 403 | Text messages to this country are not allowed. |
+| `error.sms.project.spend_cap` | 429 | The project's text spend cap is reached. |
+| `error.sms.project.daily_cap` | 429 | The project's daily text cap is reached. |
+| `error.rate_limit.unavailable` | 503 | The send limit could not be counted. |
+
+With a `challenge_id`, `PassflowSmsQuotaExceededError` and `PassflowSendLimitError` keep their own
+class at any status. A body without a `challenge_id` rejects as it did before.
 
 | Field | Meaning |
 |---|---|
@@ -155,19 +172,21 @@ goes on: both errors carry `challenge` (`TwoFactorSendRefusalChallenge`) when th
 | `alternative_methods` | The methods to switch to with `switchToAlternative`. Never the refused method; `undefined` when there are none. |
 
 ```typescript
-import { PassflowSendLimitError, PassflowSmsQuotaExceededError } from '@passflow/core';
+import { PassflowSendLimitError, PassflowSendRefusedError, PassflowSmsQuotaExceededError } from '@passflow/core';
 
 try {
   await passflow.twoFactor.requestChallenge({ resend: true });
 } catch (e) {
   if (e instanceof PassflowSendLimitError) showMessage(`Try again in ${e.retryAfter ?? 60} seconds.`);
   else if (e instanceof PassflowSmsQuotaExceededError) showMessage(e.message);
+  // Go on with e.challenge.challenge_id: switchToAlternative({ challenge_id, method }) with a picked method.
+  else if (e instanceof PassflowSendRefusedError) offerMethods(e.challenge);
   else throw e;
 }
 ```
 
-A 503 `error.rate_limit.unavailable` (the limit could not be counted, with `Retry-After`) stays a
-plain `PassflowError` with that id.
+A 503 `error.rate_limit.unavailable` (the limit could not be counted, with `Retry-After`) without a
+`challenge_id` stays a plain `PassflowError` with that id.
 
 ## Recovery codes for code users
 

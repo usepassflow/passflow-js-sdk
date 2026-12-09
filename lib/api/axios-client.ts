@@ -48,6 +48,7 @@ import {
   PassflowRecoveryCodesStepUpRequiredError,
   PassflowResponseError,
   PassflowSendLimitError,
+  PassflowSendRefusedError,
   PassflowSmsQuotaExceededError,
   RECOVERY_CODES_STEP_UP_REQUIRED_ERROR_ID,
   RequestMethod,
@@ -261,8 +262,11 @@ export const withOwnBearer = (token?: string): AxiosRequestConfig =>
 /** Config key marking a request whose 2FA send refusals reject as typed errors. Never sent on the wire. */
 const SEND_REFUSAL_MARKER = '__passflowSendRefusal';
 
-const hasSendRefusalMarker = (config: unknown): boolean =>
-  typeof config === 'object' && config !== null && (config as Record<string, unknown>)[SEND_REFUSAL_MARKER] === true;
+/** The marker's value on a login-code send (challenge, alternative). */
+const LOGIN_SEND = 'login';
+
+const sendRefusalMarker = (config: unknown): unknown =>
+  typeof config === 'object' && config !== null ? (config as Record<string, unknown>)[SEND_REFUSAL_MARKER] : undefined;
 
 /**
  * Request config for a call that sends the user a code: its 429 `error.2fa.sms.quota.exceeded` and
@@ -271,6 +275,14 @@ const hasSendRefusalMarker = (config: unknown): boolean =>
  */
 export const withSendRefusals = (config: AxiosRequestConfig = {}): AxiosRequestConfig =>
   ({ ...config, [SEND_REFUSAL_MARKER]: true }) as AxiosRequestConfig;
+
+/**
+ * `withSendRefusals` for a login-code send: on top, any error answer whose body carries a
+ * `challenge_id` rejects typed, whatever its status: those two ids with their own class, every other
+ * id as `PassflowSendRefusedError`.
+ */
+export const withLoginSendRefusals = (config: AxiosRequestConfig = {}): AxiosRequestConfig =>
+  ({ ...config, [SEND_REFUSAL_MARKER]: LOGIN_SEND }) as AxiosRequestConfig;
 
 /** Seconds from a `Retry-After` header: delta-seconds, or an HTTP date from now (never below 0). */
 const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefined => {
@@ -293,19 +305,23 @@ const refusalChallenge = (body: Record<string, unknown>): TwoFactorSendRefusalCh
   return challenge;
 };
 
-/** The typed error for a 2FA send refusal, or undefined for any other 429. */
-const sendRefusal = (e: AxiosError): PassflowError | undefined => {
+/**
+ * The typed error for a refused code send: a 429 with one of the two known ids, or, on a login-code
+ * send, any status with a `challenge_id` in the body. Undefined for anything else.
+ */
+const sendRefusal = (e: AxiosError, loginSend: boolean): PassflowError | undefined => {
   const data = e.response?.data;
   if (!hasPassflowError(data)) return undefined;
   const { error } = data as PassflowResponseError;
   const challenge = refusalChallenge(data as Record<string, unknown>);
+  if (!(loginSend && challenge) && e.response?.status !== HttpStatuses.tooManyRequests) return undefined;
   switch (error.id) {
     case TWO_FACTOR_SMS_QUOTA_EXCEEDED_ERROR_ID:
       return new PassflowSmsQuotaExceededError(error, { challenge });
     case TWO_FACTOR_SEND_LIMIT_ERROR_ID:
       return new PassflowSendLimitError(error, retryAfterSeconds(e.response), { challenge });
     default:
-      return undefined;
+      return loginSend && challenge ? new PassflowSendRefusedError(error, challenge) : undefined;
   }
 };
 
@@ -593,10 +609,13 @@ export class AxiosClient {
       }
     }
 
-    // Handle rate limiting with retry logic. A call that sends a code gets its send refusals typed.
+    // A call that sends a code gets its send refusals typed, whatever the status.
+    const marker = sendRefusalMarker(e.config);
+    const refusal = marker ? sendRefusal(e, marker === LOGIN_SEND) : undefined;
+    if (refusal) return Promise.reject(refusal);
+
+    // Handle rate limiting with retry logic.
     if (e.response?.status === HttpStatuses.tooManyRequests) {
-      const refusal = hasSendRefusalMarker(e.config) ? sendRefusal(e) : undefined;
-      if (refusal) return Promise.reject(refusal);
       return await this.handleRateLimitError(e);
     }
     return this.handleAxiosError(e);

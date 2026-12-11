@@ -67,6 +67,7 @@ import {
   type RefreshEmit,
   type RefreshEventMap,
   type RefreshTransport,
+  tokensOf,
 } from '../refresh/controller';
 import { localCoordination, type ResolvedCoordination } from '../refresh/resolve';
 import { StorageManager } from '../storage';
@@ -488,8 +489,8 @@ export class AuthService {
    * Applies a sign-in's tokens and starts a new session in the refresh controller.
    *
    * Every sign-in reaches the tokens through here: password, passwordless, passkey, federated,
-   * the 2FA code and recovery-code completion, PKCE completion, `joinInvitation` and tokens from a
-   * redirect (`applyTokens`). So this is where the controller learns of a new session (amendment
+   * the 2FA code and recovery-code completion, PKCE completion and tokens from a redirect
+   * (`applyTokens`). So this is where the controller learns of a new session (amendment
    * A1): a tab that signed out, or whose session ended, refreshes again on the new one.
    */
   private async processAuthResponse(response: PassflowAuthorizationResponse, scopes: string[]): Promise<void> {
@@ -499,8 +500,10 @@ export class AuthService {
 
   /**
    * Stores an authentication response: token storage, session state, CSRF token. In BFF mode it
-   * forwards the tokens to the BFF server first. Starts no session: a cookie-mode refresh applies
-   * its answer through here too. `replace` marks a new session: see `StorageManager.saveTokens()`.
+   * forwards the tokens to the BFF server first. Starts no session: a tenant join and a cookie-mode
+   * refresh apply their answers through here too. `replace` marks a new session: see
+   * `StorageManager.saveTokens()`; only a new session takes `scopes`, any other answer keeps the
+   * stored list.
    */
   private async applyAuthResponse(
     response: PassflowAuthorizationResponse,
@@ -532,9 +535,21 @@ export class AuthService {
 
     // Save tokens (conditional based on delivery mode)
     // In BFF mode, only ID token is saved locally
-    response.scopes = scopes;
+    // A new session takes the request's scopes; any other answer (a join, a cookie-mode refresh)
+    // keeps the stored ones: saveTokens leaves a list the answer does not name in place.
+    if (options?.replace) response.scopes = scopes;
     this.storageManager.saveTokens(response, this.tokenDeliveryManager.getMode(), options);
-    this.tokenCacheService.setTokensCache(response);
+    // A new session replaces the cache; any other answer is merged over what is stored, token
+    // field by token field (the refresh controller's rule), so a token the answer does not carry
+    // (the refresh token) and the stored scopes stay cached. Cookie and BFF mode store no scopes, so
+    // the cached list is kept there.
+    if (options?.replace) {
+      this.tokenCacheService.setTokensCache(response);
+    } else {
+      const merged = { ...(this.storageManager.getTokens() ?? {}), ...tokensOf(response, undefined) };
+      merged.scopes ??= this.tokenCacheService.getTokens()?.scopes;
+      this.tokenCacheService.setTokensCache(merged);
+    }
 
     // Store CSRF token if present (cookie mode)
     if (response.csrf_token) {
@@ -1643,7 +1658,10 @@ export class AuthService {
           if (response.csrf_token) this.storageManager.setCsrfToken(response.csrf_token);
           return;
         }
-        // Cookie mode: the id token and CSRF token, in the delivery mode the answer names.
+        // Cookie mode: the id token and CSRF token, in the delivery mode the answer names. Cookie
+        // storage holds no scopes, so the answer carries the configured ones for the cache the
+        // controller writes next.
+        response.scopes = this.scopes;
         await this.applyAuthResponse(response, this.scopes);
       },
       invalidate: () => {
@@ -1868,12 +1886,12 @@ export class AuthService {
   }
 
   /**
-   * Joins a tenant with an invitation and continues the session with the tokens the join issues.
-   *
-   * `join` posts the invitation; on a PKCE app it gets a code challenge, and the code the join
-   * answers with is exchanged with the verifier. An emailed-code step is returned as it is, with
-   * the verifier kept so `verifyEmailCode` finishes the join. Emits no event of its own beyond that
-   * step's `EmailVerificationRequired`, and reports no error: the caller does.
+   * Joins a tenant with an invitation and goes on with the same session: the join issues an access
+   * token (and an ID token with `openid`), never a refresh token, so the stored refresh token and
+   * scopes are kept and the refresh controller is not reset. On a PKCE app the code the join answers
+   * with is exchanged with the verifier. An emailed-code step is returned as it is, with the
+   * verifier kept; `verifyEmailCode` finishes it as a sign-in. Emits no event beyond that step's
+   * `EmailVerificationRequired`, and reports no error: the caller does.
    */
   async joinInvitation(
     join: (codeChallenge?: string) => Promise<PassflowAuthorizationResponse>,
@@ -1885,7 +1903,7 @@ export class AuthService {
       return answer;
     }
     const response = await this.exchangeCode(answer, pkce);
-    await this.processAuthResponse(response, scopes);
+    await this.applyAuthResponse(response, scopes);
     return response;
   }
 

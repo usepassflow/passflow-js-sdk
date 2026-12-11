@@ -247,6 +247,8 @@ Effects:
   broadcast, a storage event, the tab coming to the foreground, a storage poll every 1 s). With
   none it ends **this tab only** with `SessionExpired{successor_timeout}` and deletes nothing. So
   a revoked session ends tab by tab: each tab that needs a refresh sends once and ends 20 s later.
+  A refresh token issued before the server's token-format upgrade (no `scope` claim) is refused
+  with this id too and ends the same way: every user signs in again once, tab by tab.
 
 Overrides:
 
@@ -403,6 +405,8 @@ check on the answer's id token `sub`.
   under `/auth/`, the hosted session's calls, a call made with its own bearer, or a 401 that
   belongs to a step-up.
 - Cookie mode sends `AuthAPI.refreshToken('', scopes)`; the server reads the HttpOnly cookie.
+- The refresh body's `scopes` is the stored list, which is the sign-in's (a tenant join keeps it).
+  The server ignores it: a refresh keeps the scopes the session was granted at sign-in.
 - BFF mode (`tokenExchange.refreshUrl`) sends `POST refreshUrl` with `credentials: 'include'`. A
   non-OK answer becomes a `PassflowError` with the HTTP status and the body's `error.id` (or
   `error.http.<status>`), and is classified like any other answer. BFF without a `refreshUrl`

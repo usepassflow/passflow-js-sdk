@@ -274,7 +274,7 @@ function wireTokens(tokens: Tokens | undefined): WireTokens {
 }
 
 /** The token fields of an answer, with the scopes the request was sent with (as AuthService kept them). */
-function tokensOf(response: PassflowAuthorizationResponse, stored: Tokens | undefined): Tokens {
+export function tokensOf(response: PassflowAuthorizationResponse, stored: Tokens | undefined): Tokens {
   const tokens: Tokens = {};
   if (response.access_token) tokens.access_token = response.access_token;
   if (response.refresh_token) tokens.refresh_token = response.refresh_token;

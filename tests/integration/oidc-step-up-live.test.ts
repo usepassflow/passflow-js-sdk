@@ -21,7 +21,7 @@ import { createMockPlatform } from '../helpers/mock-platform';
 const url = process.env.INTEGRATION_TEST_PASSFLOW_URL?.replace(/\/+$/, '');
 const managementKey = process.env.INTEGRATION_TEST_MANAGEMENT_KEY ?? 'test-management-key';
 const REDIRECT = 'https://app.example.test/auth/landing';
-const SCOPES = ['id', 'offline', 'email', 'openid'];
+const SCOPES = ['openid', 'offline', 'email'];
 
 async function management(path: string, body: unknown): Promise<any> {
   const response = await fetch(`${url}/management${path}`, {

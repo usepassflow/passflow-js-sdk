@@ -3,7 +3,7 @@ import { AuthAPI } from '../../lib/api';
 import { StorageManager } from '../../lib/storage';
 import { type ErrorPayload, PassflowEvent } from '../../lib/store';
 import type { Tokens } from '../../lib/types';
-import { AUTH_RESPONSE, VALID_ID_TOKEN, VALID_TOKENS } from '../helpers/fixtures';
+import { AUTH_RESPONSE, TEST_CONFIG, VALID_ID_TOKEN, VALID_TOKENS } from '../helpers/fixtures';
 import { jwt } from '../refresh/jwt';
 import { createSdkWorld, endsOf, httpError, outage, type SdkWorld, type Tab } from '../refresh/sdk-tabs';
 
@@ -641,6 +641,8 @@ describe('REQ-6: Refresh in cookie and BFF mode (PFL-792)', () => {
       expect(b.of(PassflowEvent.Refresh).map((r) => r.source)).toEqual(['adopted']);
       expect(b.of(PassflowEvent.RefreshRecovered)).toEqual([{ since: 0, origin: 'other-tab' }]);
       expect(b.passflow.getCachedTokens()?.id_token).toBe(w.shared.items.get(ID_KEY));
+      // Cookie storage holds no scopes: the refreshed cache carries the configured ones.
+      expect(a.passflow.getCachedTokens()?.scopes).toEqual(TEST_CONFIG.scopes);
     });
 
     test('auth failures keep the session until the last strike; the third ends every tab and clears the id and CSRF tokens', async () => {

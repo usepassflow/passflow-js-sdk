@@ -98,7 +98,7 @@ import {
   PassflowStore,
   type PassflowSubscriber,
 } from './store';
-import { isTokenExpired, parseToken, TokenType } from './token';
+import { isTokenExpired, parseToken, sessionMembership, TokenType, type UserMembership } from './token';
 import { TokenDeliveryMode } from './token/delivery-manager';
 import { verifyUrlTokens } from './token/verify';
 import type { ParsedTokens, SessionParams, Tokens } from './types';
@@ -1099,6 +1099,24 @@ export class Passflow {
   }
 
   /**
+   * The signed-in user's tenant membership: from the ID token, else from the access token.
+   * Under the default scopes and claim lists the ID token carries `tenants`: it needs `openid` and a
+   * tenant scope (`tenant:all` names every tenant, `tenant:<id>` one). The access token carries it
+   * only when an app or resource claim list names `tenants`. `undefined` means neither token carries
+   * membership: the scopes or claim lists leave it out, or the user belongs to no tenant (the server
+   * omits an empty claim). Display data: the server authorizes every tenant call.
+   *
+   * @example
+   * ```typescript
+   * const tenants = passflow.getMembership()?.tenants ?? [];
+   * const admin = tenants.some((t) => t.roles.includes('admin'));
+   * ```
+   */
+  getMembership(): UserMembership | undefined {
+    return sessionMembership(this.tokenCacheService.getParsedTokens());
+  }
+
+  /**
    * Check if the cached tokens are expired.
    *
    * @returns True if tokens are expired, false otherwise
@@ -2015,7 +2033,7 @@ export class Passflow {
    *     email: 'user@example.com',
    *     relying_party_id: window.location.hostname,
    *     redirect_url: '',
-   *     scopes: ['id', 'offline', 'email', 'openid'],
+   *     scopes: ['openid', 'offline', 'email'],
    *   });
    *   console.log('Signed up with a security key', response.access_token);
    * } catch (error) {
@@ -2154,7 +2172,7 @@ export class Passflow {
    *   access_token: 'eyJhbGci...',
    *   refresh_token: 'eyJhbGci...',
    *   id_token: 'eyJhbGci...',
-   *   scopes: ['id', 'offline', 'email']
+   *   scopes: ['openid', 'offline', 'email']
    * });
    * ```
    */
@@ -2552,18 +2570,24 @@ export class Passflow {
 
   // Tenant methods delegated to TenantService
   /**
-   * Join a tenant invitation and save the tokens the join issues, like a sign-in.
+   * Join a tenant invitation and go on with the same session: the join issues an access token (and
+   * an ID token with `openid`); the stored refresh token and scopes are kept. `getMembership()`
+   * shows the new tenant when the join's answer carries an ID token with `tenants`; after a
+   * refresh, membership follows the sign-in's grant. A list without `openid` gets no ID token, so
+   * the stored one (and its membership) stays until the next refresh.
    *
    * On a PKCE app it sends a code challenge and exchanges the code the join answers with. An
-   * emailed-code answer (`isEmailVerificationStep`) is returned as it is; finish it with
-   * `verifyEmailCode`.
+   * emailed-code answer (`isEmailVerificationStep`) is returned as it is and resolves before any
+   * join: finish it with `verifyEmailCode`, which signs in, and the membership shows after that.
    * @param token The invitation token
-   * @param scopes Optional scopes to request
-   * @returns Promise with the new token pair, or the email verification step
+   * @param scopes Optional scopes to request. Left out, the join asks for the session's own scopes
+   *   (the list it signed in with), or the instance's scopes when none are stored.
+   * @returns Promise with the tokens the join issued, or the email verification step
    */
   async joinInvitation(token: string, scopes?: string[]): Promise<PassflowAuthorizationResponse> {
     try {
-      const sscopes = scopes ?? this.scopes;
+      const sscopes =
+        scopes ?? this.storageManager.getTokens()?.scopes ?? this.tokenCacheService.getTokens()?.scopes ?? this.scopes;
       return await this.authService.joinInvitation(
         (codeChallenge) => this.tenant.joinInvitation(token, sscopes, codeChallenge),
         sscopes,
@@ -2720,7 +2744,7 @@ export class Passflow {
    * ```typescript
    * const authUrl = passflow.authRedirectUrl({
    *   redirectUrl: window.location.origin + '/auth/callback',
-   *   scopes: ['id', 'email', 'offline']
+   *   scopes: ['openid', 'email', 'offline']
    * });
    * console.log('Auth URL:', authUrl);
    * // Use this URL for custom navigation logic

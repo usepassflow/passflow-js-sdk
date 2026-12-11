@@ -61,7 +61,7 @@ const answer = await passflow.securityKeyRegister({
   email: 'user@example.com',
   relying_party_id: window.location.hostname,
   redirect_url: '',
-  scopes: ['id', 'offline', 'email', 'openid'],
+  scopes: ['openid', 'offline', 'email'],
 });
 ```
 

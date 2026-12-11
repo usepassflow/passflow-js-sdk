@@ -148,23 +148,27 @@ describe('SDK mode: authorize URL and proof key record', () => {
     expect(url.searchParams.get('state')).toBe(slot.state);
   });
 
-  test.each([
-    ['id', ['id']],
-    ['oidc', ['oidc', 'email']],
-  ])('scopes with %s get openid added and a nonce, in the URL and the record', async (_name, asked) => {
+  test('a list without openid is sent as given: no openid added, no nonce', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client();
-    const { url, slot } = await startSdkSignIn(h, c, { scopes: asked });
-    const scopes = scopeSet(url);
-    for (const scope of asked) expect(scopes).toContain(scope);
-    expect(scopes).toContain('openid');
-    expect(scopes.filter((s) => s === 'openid')).toHaveLength(1);
-    expect(slot.scopes).toContain('openid');
+    const { url, slot } = await startSdkSignIn(h, c, { scopes: ['email'] });
+    expect(scopeSet(url)).toEqual(['email']);
+    expect(url.searchParams.has('nonce')).toBe(false);
+    expect(slot.nonce).toBeUndefined();
+    expect(slot.scopes).toEqual(['email']);
+  });
+
+  test('a list with openid is sent as given, with a nonce in the URL and the record', async () => {
+    const h = modeHarness(SDK_APP);
+    const c = h.client();
+    const { url, slot } = await startSdkSignIn(h, c, { scopes: ['openid', 'email'] });
+    expect(scopeSet(url)).toEqual(['openid', 'email']);
+    expect(slot.scopes).toEqual(['openid', 'email']);
     expect(slot.nonce).toEqual(expect.any(String));
     expect(url.searchParams.get('nonce')).toBe(slot.nonce);
   });
 
-  test('scopes without id, oidc or openid send no nonce and do not add openid', async () => {
+  test('scopes without openid send no nonce and do not add openid', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client();
     const { url, slot } = await startSdkSignIn(h, c, { scopes: ['email', 'offline'] });

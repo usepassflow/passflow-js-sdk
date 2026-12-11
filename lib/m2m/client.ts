@@ -485,7 +485,7 @@ export class M2MClient {
    * const token = await m2m.getToken();
    * const claims = m2m.parseToken(token.access_token);
    * console.log('Client ID:', claims.client_id);
-   * console.log('Scopes:', claims.scopes);
+   * console.log('Scopes:', claims.scope?.split(' '));
    * ```
    */
   parseToken(token: string): M2MTokenClaims {
@@ -502,16 +502,7 @@ export class M2MClient {
         throw new M2MTokenParseError('Invalid JWT format: missing payload');
       }
       const decoded = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-      const claims = JSON.parse(decoded);
-
-      // Ensure scopes is an array
-      if (claims.scopes && typeof claims.scopes === 'string') {
-        claims.scopes = claims.scopes.split(' ');
-      } else if (!claims.scopes) {
-        claims.scopes = [];
-      }
-
-      return claims as M2MTokenClaims;
+      return JSON.parse(decoded) as M2MTokenClaims;
     } catch (error) {
       if (error instanceof M2MTokenParseError) {
         throw error;

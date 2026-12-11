@@ -1,28 +1,56 @@
-import { RawUserMembership, UserMembership } from './membership';
+import type { TenantClaim, UserMembership } from './membership';
 
+/** The claims the SDK reads from an ID, access or refresh token. */
 export type Token = {
   aud: string[];
   exp: number;
   iat: number;
   iss: string;
-  jti: string;
+  /** Access and refresh tokens; an ID token has none. */
+  jti?: string;
   sub: string;
   /** Auth session the refresh lineage is anchored to; kept by every rotation of one sign-in. */
   sid?: string;
-  type: string;
+  /** `access`, `refresh`, `invite`, ...; an ID token has none. */
+  type?: string;
+  auth_time?: number;
+  acr?: string;
+  amr?: string[];
+  /** The access token's granted scopes, space separated. */
+  scope?: string;
+  client_id?: string;
   email?: string;
-  phonenumber?: string;
-  passflow_tm?: RawUserMembership;
+  email_verified?: boolean;
+  phone_number?: string;
+  phone_number_verified?: boolean;
+  given_name?: string;
+  family_name?: string;
+  preferred_username?: string;
+  /** Tenant membership as the server writes it. */
+  tenants?: TenantClaim[];
   payload?: unknown;
+  /** `tenants`, parsed. Never set on an invitation token. */
   membership?: UserMembership;
 };
 
+/** An invitation token. It keeps the server's older keyed membership claim. */
 export type InvitationToken = Token & {
   email: string;
   inviter_id: string;
   inviter_name: string;
   redirect_url: string;
   tenant_name: string;
+  passflow_tm?: Record<
+    string,
+    {
+      tenant_id: string;
+      tenant_name: string;
+      tenant_roles?: string[];
+      root_group_id: string;
+      groups: Record<string, string[]>;
+      group_names: Record<string, string>;
+    }
+  >;
 };
 
 /**

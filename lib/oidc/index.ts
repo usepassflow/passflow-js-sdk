@@ -1,5 +1,4 @@
 export {
-  effectiveOidcScopes,
   normaliseUrl,
   OIDC_SLOT_STORAGE_KEY,
   OIDC_SLOT_TIMEOUT_MS,

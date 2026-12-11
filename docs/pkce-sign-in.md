@@ -299,6 +299,12 @@ What the app's server does:
   in its HttpOnly cookies, replacing the old ones. Its later Passflow calls carry the level-2 token.
   Optionally it revokes the replaced refresh token, so the old session does not live on until it
   expires.
+- **Keep the refresh cookie only for a join.** A tenant join (`passflow.joinInvitation`) forwards the
+  join's answer to the same `callbackUrl` with an access token (and an ID token) but no
+  `refresh_token`. A missing `refresh_token` alone does not mark a join: a sign-in without `offline`
+  looks the same. The handler keeps the refresh cookie only when the new access token's `sid` equals
+  the `sid` of the session it already holds; it then replaces the access cookie and the session goes
+  on. Otherwise it stores the new tokens and clears the old refresh cookie.
 
 Limits:
 

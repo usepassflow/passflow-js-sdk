@@ -31,21 +31,21 @@ describe('M2MClient.parseToken()', () => {
       expect(claims.client_id).toBe('custom-client-123');
     });
 
-    it('should parse scopes claim as array', () => {
-      const jwt = createValidJWT({ scopes: ['read:users', 'write:posts'] });
+    it('returns the scope claim as issued, a space-separated string', () => {
+      const jwt = createValidJWT({ scope: 'read:users write:posts' });
       const claims = client.parseToken(jwt);
 
-      expect(Array.isArray(claims.scopes)).toBe(true);
-      expect(claims.scopes).toEqual(['read:users', 'write:posts']);
+      expect(claims.scope).toBe('read:users write:posts');
     });
 
-    it('should convert scopes string to array', () => {
-      // Create JWT with scopes as a space-separated string
-      const jwt = createValidJWT({ scopes: 'read:users write:posts' as unknown as string[] });
-      const claims = client.parseToken(jwt);
+    it('reads a client-credentials token with scope and no scopes claim', () => {
+      const payload = Buffer.from(
+        JSON.stringify({ sub: TEST_CLIENT_ID, client_id: TEST_CLIENT_ID, type: 'm2m', scope: 'read write' }),
+      ).toString('base64url');
+      const claims = client.parseToken(`eyJhbGciOiJIUzI1NiJ9.${payload}.signature`);
 
-      expect(Array.isArray(claims.scopes)).toBe(true);
-      expect(claims.scopes).toEqual(['read:users', 'write:posts']);
+      expect(claims.scope).toBe('read write');
+      expect('scopes' in claims).toBe(false);
     });
 
     it('should parse tenant_id when present', () => {
@@ -100,7 +100,7 @@ describe('M2MClient.parseToken()', () => {
         type: 'm2m',
         client_id: 'client-xyz',
         tenant_id: 'tenant-789',
-        scopes: ['admin:all', 'read:users'],
+        scope: 'admin:all read:users',
       };
 
       const jwt = createValidJWT(customClaims);
@@ -115,7 +115,7 @@ describe('M2MClient.parseToken()', () => {
       expect(claims.type).toBe(customClaims.type);
       expect(claims.client_id).toBe(customClaims.client_id);
       expect(claims.tenant_id).toBe(customClaims.tenant_id);
-      expect(claims.scopes).toEqual(customClaims.scopes);
+      expect(claims.scope).toBe(customClaims.scope);
     });
   });
 
@@ -188,15 +188,7 @@ describe('M2MClient.parseToken()', () => {
   });
 
   describe('Edge Cases', () => {
-    it('should handle empty scopes array', () => {
-      const jwt = createValidJWT({ scopes: [] });
-      const claims = client.parseToken(jwt);
-
-      expect(Array.isArray(claims.scopes)).toBe(true);
-      expect(claims.scopes).toEqual([]);
-    });
-
-    it('should handle missing scopes claim', () => {
+    it('leaves scope undefined when the token has none', () => {
       const claimsWithoutScopes = {
         iss: TEST_URL,
         sub: TEST_CLIENT_ID,
@@ -211,7 +203,8 @@ describe('M2MClient.parseToken()', () => {
       const jwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.signature`;
 
       const claims = client.parseToken(jwt);
-      expect(claims.scopes).toEqual([]);
+      expect(claims.scope).toBeUndefined();
+      expect('scopes' in claims).toBe(false);
     });
 
     it('should handle missing optional claims gracefully', () => {
@@ -223,7 +216,7 @@ describe('M2MClient.parseToken()', () => {
         exp: Math.floor(Date.now() / 1000) + 3600,
         type: 'm2m',
         client_id: TEST_CLIENT_ID,
-        scopes: TEST_SCOPES,
+        scope: TEST_SCOPES.join(' '),
       };
 
       const payload = Buffer.from(JSON.stringify(minimalClaims)).toString('base64url');
@@ -257,40 +250,30 @@ describe('M2MClient.parseToken()', () => {
 
     it('should handle base64url with padding characters (=) if present', () => {
       // Some JWT implementations might add padding, parseToken should handle it
-      const payload = Buffer.from(JSON.stringify({ sub: 'test', scopes: ['read'] })).toString('base64');
+      const payload = Buffer.from(JSON.stringify({ sub: 'test', scope: 'read' })).toString('base64');
       const jwt = `eyJhbGciOiJIUzI1NiJ9.${payload}.signature`;
 
       const claims = client.parseToken(jwt);
       expect(claims.sub).toBe('test');
-      expect(claims.scopes).toEqual(['read']);
+      expect(claims.scope).toBe('read');
     });
 
-    it('should handle whitespace-only scopes string', () => {
-      const jwt = createValidJWT({ scopes: '   ' as unknown as string[] });
+    it('should handle a single scope', () => {
+      const jwt = createValidJWT({ scope: 'read:users' });
       const claims = client.parseToken(jwt);
 
-      // Should split and filter empty strings
-      expect(Array.isArray(claims.scopes)).toBe(true);
-      // Split by space creates empty strings which remain in array
-      expect(claims.scopes.length).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should handle scopes with single scope', () => {
-      const jwt = createValidJWT({ scopes: 'read:users' as unknown as string[] });
-      const claims = client.parseToken(jwt);
-
-      expect(Array.isArray(claims.scopes)).toBe(true);
-      expect(claims.scopes).toEqual(['read:users']);
+      expect(claims.scope).toBe('read:users');
     });
 
     it('should handle very long JWT', () => {
       const longScopes = Array.from({ length: 100 }, (_, i) => `scope:${i}`);
-      const jwt = createValidJWT({ scopes: longScopes });
+      const jwt = createValidJWT({ scope: longScopes.join(' ') });
       const claims = client.parseToken(jwt);
 
-      expect(claims.scopes).toHaveLength(100);
-      expect(claims.scopes[0]).toBe('scope:0');
-      expect(claims.scopes[99]).toBe('scope:99');
+      const granted = claims.scope?.split(' ') ?? [];
+      expect(granted).toHaveLength(100);
+      expect(granted[0]).toBe('scope:0');
+      expect(granted[99]).toBe('scope:99');
     });
 
     it('should handle special characters in string values', () => {
@@ -307,13 +290,12 @@ describe('M2MClient.parseToken()', () => {
     it('should handle ASCII special characters in claims', () => {
       const jwt = createValidJWT({
         sub: 'client-with-dashes_and_underscores',
-        scopes: ['read:users', 'write:posts'],
+        scope: 'read:users write:posts',
       });
       const claims = client.parseToken(jwt);
 
       expect(claims.sub).toBe('client-with-dashes_and_underscores');
-      expect(claims.scopes).toContain('read:users');
-      expect(claims.scopes).toContain('write:posts');
+      expect(claims.scope).toBe('read:users write:posts');
     });
   });
 
@@ -329,7 +311,7 @@ describe('M2MClient.parseToken()', () => {
       const _iat: number = claims.iat;
       const _exp: number = claims.exp;
       const _clientId: string = claims.client_id;
-      const _scopes: string[] = claims.scopes;
+      const _scope: string | undefined = claims.scope;
       const _type: 'm2m' = claims.type;
 
       // Optional fields
@@ -342,7 +324,7 @@ describe('M2MClient.parseToken()', () => {
       expect(_iat).toBeDefined();
       expect(_exp).toBeDefined();
       expect(_clientId).toBeDefined();
-      expect(_scopes).toBeDefined();
+      expect(_scope).toBeDefined();
       expect(_type).toBeDefined();
       expect(_jti).toBeDefined();
       expect(_tenantId).toBeUndefined();

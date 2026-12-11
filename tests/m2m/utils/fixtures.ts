@@ -46,7 +46,7 @@ export function createValidJWT(claims?: Partial<M2MTokenClaims>): string {
     jti: 'test-jwt-id-123',
     type: 'm2m',
     client_id: TEST_CLIENT_ID,
-    scopes: TEST_SCOPES,
+    scope: TEST_SCOPES.join(' '),
     ...claims,
   };
 
@@ -80,7 +80,7 @@ export function createExpiredToken(overrides?: Partial<M2MTokenResponse>): M2MTo
     jti: 'expired-jwt-123',
     type: 'm2m',
     client_id: TEST_CLIENT_ID,
-    scopes: TEST_SCOPES,
+    scope: TEST_SCOPES.join(' '),
   })}.${SIGNATURE}`;
 
   return {
@@ -124,7 +124,7 @@ export const EXPIRED_M2M_TOKEN = `${JWT_HEADER}.${createJwtPayload({
   jti: 'expired-jwt-123',
   type: 'm2m',
   client_id: TEST_CLIENT_ID,
-  scopes: TEST_SCOPES,
+  scope: TEST_SCOPES.join(' '),
 })}.${SIGNATURE}`;
 
 /**
@@ -171,7 +171,7 @@ export const TOKEN_RESPONSE_NO_SCOPE: M2MTokenResponse = {
  * Token response with different scopes
  */
 export const TOKEN_RESPONSE_CUSTOM_SCOPES: M2MTokenResponse = {
-  access_token: createValidJWT({ scopes: ['custom:read', 'custom:write'] }),
+  access_token: createValidJWT({ scope: 'custom:read custom:write' }),
   token_type: 'Bearer',
   expires_in: 7200,
   scope: 'custom:read custom:write',
@@ -218,7 +218,7 @@ export const VALID_M2M_CLAIMS: M2MTokenClaims = {
   jti: 'test-jwt-id-123',
   type: 'm2m',
   client_id: TEST_CLIENT_ID,
-  scopes: TEST_SCOPES,
+  scope: TEST_SCOPES.join(' '),
 };
 
 /**

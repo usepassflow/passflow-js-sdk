@@ -6,12 +6,15 @@ import { TEST_CONFIG, VALID_ACCESS_TOKEN, VALID_TOKENS } from '../helpers/fixtur
 import { jwt } from '../refresh/jwt';
 
 const warning =
-  "[passflow] The access token has no tenant membership (no passflow_tm claim): the sign-in did not ask for the tenant scope. Add 'access:tenant:all' to your scopes (for example PassflowProvider `scopes`) and sign in again. A token refresh keeps the old scopes, so refreshing does not fix this.";
+  "[passflow] The session was not granted tenant membership: the access token's scope has no 'openid' or no tenant scope. Add 'openid' and 'tenant:all' to your scopes (for example PassflowProvider `scopes`) and sign in again. A token refresh keeps the sign-in's scopes, so refreshing does not fix this.";
 
 const details = { tenant_id: 'acme', tenant_name: 'Acme', groups: [], roles: [], users_in_groups: [] };
 const created = { id: 'acme', name: 'Acme' };
 const membership = { acme: { tenant_id: 'acme', tenant_name: 'Acme', groups: {}, group_names: {} } };
+// VALID_ACCESS_TOKEN has no `scope` and no `tenants` claim: granted nothing.
 const missingClaim = () => VALID_ACCESS_TOKEN;
+const accessToken = (claims: Record<string, unknown>) => () =>
+  jwt({ sub: 'user-123', exp: 4102444800, type: 'access', ...claims });
 
 function fixture(reader?: () => string | undefined) {
   const warn = vi.fn();
@@ -55,10 +58,29 @@ describe('tenant scope warning', () => {
   });
 
   test.each([
-    { name: 'empty', claim: {} },
-    { name: 'populated', claim: membership },
-  ])('REQ-3: $name membership is present and never warns', async ({ claim }) => {
-    const { service, warn } = fixture(() => jwt({ sub: 'user-123', exp: 4102444800, type: 'access', passflow_tm: claim }));
+    { name: 'no openid, no tenant scope', scope: 'offline email' },
+    { name: 'no tenant scope', scope: 'openid offline' },
+    { name: 'no openid', scope: 'offline tenant:all' },
+    { name: 'the bare tenant scope', scope: 'openid tenant' },
+    { name: 'a bare tenant: prefix', scope: 'openid tenant:' },
+    { name: 'no scope claim', scope: undefined },
+  ])('warns once when the granted scope has $name', async ({ scope }) => {
+    const { service, warn } = fixture(accessToken(scope === undefined ? {} : { scope }));
+    await service.getTenantDetails('acme');
+    await service.getUserTenantMembership();
+    expect(warn.mock.calls).toEqual([[warning]]);
+  });
+
+  test.each([
+    { name: 'openid and tenant:all, no tenants claim (a user with no tenant)', claims: { scope: 'openid offline tenant:all' } },
+    { name: 'openid and tenant:<id>', claims: { scope: 'openid tenant:t1' } },
+    {
+      name: 'a tenants claim from an app claim list, no tenant scope',
+      claims: { scope: 'offline', tenants: [{ id: 't1', name: 'T1', roles: [], groups: [] }] },
+    },
+    { name: 'an empty tenants claim and no scope', claims: { tenants: [] } },
+  ])('never warns with $name', async ({ claims }) => {
+    const { service, warn } = fixture(accessToken(claims));
     for (const { call } of tenantCalls) await call(service);
     expect(warn).not.toHaveBeenCalled();
   });
@@ -110,7 +132,7 @@ describe('tenant scope warning', () => {
     expect(warn.mock.calls).toEqual([[warning]]);
   });
 
-  test('REQ-1 REQ-2 REQ-7: Passflow.tenant warns once after a missing-claim token enters storage', async () => {
+  test('REQ-1 REQ-2 REQ-7: Passflow.tenant warns once after a token granted no tenant scope enters storage', async () => {
     localStorage.clear();
     vi.spyOn(TenantAPI.prototype, 'getTenantDetails').mockResolvedValue(details);
     const passflow = new Passflow(TEST_CONFIG);

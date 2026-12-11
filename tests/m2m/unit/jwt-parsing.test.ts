@@ -42,7 +42,8 @@ describe('M2MClient.parseToken()', () => {
       const payload = Buffer.from(
         JSON.stringify({ sub: TEST_CLIENT_ID, client_id: TEST_CLIENT_ID, type: 'm2m', scope: 'read write' }),
       ).toString('base64url');
-      const claims = client.parseToken(`eyJhbGciOiJIUzI1NiJ9.${payload}.signature`);
+      const header = Buffer.from(JSON.stringify({ alg: 'HS256' })).toString('base64url');
+      const claims = client.parseToken(`${header}.${payload}.signature`);
 
       expect(claims.scope).toBe('read write');
       expect('scopes' in claims).toBe(false);

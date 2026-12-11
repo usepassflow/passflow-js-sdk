@@ -39,7 +39,7 @@ function device(appId: string, prefix: string): Passflow {
     keyStoragePrefix: prefix,
     parseQueryParams: false,
     refreshCoordination: 'none',
-    scopes: ['id', 'offline', 'email', 'openid'],
+    scopes: ['openid', 'offline', 'email'],
   });
 }
 

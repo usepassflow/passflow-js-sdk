@@ -2,6 +2,51 @@
 
 ## Changelog
 
+### Version 0.56.0
+
+Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).
+Breaking: every user signs in again once the server is upgraded, because the server refuses refresh
+tokens issued before it with `error.token.blocked`. The SDK treats that as a used refresh token: an
+`Error` event, a wait of up to 20 s for another tab's successor, then `SessionExpired` with reason
+`successor_timeout` in that tab only (no `SignOut`, no strikes). Send the user to sign in from
+your `SessionExpired` handler.
+
+- Changed: `DEFAULT_SCOPES` is `['openid', 'offline', 'email', 'profile', 'tenant:all']` and
+  `MINIMAL_DEFAULT_SCOPES` is `['openid', 'offline']`. The server refuses `id`, `access:*`, `claim:*`
+  and `2fa_setup` (400 `error.api.scope.removed`, OIDC `invalid_scope`); `tenant`, `oidc` and `basic`
+  release nothing. Replace them in your own scope lists.
+- Changed: the OIDC redirect sends the scopes as given; `id` and `oidc` no longer add `openid`.
+- Changed: `Token` uses the standard claim names: `phone_number` (was `phonenumber`), and adds
+  `given_name`, `family_name`, `preferred_username`, `email_verified`, `phone_number_verified`,
+  `scope`, `client_id`, `acr`, `amr`, `auth_time`. `jti` and `type` are optional (an ID token has
+  neither). Profile claims are in the ID token, not the access token.
+- Changed: tenant membership comes from the `tenants` claim. `Token.passflow_tm` is gone (an
+  `InvitationToken` keeps it); `RawUserMembership` is replaced by `TenantClaim`
+  (`{ id, name, roles, groups: [{ id, name, roles }] }`); `TenantMembership` is
+  `{ tenant, roles, groups }`, `roles` being the root group's roles, `groups` leaving the root group
+  out; `tenantRoles` is gone.
+- Added: `passflow.getMembership()`, the session's membership: the ID token's, else the access
+  token's. The access token carries `tenants` only when an app or resource claim list names it, so
+  `getParsedTokens()?.access_token?.membership` is usually empty now.
+- Changed: `joinInvitation` keeps the session. The join issues an access token (and an ID token with
+  `openid`) and no refresh token; the stored refresh token and scope list are kept, and a refresh
+  after the join issues from the new membership. A join finished with an emailed code is a sign-in,
+  as before. In BFF mode the `callbackUrl` body of a join has no `refresh_token`: keep the refresh
+  cookie only when the new access token's `sid` equals the session you hold.
+- Changed: the tenant warning checks the stored access token: it warns when the token carries no
+  `tenants` claim and its granted scopes (the `scope` claim) lack `openid` or a tenant scope, and
+  says to ask for `openid` and `tenant:all` and sign in again. A user with no tenant and those scopes
+  is not warned. Cookie and BFF modes store no access token and do not warn, as before.
+- Changed: `M2MTokenClaims.scope` (space-separated string, optional) replaces `scopes: string[]`;
+  `M2MClient.parseToken` returns the claims as issued.
+- Changed: passkey and security-key registration (`passkeyRegister`, `securityKeyRegister`,
+  `addUserPasskey`, `addUserSecurityKey`) pass the server's `publicKey.user.id` to the authenticator
+  unchanged; the server sends it as base64url. The user handle bytes are the same as before, so
+  passkeys registered with an earlier SDK keep signing in. Don't use an earlier SDK against this
+  server: it encodes `user.id` a second time and registers a passkey that never signs in.
+- Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
+  as a prerelease; `X.Y.Z` goes to `latest`.
+
 ### Version 0.55.0
 
 Works with every Passflow server; a server that sends no `challenge_id` with a refused send gets the
@@ -918,7 +963,7 @@ const simplePasskeyRegister = async () => {
     await passflow.passkeyRegister({
       relying_party_id: window.location.hostname,
       redirect_url: window.location.origin,
-      scopes: ["id", "offline"],
+      scopes: ["openid", "offline"],
     });
     console.log("Passkey registered");
   } catch (error) {
@@ -1004,15 +1049,7 @@ import { Passflow } from "@passflow/core";
 const passflow = new Passflow({
   url: "https://auth.passflow.cloud", // or your custom URL
   appId: "your-app-id",
-  scopes: [
-    "id",
-    "offline",
-    "tenant",
-    "email",
-    "oidc",
-    "openid",
-    "access:tenant:all",
-  ], // optional, these are the defaults
+  scopes: ["openid", "offline", "email", "profile", "tenant:all"], // optional, these are the defaults
   createTenantForNewUser: false, // optional
   parseQueryParams: true, // optional, will parse tokens from URL query params
   keyStoragePrefix: "myapp", // optional, prefix for localStorage keys
@@ -1078,10 +1115,10 @@ if (!passflow.isAuthenticated()) {
   - `options.state` is Simple-only: in SDK mode the SDK generates `state` itself and does not send yours.
   - The default `redirectUrl` is the page's origin and pathname, because the redirect URI must match a
     registered one exactly. A deep link passes an explicit, registered `redirectUrl`.
-  - `openid` is added to the scopes when they include `id` or `oidc`, so an ID token is issued. That ID
-    token is the slim OIDC one (`sub`, `iss`, `aud`, `exp`, `iat`, `nonce`, `at_hash`, `auth_time`, `amr`, `acr`);
-    profile claims come from the access token and `/userinfo`. After a refresh the token pair has the
-    same shape as one from `/auth/login`.
+  - The scopes are sent as given. An ID token is issued only when they include `openid`; it carries the
+    profile claims the scopes release (`email`, `profile`) and, with `tenant:all`, the `tenants` claim.
+    The access token carries neither unless an app or resource claim list names them. After a refresh
+    the tokens have the same shape as ones from `/auth/login`.
   - The app must be a public client (type SPA). An app whose settings report `public_client: false`
     is refused before any redirect with code `CONFIDENTIAL_CLIENT` and a message naming the fix.
   - The page must be a secure context (https or localhost) and sessionStorage must be writable;
@@ -1103,7 +1140,7 @@ const signIn = async () => {
     const response = await passflow.signIn({
       email: "user@example.com",
       password: "password123",
-      scopes: ["id", "offline", "tenant", "email"], // optional
+      scopes: ["openid", "offline", "email"], // optional
     });
     console.log("Signed in successfully", response);
   } catch (error) {
@@ -1126,7 +1163,7 @@ const signUp = async () => {
         family_name: "Doe",
         // Additional optional user fields
       },
-      scopes: ["id", "offline", "tenant", "email"], // optional
+      scopes: ["openid", "offline", "email"], // optional
       create_tenant: true, // optional
     });
     console.log("Registered successfully", response);
@@ -1219,14 +1256,14 @@ and the device B screen: [docs/pkce-sign-in.md](docs/pkce-sign-in.md).
 passflow.federatedAuthWithPopup(
   "google", // or 'facebook'
   "https://yourapp.com/auth/callback",
-  ["id", "offline", "tenant", "email"] // optional scopes
+  ["openid", "offline", "email"] // optional scopes
 );
 
 // Sign in with a provider using redirect
 passflow.federatedAuthWithRedirect(
   "google", // or 'facebook'
   "https://yourapp.com/auth/callback",
-  ["id", "offline", "tenant", "email"] // optional scopes
+  ["openid", "offline", "email"] // optional scopes
 );
 ```
 
@@ -1283,7 +1320,7 @@ const registerPasskey = async () => {
       passkey_username: "user@example.com",
       relying_party_id: window.location.hostname,
       redirect_url: "https://yourapp.com/auth/callback",
-      scopes: ["id", "offline", "tenant", "email"], // optional
+      scopes: ["openid", "offline", "email"], // optional
     });
     console.log("Passkey registered successfully", response);
   } catch (error) {
@@ -1296,7 +1333,7 @@ const authenticateWithPasskey = async () => {
   try {
     const response = await passflow.passkeyAuthenticate({
       relying_party_id: window.location.hostname,
-      scopes: ["id", "offline", "tenant", "email"], // optional
+      scopes: ["openid", "offline", "email"], // optional
     });
     console.log("Passkey authentication successful", response);
   } catch (error) {
@@ -1571,6 +1608,9 @@ const tokens = passflow.getCachedTokens();
 // Get parsed tokens (decoded JWT payload)
 const parsedTokens = passflow.getParsedTokens();
 
+// Tenant membership, from the ID token (or the access token when an app claim list names `tenants`)
+const tenants = passflow.getMembership()?.tenants ?? [];
+
 // Manually refresh token
 const refreshToken = async () => {
   try {
@@ -1722,7 +1762,7 @@ const createTenant = async () => {
   }
 };
 
-// Join a tenant via invitation
+// Join a tenant via invitation: the session goes on with the same refresh token
 const joinTenant = async (invitationToken) => {
   try {
     const response = await passflow.joinInvitation(invitationToken);
@@ -1943,7 +1983,9 @@ Configuration options:
 
 - `url`: The URL of the Passflow service (default: 'https://auth.passflow.cloud')
 - `appId`: Your application ID
-- `scopes`: Token scopes to request (default: ['id', 'offline', 'tenant', 'email', 'oidc', 'openid', 'access:tenant:all'])
+- `scopes`: Token scopes to request (default: ['openid', 'offline', 'email', 'profile', 'tenant:all']).
+  The ID token carries profile claims (`name`, `given_name`, `family_name`, `picture` and the
+  like) only with `profile`: an app that passes its own list without `profile` gets none.
 - `createTenantForNewUser`: Whether to create a tenant for new users (default: false)
 - `parseQueryParams`: Whether to parse tokens from URL query parameters (default: false)
 - `deferFederatedLanding`: Leave a federated `?code=` landing to `completeFederatedLanding()` (default: false)
@@ -1984,6 +2026,7 @@ Configuration options:
 | `isAuthenticated()`        | Check if user is authenticated |
 | `getCachedTokens()`        | Get current tokens             |
 | `getParsedTokens()`        | Get parsed tokens              |
+| `getMembership()`          | Get the session's tenant membership |
 | `refreshToken()`           | Refresh the access token       |
 | `setTokens(tokens)`        | Replace the stored tokens      |
 | `handleTokensRedirect()`   | Handle tokens from redirect    |
@@ -2079,13 +2122,25 @@ type Token = {
   exp: number;
   iat: number;
   iss: string;
-  jti: string;
+  jti?: string; // access and refresh tokens; an ID token has none
   sub: string;
-  type: string;
+  sid?: string;
+  type?: string; // `access`, `refresh`, `invite`, ...; an ID token has none
+  auth_time?: number;
+  acr?: string;
+  amr?: string[];
+  scope?: string; // the access token's granted scopes, space separated
+  client_id?: string;
   email?: string;
-  passflow_tm?: RawUserMembership;
+  email_verified?: boolean;
+  phone_number?: string;
+  phone_number_verified?: boolean;
+  given_name?: string;
+  family_name?: string;
+  preferred_username?: string;
+  tenants?: TenantClaim[];
   payload?: unknown;
-  membership?: UserMembership;
+  membership?: UserMembership; // `tenants`, parsed
 };
 ```
 
@@ -2117,8 +2172,22 @@ type PassflowSignUpPayload = {
 
 ```typescript
 type UserMembership = {
-  raw: RawUserMembership;
+  raw: TenantClaim[]; // the `tenants` claim as read
   tenants: TenantMembership[];
+};
+
+type TenantMembership = {
+  tenant: { id: string; name: string };
+  roles: string[]; // the roles of the tenant's root group
+  groups: { group: { id: string; name: string }; roles: string[] }[]; // the root group left out
+};
+
+// The `tenants` claim, one entry per tenant
+type TenantClaim = {
+  id: string;
+  name: string;
+  roles: string[];
+  groups: { id: string; name: string; roles: string[] }[];
 };
 ```
 
@@ -2265,7 +2334,7 @@ document
         passkey_username: email,
         relying_party_id: window.location.hostname,
         redirect_url: window.location.origin,
-        scopes: ["id", "offline", "tenant", "email"],
+        scopes: ["openid", "offline", "email"],
       });
 
       alert("Passkey registered successfully!");
@@ -2294,7 +2363,7 @@ document
 
 ### Multi-tenant Application
 
-`getParsedTokens()` returns every tenant the user belongs to in `access_token.membership.tenants`, and your app chooses which one to use.
+`getMembership()` returns the tenants the session's tokens name, and your app chooses which one to use. Each entry has `tenant`, `roles` (the root group's roles) and `groups`. The ID token carries `tenants` when the scopes include `openid` and a tenant scope (`tenant:all` names every tenant the user belongs to, `tenant:<id>` one) and the app's ID-token claim list is the default. The access token carries it only when an app or resource claim list names `tenants`. `undefined` means neither token carries membership, which is also the answer for a user in no tenant (the server omits an empty claim); it does not by itself mean the user has no tenant.
 
 ```javascript
 import { Passflow, PassflowEvent } from "@passflow/core";
@@ -2307,9 +2376,9 @@ const passflow = new Passflow({
 // The tenant this app works in
 let currentTenant;
 
-// Every tenant the user belongs to, from the parsed access token
+// Every tenant the user belongs to
 function getTenants() {
-  return passflow.getParsedTokens()?.access_token?.membership?.tenants ?? [];
+  return passflow.getMembership()?.tenants ?? [];
 }
 
 // Your app chooses the tenant. This example takes the first one.
@@ -2390,6 +2459,9 @@ function updateTenantUI() {
     currentTenant.tenant.name;
   document.getElementById("tenant-id-display").textContent =
     currentTenant.tenant.id;
+  // The user's roles in the tenant's root group, for display: the server authorizes every call
+  document.getElementById("tenant-roles-display").textContent =
+    currentTenant.roles.join(", ");
   document.getElementById("tenant-section").style.display = "block";
   document.getElementById("create-tenant-section").style.display = "none";
 }

@@ -31,10 +31,12 @@ import {
   SDK_VERSION,
   SETTINGS_MASKED_VALUE_UNKNOWN_ERROR_ID,
   type SessionExpiredReason,
+  type TenantClaim,
   type Token,
   TokenDeliveryMode,
   type UpgradeChallenge,
   UpgradeCommitInterruptedError,
+  type UserMembership,
 } from '@passflow/core';
 
 const config: PassflowConfig = { appId: 'app', url: 'https://example.com' };
@@ -45,6 +47,12 @@ export const m2m: M2MClient = new M2MClient(m2mConfig);
 export const sub: PassflowSubscriber = { onAuthChange: () => undefined };
 export const ev: PassflowEvent = PassflowEvent.SignIn;
 export const tok = null as Token | null;
+export const claim: TenantClaim = { id: 't', name: 'T', roles: ['admin'], groups: [{ id: 'g', name: 'G', roles: [] }] };
+export const tenantsClaim: TenantClaim[] | undefined = tok?.tenants;
+export const phone: string | undefined = tok?.phone_number;
+export const m2mScope: string | undefined = m2m.parseToken('a.b.c').scope;
+export const membership: UserMembership | undefined = pf.getMembership();
+export const rootRoles: string[] | undefined = membership?.tenants[0]?.roles;
 export const ch: UpgradeChallenge | undefined = parseUpgradeChallenge(401, () => null);
 export const v: string = SDK_VERSION;
 

@@ -20,7 +20,7 @@ import { totp } from '../helpers/totp';
 
 const url = process.env.INTEGRATION_TEST_DEVICE_KEY_URL;
 const managementKey = process.env.INTEGRATION_TEST_MANAGEMENT_KEY ?? 'test-management-key';
-const SCOPES = ['id', 'offline', 'email', 'openid'];
+const SCOPES = ['openid', 'offline', 'email'];
 
 async function createPasswordApp(): Promise<string> {
   const response = await fetch(`${url}/management/apps/`, {

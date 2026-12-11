@@ -16,7 +16,7 @@ export type OidcSlot = {
   nonce?: string;
   clientId: string;
   redirectUri: string;
-  /** The scope list sent to `/oidc/authorize`, after `openid` was added. */
+  /** The scope list sent to `/oidc/authorize`, as given. */
   scopes: string[];
   expiresAt: number;
 };
@@ -34,10 +34,6 @@ export const normaliseUrl = (value: string): string => {
     return value;
   }
 };
-
-/** The scopes sent: the list as given, plus `openid` when it asks for `id` or `oidc`, so an ID token is issued. */
-export const effectiveOidcScopes = (scopes: string[]): string[] =>
-  !scopes.includes('openid') && (scopes.includes('id') || scopes.includes('oidc')) ? [...scopes, 'openid'] : [...scopes];
 
 /**
  * Builds the slot and the authorize URL, and writes the slot. Nothing navigates here.
@@ -62,7 +58,7 @@ export const startOidcAuthorization = async (options: {
     );
   }
 
-  const scopes = effectiveOidcScopes(options.scopes);
+  const scopes = [...options.scopes];
   const pkce = await createPkcePair();
   const slot: OidcSlot = {
     verifier: pkce.verifier,

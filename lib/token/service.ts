@@ -111,6 +111,6 @@ export function parseToken(tokenString: string): Token {
 
   const parsedToken = JSON.parse(jsonPayload) as Token;
   parsedToken.membership =
-    parsedToken.passflow_tm && parsedToken.type !== 'invite' ? parseMembership(parsedToken.passflow_tm) : undefined;
+    Array.isArray(parsedToken.tenants) && parsedToken.type !== 'invite' ? parseMembership(parsedToken.tenants) : undefined;
   return parsedToken;
 }

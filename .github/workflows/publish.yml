@@ -12,6 +12,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      dist-tag: ${{ steps.dist-tag.outputs.tag }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +42,23 @@ jobs:
       - name: Verify tag matches package version
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
 
+      # X.Y.Z goes out as `latest`, X.Y.Z-rc.N as `rc`; anything else is refused before tests run,
+      # so a prerelease never becomes what `npm install @passflow/core` resolves to.
+      - name: Pick the dist-tag
+        id: dist-tag
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            tag=latest
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            tag=rc
+          else
+            echo "::error::$version is neither a release nor a release candidate (-rc.N)"
+            exit 1
+          fi
+          echo "$version goes out under $tag"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
       - name: Run tests
         run: pnpm test
 
@@ -52,9 +71,10 @@ jobs:
         run: pnpm check:types-consumer --skip-build
 
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "$DIST_TAG"
         env:
           NODE_AUTH_TOKEN: ''
+          DIST_TAG: ${{ steps.dist-tag.outputs.tag }}
 
   # The release page is the only record of a version that a reader without npm
   # access can find, and it lapsed for every tag from v0.13.2 to v0.16.0 because
@@ -80,8 +100,12 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $GITHUB_REF_NAME already exists; nothing to create."
           else
+            # A release candidate's page is a prerelease, so it is never shown as the latest release.
+            prerelease=()
+            if [ "$DIST_TAG" = rc ]; then prerelease=(--prerelease); fi
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+              --title "$GITHUB_REF_NAME" --generate-notes --verify-tag "${prerelease[@]}"
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ needs.publish.outputs.dist-tag }}

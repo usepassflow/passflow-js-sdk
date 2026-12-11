@@ -58,7 +58,7 @@ async function signedInOwner(): Promise<{ passflow: Passflow; tenantId: string }
     keyStoragePrefix: `bank-lock-${Date.now()}`,
     parseQueryParams: false,
     refreshCoordination: 'none',
-    scopes: ['id', 'offline', 'email', 'openid'],
+    scopes: ['openid', 'offline', 'email'],
   });
   await passflow.signUp({ user: { email: `bank-lock-${Date.now()}@example.com`, password: `Aa1!${crypto.randomUUID()}` } });
   const access = passflow.getToken(TokenType.access_token);

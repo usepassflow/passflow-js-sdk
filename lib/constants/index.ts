@@ -29,19 +29,18 @@ export const ANTI_BOT_ACTION = 'passflow_auth';
 export const SDK_VERSION = version as string;
 
 /**
- * Minimal set of scopes for basic authentication.
- * Includes only essential scopes: user ID, token refresh, and OpenID Connect.
- * Use this for applications that need minimal permissions.
+ * The smallest useful set: an ID token (`openid`) and a refresh token (`offline`).
  */
-export const MINIMAL_DEFAULT_SCOPES = ['id', 'offline', 'openid'];
+export const MINIMAL_DEFAULT_SCOPES = ['openid', 'offline'];
 
 /**
- * Default scopes used by the SDK.
- * Includes comprehensive permissions: user ID, token refresh, tenant access, email, OIDC, and full tenant access.
- * Note: 'access:tenant:all' is a very permissive scope and may not be appropriate for all applications.
- * Consider using MINIMAL_DEFAULT_SCOPES or custom scopes for production applications.
+ * Default scopes used by the SDK: an ID token (`openid`) with the user's email (`email`), profile
+ * claims (`profile`) and tenant membership (`tenant:all`, the `tenants` claim), and a refresh token
+ * (`offline`). Profile data and tenant membership are in the ID token; the access token carries
+ * them only when an app or resource claim list names them. The ID token carries profile claims
+ * only with `profile`: an app that passes its own scope list without it gets none.
  */
-export const DEFAULT_SCOPES = ['id', 'offline', 'tenant', 'email', 'oidc', 'openid', 'access:tenant:all'];
+export const DEFAULT_SCOPES = ['openid', 'offline', 'email', 'profile', 'tenant:all'];
 
 export const PASSFLOW_CLOUD_URL = 'https://auth.passflow.cloud';
 export const DEFAULT_GROUP_NAME = 'default';

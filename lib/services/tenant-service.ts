@@ -15,7 +15,10 @@ import { getDefaultLogger, Logger } from './logger';
 import { TenantUserMembership } from './tenant-user-membership';
 
 const TENANT_SCOPE_WARNING =
-  "[passflow] The access token has no tenant membership (no passflow_tm claim): the sign-in did not ask for the tenant scope. Add 'access:tenant:all' to your scopes (for example PassflowProvider `scopes`) and sign in again. A token refresh keeps the old scopes, so refreshing does not fix this.";
+  "[passflow] The session was not granted tenant membership: the access token's scope has no 'openid' or no tenant scope. Add 'openid' and 'tenant:all' to your scopes (for example PassflowProvider `scopes`) and sign in again. A token refresh keeps the sign-in's scopes, so refreshing does not fix this.";
+
+/** A scope that releases the `tenants` claim: `tenant:all` or `tenant:<id>`. */
+const isTenantScope = (scope: string): boolean => scope.startsWith('tenant:') && scope.length > 'tenant:'.length;
 
 /**
  * Service for managing tenants
@@ -27,7 +30,7 @@ export class TenantService {
 
   /**
    * @param readStoredAccessToken Returns the stored access token. Without it the service never
-   * warns about a token that lacks tenant membership.
+   * warns about a session not granted tenant membership.
    */
   constructor(
     private tenantApi: TenantAPI,
@@ -39,8 +42,10 @@ export class TenantService {
   }
 
   /**
-   * Warns once when the stored access token has no `passflow_tm` claim, which means the sign-in
-   * did not ask for the tenant scope. Never throws: a missing or unparseable token is ignored.
+   * Warns once when the stored access token carries no `tenants` claim and its granted `scope`
+   * lacks `openid` or every tenant scope, so no token can carry tenant membership. Never throws: a
+   * missing or unparseable token is ignored. A user with no tenant and the right scopes is not
+   * warned.
    */
   private warnIfNoTenantMembership(): void {
     if (this.tenantScopeWarned) return;
@@ -52,7 +57,10 @@ export class TenantService {
     } catch {
       return;
     }
-    if (claims.passflow_tm !== undefined) return;
+    // An app whose access-token claim list names `tenants` carries membership without any scope.
+    if (claims.tenants !== undefined) return;
+    const granted = typeof claims.scope === 'string' ? claims.scope.split(' ') : [];
+    if (granted.includes('openid') && granted.some(isTenantScope)) return;
     this.tenantScopeWarned = true;
     this.logger.warn(TENANT_SCOPE_WARNING);
   }

@@ -751,8 +751,8 @@ export type M2MTokenClaims = {
   /** Tenant ID (for tenant-scoped M2M apps) */
   tenant_id?: string;
 
-  /** Granted scopes */
-  scopes: string[];
+  /** Granted scopes, space separated; absent when none were granted. */
+  scope?: string;
 };
 
 /**

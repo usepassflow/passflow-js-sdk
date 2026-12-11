@@ -173,8 +173,8 @@ export class StorageManager {
    * In JSON mode: save all tokens (existing behavior)
    *
    * A token or scope list that `tokens` does not name stays stored, as a refresh answer needs. With
-   * `replace` (a new session) and an access token, in JSON mode, it is removed instead, so nothing
-   * of the previous session is left beside the new one. Another app's tokens always stay, and so
+   * `replace` (a new session) it is removed instead, so nothing of the previous session is left beside
+   * the new one: in JSON mode when the answer has an access token, in cookie/BFF mode the ID token. Another app's tokens always stay, and so
    * do its scopes when only its session is stored.
    */
   saveTokens(tokens: Tokens, deliveryMode?: TokenDeliveryMode, options?: { replace?: boolean }): void {
@@ -184,6 +184,9 @@ export class StorageManager {
       // Cookie/BFF mode: ONLY save ID token (access/refresh in HttpOnly cookies)
       if (id_token) {
         this.storage.setItem(this.idTokenKey(), id_token);
+      } else if (options?.replace) {
+        // A new session without an ID token: the previous session's one must not stay beside it.
+        this.removeOwnToken(this.idTokenKey());
       }
       // Do NOT save access_token or refresh_token in localStorage
     } else {

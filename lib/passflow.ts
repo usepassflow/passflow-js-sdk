@@ -2181,7 +2181,8 @@ export class Passflow {
     // saving the JSON keys there would be dropped as stale state on the next page load.
     const mode = this.getDeliveryMode();
     const opaque = mode === TokenDeliveryMode.Cookie || mode === TokenDeliveryMode.BFF;
-    this.storageManager.saveTokens(tokensData, opaque ? mode : undefined, { replace: true });
+    // There the stored ID token stays when none is passed, so the save does not replace.
+    this.storageManager.saveTokens(tokensData, opaque ? mode : undefined, opaque ? undefined : { replace: true });
     this.tokenCacheService.setTokensCache(tokensData);
     // A new session: the refresh controller starts over on these tokens.
     this.authService.refresh.sessionStarted();

@@ -173,9 +173,9 @@ export class StorageManager {
    * In JSON mode: save all tokens (existing behavior)
    *
    * A token or scope list that `tokens` does not name stays stored, as a refresh answer needs. With
-   * `replace` (a new session) it is removed instead, so nothing of the previous session is left beside
-   * the new one: in JSON mode when the answer has an access token, in cookie/BFF mode the ID token. Another app's tokens always stay, and so
-   * do its scopes when only its session is stored.
+   * `replace` (a new session) it is removed instead, so nothing of the previous session is left
+   * beside the new one: in JSON mode when the answer has an access token, in cookie/BFF mode the ID
+   * token. Another app's tokens always stay, and so do its scopes when only its session is stored.
    */
   saveTokens(tokens: Tokens, deliveryMode?: TokenDeliveryMode, options?: { replace?: boolean }): void {
     const { id_token, access_token, refresh_token, scopes } = tokens;

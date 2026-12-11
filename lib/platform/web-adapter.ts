@@ -455,9 +455,7 @@ export class WebAdapter implements PlatformAdapter {
   // ----------------------------------------------------------------
 
   /**
-   * Replaces:
-   *   btoa(publicKey.user.id)
-   *   (auth-service.ts:644, user-service.ts:64)
+   * Standard base64 of a binary string, as the browser's `btoa`.
    */
   btoa(str: string): string {
     return btoa(str);

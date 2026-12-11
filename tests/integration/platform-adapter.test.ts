@@ -398,18 +398,61 @@ describe('Group 4: Passkey Optional Support', () => {
     await expect(userService.addUserPasskey()).rejects.toThrow('Passkeys are not supported on this platform');
   });
 
-  test('TC-4.4: passkeyRegister calls platform.btoa to encode user.id', async () => {
+  test("TC-4.4: every registration start passes the server's base64url user.id through unchanged", async () => {
+    // The server sends user.id as base64url of the user handle bytes; re-encoding it would register
+    // a credential with a different handle, one that never signs in.
+    const userId = 'dXNyXzAxSEFCQ0RFRg';
+    const options = () => ({
+      challenge_id: 'cid',
+      publicKey: { user: { id: userId, name: 'u', displayName: 'u' }, challenge: 'ch', rp: { id: 'rp', name: 'rp' } },
+    });
     const adapter = createMockAdapter();
-    const authService = buildAuthService(adapter);
+    const authApi = {
+      ...buildMockAuthApi(),
+      passkeyRegisterStart: vi.fn().mockResolvedValue(options()),
+      securityKeyRegisterStart: vi.fn().mockResolvedValue(options()),
+      securityKeyRegisterComplete: vi.fn().mockResolvedValue({ access_token: 'at', scopes: [] }),
+    };
+    const authService = new AuthService(
+      authApi as unknown as AuthAPI,
+      buildMockDeviceService() as unknown as DeviceService,
+      buildMockStorageManager() as unknown as StorageManager,
+      buildMockStore() as unknown as PassflowStore,
+      buildMockTokenCacheService() as unknown as TokenCacheService,
+      ['openid', 'email'],
+      false,
+      'https://test.passflow.cloud',
+      {},
+      'test-app-id',
+      undefined,
+      adapter,
+    );
+    const userApi = {
+      addUserPasskeyStart: vi.fn().mockResolvedValue(options()),
+      addUserPasskeyComplete: vi.fn().mockResolvedValue(undefined),
+      addUserSecurityKeyStart: vi.fn().mockResolvedValue(options()),
+      addUserSecurityKeyComplete: vi.fn().mockResolvedValue(undefined),
+    };
+    const userService = new UserService(
+      userApi as unknown as UserAPI,
+      buildMockDeviceService() as unknown as DeviceService,
+      adapter,
+    );
 
-    // Will throw downstream after btoa (passkeyRegisterStart mocked with user.id)
-    try {
-      await authService.passkeyRegister({ relying_party_id: 'test.com', redirect_url: 'https://test.com', scopes: ['id'] });
-    } catch {
-      // May throw due to incomplete mock chain — just verify btoa was called
+    // Only the options handed to the authenticator matter here; what follows may fail on the mocks.
+    await authService
+      .passkeyRegister({ relying_party_id: 'test.com', redirect_url: 'https://test.com' })
+      .catch(() => undefined);
+    await authService.securityKeyRegister({ email: 'a@b.c', relying_party_id: 'test.com' }).catch(() => undefined);
+    await userService.addUserPasskey();
+    await userService.addUserSecurityKey();
+
+    const startRegistration = vi.mocked(adapter.passkeys!.startRegistration);
+    expect(startRegistration).toHaveBeenCalledTimes(4);
+    for (const [publicKey] of startRegistration.mock.calls) {
+      expect((publicKey as { user: { id: string } }).user.id).toBe(userId);
     }
-
-    expect(adapter.btoa).toHaveBeenCalled();
+    expect(adapter.btoa).not.toHaveBeenCalled();
   });
 });
 

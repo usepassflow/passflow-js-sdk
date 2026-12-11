@@ -75,8 +75,7 @@ export class UserService {
       passkeyDisplayName,
       passkeyUsername,
     });
-    // user handle should be base64 encoded for simplewebauthn lib we are using
-    publicKey.user.id = this.platform.btoa(publicKey.user.id);
+    // The server sends user.id as base64url already: pass the options through unchanged.
     const webauthn = await this.platform.passkeys.startRegistration(publicKey);
     if (!webauthn) throw new Error('Passkey registration was not completed');
     return await this.userAPI.addUserPasskeyComplete(webauthn, deviceId, challenge_id);
@@ -133,8 +132,7 @@ export class UserService {
       passkeyDisplayName,
       passkeyUsername,
     });
-    // user handle should be base64 encoded for simplewebauthn lib we are using
-    publicKey.user.id = this.platform.btoa(publicKey.user.id);
+    // The server sends user.id as base64url already: pass the options through unchanged.
     const webauthn = await this.platform.passkeys.startRegistration(publicKey);
     if (!webauthn) throw new Error('Security key registration was not completed');
     return await this.userAPI.addUserSecurityKeyComplete(webauthn, deviceId, challenge_id);

@@ -55,7 +55,7 @@ describe('securityKeyRegister', () => {
     expect(start.create_tenant).toBe(false);
     expect(start).not.toHaveProperty('user_id');
     expect(h.platform.passkeys?.startRegistration).toHaveBeenCalledWith(
-      expect.objectContaining({ user: expect.objectContaining({ id: Buffer.from('uid').toString('base64') }) }),
+      expect.objectContaining({ user: expect.objectContaining({ id: 'uid' }) }),
     );
     expect(h.wire(REGISTER_COMPLETE)[0]?.data).toEqual({
       challenge_id: 'sk-reg',
@@ -256,7 +256,7 @@ describe("the signed-in user's security keys", () => {
     return h;
   };
 
-  test('REQ-2 add: relying party defaults to the page host, user.id is base64, the credential is completed', async () => {
+  test('REQ-2 add: relying party defaults to the page host, user.id goes to the authenticator unchanged, the credential is completed', async () => {
     const h = signedIn();
 
     await h.sdk.addUserSecurityKey();
@@ -264,7 +264,7 @@ describe("the signed-in user's security keys", () => {
     const start = h.wire('/user/webauthn/add/start')[0]?.data as Record<string, unknown>;
     expect(start.relying_party_id).toBe('test-hostname.com');
     expect(h.platform.passkeys?.startRegistration).toHaveBeenCalledWith(
-      expect.objectContaining({ user: expect.objectContaining({ id: Buffer.from('user-123').toString('base64') }) }),
+      expect.objectContaining({ user: expect.objectContaining({ id: 'user-123' }) }),
     );
     expect(h.wire('/user/webauthn/add/complete')[0]?.data).toEqual({
       challenge_id: 'add-1',

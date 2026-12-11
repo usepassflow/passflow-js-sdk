@@ -39,6 +39,11 @@ your `SessionExpired` handler.
   is not warned. Cookie and BFF modes store no access token and do not warn, as before.
 - Changed: `M2MTokenClaims.scope` (space-separated string, optional) replaces `scopes: string[]`;
   `M2MClient.parseToken` returns the claims as issued.
+- Changed: passkey and security-key registration (`passkeyRegister`, `securityKeyRegister`,
+  `addUserPasskey`, `addUserSecurityKey`) pass the server's `publicKey.user.id` to the authenticator
+  unchanged; the server sends it as base64url. The user handle bytes are the same as before, so
+  passkeys registered with an earlier SDK keep signing in. Don't use an earlier SDK against this
+  server: it encodes `user.id` a second time and registers a passkey that never signs in.
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 

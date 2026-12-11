@@ -1971,8 +1971,7 @@ export class AuthService {
         !this.appId,
         ...optionArg(options),
       );
-      // user handle should be base64 encoded for simplewebauthn lib we are using
-      publicKey.user.id = this.platform.btoa(publicKey.user.id);
+      // The server sends user.id as base64url already: pass the options through unchanged.
       const webauthn = await this.platform.passkeys.startRegistration(publicKey);
       if (!webauthn) throw new Error('Passkey registration was not completed');
 
@@ -2091,8 +2090,7 @@ export class AuthService {
         os,
         ...optionArg(options),
       );
-      // user handle should be base64 encoded for simplewebauthn lib we are using
-      publicKey.user.id = this.platform.btoa(publicKey.user.id);
+      // The server sends user.id as base64url already: pass the options through unchanged.
       const webauthn = await this.platform.passkeys.startRegistration(publicKey);
       if (!webauthn) throw new Error('Security key registration was not completed');
 

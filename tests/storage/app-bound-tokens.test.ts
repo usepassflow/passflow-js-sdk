@@ -88,6 +88,49 @@ describe('stored tokens are bound to the app', () => {
   });
 });
 
+describe('a new cookie or BFF session leaves no ID token of the previous one', () => {
+  for (const mode of [TokenDeliveryMode.Cookie, TokenDeliveryMode.BFF]) {
+    test(`${mode}: a new session without an ID token removes the stored one`, () => {
+      const storage = new FakeStorage();
+      storage.setItem('passflow_delivery_mode', mode);
+      const manager = new StorageManager({ storage, appId: 'app-a' });
+      manager.saveTokens({ id_token: tokenFor(['app-a'], 'id') }, mode, { replace: true });
+      expect(manager.getIdToken()).toBeDefined();
+
+      manager.saveTokens({}, mode, { replace: true });
+
+      expect(manager.getIdToken()).toBeUndefined();
+      expect(manager.getTokens()).toBeUndefined();
+    });
+
+    test(`${mode}: an answer that is not a new session keeps the stored ID token`, () => {
+      const storage = new FakeStorage();
+      storage.setItem('passflow_delivery_mode', mode);
+      const manager = new StorageManager({ storage, appId: 'app-a' });
+      const idToken = tokenFor(['app-a'], 'id');
+      manager.saveTokens({ id_token: idToken }, mode, { replace: true });
+
+      manager.saveTokens({}, mode);
+
+      expect(manager.getIdToken()).toBe(idToken);
+    });
+
+    test(`${mode}: another app's ID token stays`, () => {
+      const storage = new FakeStorage();
+      storage.setItem('passflow_delivery_mode', mode);
+      const manager = new StorageManager({ storage, appId: 'app-a' });
+      const otherApp = tokenFor(['app-b'], 'id');
+      manager.saveTokens({ id_token: otherApp }, mode);
+      const key = [...storage.data.keys()].find((k) => storage.getItem(k) === otherApp);
+      expect(key).toBeDefined();
+
+      manager.saveTokens({}, mode, { replace: true });
+
+      expect(storage.getItem(key as string)).toBe(otherApp);
+    });
+  }
+});
+
 describe("clearing never removes another app's session", () => {
   test("deleteTokens on app B leaves app A's JSON session in place", () => {
     const storage = new FakeStorage();

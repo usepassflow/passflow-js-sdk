@@ -44,6 +44,9 @@ your `SessionExpired` handler.
   unchanged; the server sends it as base64url. The user handle bytes are the same as before, so
   passkeys registered with an earlier SDK keep signing in. Don't use an earlier SDK against this
   server: it encodes `user.id` a second time and registers a passkey that never signs in.
+- Fixed: in cookie and BFF mode a new sign-in whose answer has no ID token (no `openid`) removes the
+  stored ID token of the previous session, so `getMembership()` and the user's claims no longer show
+  the previous user after a reload.
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 

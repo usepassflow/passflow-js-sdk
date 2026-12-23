@@ -1,7 +1,8 @@
 import { APP_ID_HEADER_KEY, DEVICE_ID_HEADER_KEY } from '../constants';
-import { type AxiosRequestLike, axiosUrl, isRequest, outgoingHeaders, pageOrigin } from '../upgrade/attach-token';
+import { type AxiosRequestLike, axiosUrl, isRequest, outgoingHeaders } from '../upgrade/attach-token';
 import type { ResponseInterceptorHost } from '../upgrade/axios-adapter';
 import type { FetchLike } from '../upgrade/replay';
+import { normaliseUrl } from '../upgrade/snapshot';
 import type { HostedSessionCore } from './types';
 
 /** The server refuses a cookie request without proof of the same origin; only its presence is read. */
@@ -18,14 +19,8 @@ export const addHostedHeaders = (headers: HeaderBag, { deviceId, appId }: Header
   if (appId && !headers.has(APP_ID_HEADER_KEY)) headers.set(APP_ID_HEADER_KEY, appId);
 };
 
-/** Whether `url`, resolved against the page, is on `origin`. */
-const isOn = (origin: string, url: string): boolean => {
-  try {
-    return new URL(url, pageOrigin()).origin === origin;
-  } catch {
-    return false;
-  }
-};
+/** Whether `url`, resolved as the browser will (`<base href>` included), is on `origin`. */
+const isOn = (origin: string, url: string): boolean => normaliseUrl(url).origin === origin;
 
 const urlOf = (input: RequestInfo | URL): string =>
   isRequest(input) ? input.url : input instanceof URL ? input.href : String(input);
@@ -72,6 +67,8 @@ const axiosHeaderBag = (headers: unknown): HeaderBag => {
   };
 };
 
+type AxiosAnswer = { status?: number; data?: unknown };
+
 export const attachHostedAxios = (
   host: ResponseInterceptorHost,
   serverOrigin: string,
@@ -86,13 +83,19 @@ export const attachHostedAxios = (
     config.withCredentials = true;
     return config;
   });
+  const judge = (answer: AxiosAnswer | undefined, config: AxiosRequestLike | undefined): void => {
+    if (answer?.status === 401 && config && isOn(serverOrigin, axiosUrl(config))) {
+      session.onUnauthorized(errorIdOf(answer.data), axiosHeaderBag(config.headers ?? {}).has('Authorization'));
+    }
+  };
   const responseId = response.use(
-    undefined,
-    (error: { response?: { status?: number; data?: unknown }; config?: AxiosRequestLike } | undefined) => {
-      const config = error?.config;
-      if (error?.response?.status === 401 && config && isOn(serverOrigin, axiosUrl(config))) {
-        session.onUnauthorized(errorIdOf(error.response.data), axiosHeaderBag(config.headers ?? {}).has('Authorization'));
-      }
+    // The client's own `validateStatus` can let a 401 resolve.
+    (answer: AxiosAnswer & { config?: AxiosRequestLike }) => {
+      judge(answer, answer.config);
+      return answer;
+    },
+    (error: { response?: AxiosAnswer; config?: AxiosRequestLike } | undefined) => {
+      judge(error?.response, error?.config);
       return Promise.reject(error);
     },
   );

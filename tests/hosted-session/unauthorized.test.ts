@@ -1,6 +1,7 @@
 // @vitest-environment node
 // First: it installs the storage the shared helpers read when they load.
 import './harness';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { expect, test } from 'vitest';
 import { PassflowEvent, UpgradeUnavailableError } from '../../lib';
 import { OTP, rejected, TFA } from '../helpers/pkce-harness';
@@ -116,3 +117,27 @@ test.each(['withAuth', 'attachAuth', 'createClient'] as const)(
     expect(wire.requests.length + h.wire(ACCOUNT).length).toBe(1);
   },
 );
+
+test.each([
+  { surface: 'attachAuth', id: REQUIRED, ends: true },
+  { surface: 'attachAuth', id: INVALID, ends: true },
+  { surface: 'attachAuth', id: 'error.fixture.unknown', ends: false },
+  { surface: 'createClient', id: REQUIRED, ends: true },
+])('REQ-10 $surface judges a 401 that resolves: $id (signs out: $ends)', async ({ surface, id, ends }) => {
+  const h = hosted();
+  await h.session.refresh();
+  const config = {
+    validateStatus: () => true,
+    adapter: async (request: InternalAxiosRequestConfig) => ({
+      data: errorBody(id, 401),
+      status: 401,
+      statusText: 'Unauthorized',
+      headers: {},
+      config: request,
+    }),
+  };
+  const client = surface === 'attachAuth' ? axios.create(config) : h.sdk.createClient(config);
+  if (surface === 'attachAuth') h.sdk.attachAuth(client);
+  await expect(client.get(API)).resolves.toMatchObject({ status: 401, data: errorBody(id, 401) });
+  expect(h.sdk.isAuthenticated()).toBe(!ends);
+});

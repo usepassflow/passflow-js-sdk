@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { PassflowError, PassflowEvent } from '../../lib';
 import { deferred, fault, until } from '../helpers/pkce-harness';
-import { expectHeaders, failure, hosted, INFO, INFO_BODY, INVALID, REQUIRED } from './harness';
+import { errorBody, expectHeaders, failure, hosted, INFO, INFO_BODY, INVALID, REQUIRED } from './harness';
 
 test('REQ-2 maps a cookie read and publishes the updated state on every successful read', async () => {
   const h = hosted();
@@ -125,4 +125,14 @@ test('REQ-2 another instance stays loading until it makes its own read', async (
   expect(sdk.hostedSession?.state).toEqual({ status: 'loading' });
   expect(events.filter((e) => e.event === PassflowEvent.HostedSessionChanged)).toEqual([]);
   expect(h.paths()).toEqual([INFO]);
+});
+
+test("REQ-2 the answer's own status decides, not the one its body names", async () => {
+  const h = hosted();
+  for (const status of [403, 429, 500]) {
+    h.reply(INFO, fault('http', status, errorBody(REQUIRED, 401)));
+    await expect(h.session.refresh()).resolves.toMatchObject({ status: 'error', error: { id: REQUIRED, status } });
+  }
+  h.reply(INFO, fault('http', 401, errorBody(REQUIRED, 500)));
+  await expect(h.session.refresh()).resolves.toEqual({ status: 'signed-out' });
 });

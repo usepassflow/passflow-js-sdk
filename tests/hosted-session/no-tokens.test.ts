@@ -4,7 +4,7 @@ import { VALID_TOKENS } from '../helpers/fixtures';
 import { OIDC_CODE, OIDC_SLOT, type OidcSlot, stubTokenEndpoint } from '../helpers/oidc-harness';
 import { fedPayload } from '../helpers/pkce-harness';
 import { ACCOUNT, APP, CREDENTIALS, expectHeaders, HOSTED, hosted, INFO, LOGIN, UNSUPPORTED } from './harness';
-import { PAGE } from './sign-in-paths';
+import { LANDING, PAGE, prepareLanding } from './sign-in-paths';
 
 test('REQ-3 ignores preexisting app tokens on reads and requests', async () => {
   const h = hosted();
@@ -129,4 +129,13 @@ test('REQ-17 logOut rejects without sending a request or changing a signed-in st
   expect(h.paths()).toEqual([INFO]);
   expect(h.session.state).toEqual(before);
   expect(h.events).toEqual(events);
+});
+
+test('REQ-3 a landing never reads an access token from the URL', async () => {
+  const h = hosted({ pkce: true });
+  await prepareLanding(h);
+  h.land(LANDING + '&access_token=query-token#access_token=fragment-token');
+  const get = vi.spyOn(URLSearchParams.prototype, 'get');
+  expect(h.sdk.completeFederatedLanding()).toBe(true);
+  expect(get.mock.calls.map(([name]) => name)).not.toContain('access_token');
 });

@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { PassflowEvent } from '../../lib';
-import { PATH, PW_SLOT, startPayload, TFA } from '../helpers/pkce-harness';
+import { CODE, PATH, PW_SLOT, startPayload, TFA } from '../helpers/pkce-harness';
 import { CREDENTIALS, hosted, LOGIN } from './harness';
-import { CODE_STEP, FORM_POST, NEXT } from './sign-in-paths';
+import { CODE_STEP, EMAIL_OTP, FORM_POST, NEXT, RESET, reset, VALIDATE } from './sign-in-paths';
 
 test.each([
   ['parent redirect', { redirect_url: NEXT }],
@@ -41,3 +41,17 @@ test.each([{ form_post: FORM_POST }, { redirect_url: NEXT }])(
     expect(h.events.filter((e) => e.event === PassflowEvent.SignIn)).toEqual([]);
   },
 );
+
+test.each([
+  ['e-mailed code', VALIDATE],
+  ['password reset', RESET],
+])('REQ-6 a factor owed after the exchange of the %s names no absent redirect', async (_name, path) => {
+  const h = hosted({ pkce: true });
+  h.reply(LOGIN, CODE_STEP);
+  h.reply(path, { code: CODE });
+  h.reply(PATH.exchange, TFA);
+  if (path === VALIDATE) await h.sdk.signIn(CREDENTIALS);
+  const result = path === VALIDATE ? await h.sdk.verifyEmailCode(EMAIL_OTP) : await reset(h);
+  expect(result).toMatchObject(TFA);
+  expect(result).not.toHaveProperty('redirect_url');
+});

@@ -56,7 +56,8 @@ const toState = (info: HostedSessionInfoWire | undefined): HostedSessionState =>
 
 const toFailure = (error: unknown): HostedSessionState => {
   if (error instanceof PassflowError) {
-    return error.id === HOSTED_SESSION_REQUIRED_ERROR_ID ? { status: 'signed-out' } : { status: 'error', error };
+    const signedOut = error.status === 401 && error.id === HOSTED_SESSION_REQUIRED_ERROR_ID;
+    return signedOut ? { status: 'signed-out' } : { status: 'error', error };
   }
   return { status: 'error', error: sessionError('error.hosted_session.info', 'The session could not be read', 0) };
 };
@@ -152,7 +153,8 @@ export const createHostedSession = (deps: HostedSessionDeps): HostedSessionCore 
 
     async confirmAfterStepUp(startedWithSub) {
       // Never read: a sign-in for another app is under way, and its page does not read the session.
-      if (state.status === 'loading') return;
+      // A person known when the step-up began is checked even while a read is pending.
+      if (state.status === 'loading' && startedWithSub === undefined) return;
       const next = await refresh();
       if (next.status === 'error') throw new UpgradeSessionChangedError(undefined, next.error);
       if (next.status !== 'signed-in' || next.session.sub !== startedWithSub) throw new UpgradeSessionChangedError();

@@ -530,6 +530,7 @@ export class Passflow {
    *
    * With `hostedSession: true` it adds no token: a request for the Passflow server's own origin goes
    * with the session cookie and its headers, any other goes out as given, and `origins` is not read.
+   * A 401 that says the session is gone turns `hostedSession.state` to `signed-out`.
    *
    * Installs nothing and touches no global — this is the SSR- and
    * React-Native-safe surface. Two verbs exist because the semantics genuinely
@@ -557,7 +558,9 @@ export class Passflow {
    * Attaches step-up handling to an axios instance the caller already owns,
    * **mutating** it, and returns a `detach()` disposer.
    *
-   * With `hostedSession: true` it adds what `withAuth` adds then.
+   * With `hostedSession: true` it adds no token and reads no `origins`: a request for the Passflow
+   * server's own origin goes with the session cookie and its headers, and a 401 that says the session
+   * is gone turns `hostedSession.state` to `signed-out`.
    *
    * It also adds a request interceptor with `withAuth`'s rule: a request for the
    * page's own origin or one in `options.origins` (exact scheme, host and port,
@@ -589,6 +592,9 @@ export class Passflow {
    * `timeout` and `adapter` stay the caller's. A `baseURL` is NOT read as a
    * declared backend — that would derive an interception scope through a side
    * door; declare it with `upgrade.enable({ backend })`.
+   *
+   * With `hostedSession: true` it adds the session cookie and its headers in place of the token, only
+   * for the Passflow server's own origin, as `attachAuth` does then.
    *
    * @example
    * ```typescript
@@ -889,6 +895,9 @@ export class Passflow {
    * (`?code=&state=`) returns `undefined` and finishes in the background: `SignIn`,
    * `TwoFactorRequired` or `Error` is the signal. With `deferFederatedLanding` it is left to
    * `completeFederatedLanding()`.
+   *
+   * With `hostedSession: true` it takes no tokens and no landing: it reads only `?error=`. Call
+   * `completeFederatedLanding()` for a landing.
    */
   handleTokensRedirect(): void {
     this.checkAndSetTokens();
@@ -908,8 +917,8 @@ export class Passflow {
    * follows, so an instance that has its app id can still take it.
    *
    * With `hostedSession: true` only this method takes a landing, never the constructor or
-   * `handleTokensRedirect`, and there is no hosted sign-in landing. It also takes `#tfa_token=`
-   * (`TwoFactorRequired`), `#challenge_id=&email_verification_required=true`
+   * `handleTokensRedirect`, there is no hosted sign-in landing, and tokens in the URL are not read. It
+   * also takes `#tfa_token=` (`TwoFactorRequired`), `#challenge_id=&email_verification_required=true`
    * (`EmailVerificationRequired`, finished by `verifyEmailCode`) and a `code` this tab cannot
    * exchange (`Error` with operation `federated.redirect`).
    */
@@ -1065,8 +1074,10 @@ export class Passflow {
 
     const urlParams = new URLSearchParams(currentUrl.search);
     const code = urlParams.get('code');
-    const hasTokens = urlParams.get('access_token') || new URLSearchParams(currentUrl.hash?.substring(1)).get('access_token');
-    if ((hasTokens && !this.hosted) || !code || !urlParams.get('user_state') || !this.authService.handleFederatedCode(code)) {
+    // The hosted login page takes no tokens from the URL, so it does not look for them.
+    const hasTokens =
+      !this.hosted && (urlParams.get('access_token') || new URLSearchParams(currentUrl.hash?.substring(1)).get('access_token'));
+    if (hasTokens || !code || !urlParams.get('user_state') || !this.authService.handleFederatedCode(code)) {
       return false;
     }
 
@@ -1474,7 +1485,8 @@ export class Passflow {
    *
    * @param challengeId - The `challenge_id` from `passwordlessSignIn`
    * @param options - Optional `signal` to stop waiting
-   * @returns `signed-in` with the tokens, or `second-factor-required`, `denied`, `expired`, `completed`
+   * @returns `signed-in` with the tokens (under an OIDC parent with only `redirect_url` or
+   * `form_post`), or `second-factor-required`, `denied`, `expired`, `completed`
    * @throws When this tab no longer holds the sign-in, on a refused status poll, or on a failed exchange
    *
    * @example

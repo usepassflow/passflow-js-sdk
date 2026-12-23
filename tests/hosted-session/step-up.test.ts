@@ -280,3 +280,37 @@ test('REQ-12 a higher acr satisfies imperative elevation without moving authTime
     disable();
   }
 });
+
+test('REQ-12 a person known when the step-up began is checked even while a read is pending', async () => {
+  const { h, run } = fixture('elevate');
+  await h.session.refresh();
+  const open = deferred<{ type: 'submit'; factor: 'totp'; code: string }>();
+  let prompting = false;
+  const disable = h.sdk.upgrade.enable({
+    factors: [totpFactor],
+    prompt(request) {
+      request.onFactorSelected('totp');
+      prompting = true;
+      return open.promise;
+    },
+  });
+  try {
+    const result = rejected(run());
+    await until(() => prompting);
+    h.reply(INFO, failure(500));
+    await h.session.refresh();
+    const pending = deferred<unknown>();
+    h.queue(INFO, () => pending.promise);
+    h.reply(INFO, { ...INFO_BODY, sub: 'another-person' });
+    const reading = h.session.refresh();
+    await until(() => h.wire(INFO).length === 3);
+    expect(h.session.state).toEqual({ status: 'loading' });
+    open.resolve({ type: 'submit', factor: 'totp', code: '123456' });
+    await until(() => h.wire(COMMIT).length === 1);
+    pending.resolve({ ...INFO_BODY, sub: 'another-person' });
+    expect(await result).toBeInstanceOf(UpgradeSessionChangedError);
+    await reading;
+  } finally {
+    disable();
+  }
+});

@@ -752,8 +752,8 @@ export type PassflowPasswordlessApprovalDecideResponse = {
 
 /**
  * How a passwordless wait ended. Under an OIDC parent, `signed-in` carries only `redirect_url`
- * (the relying party's address with its code) in `tokens`, or `form_post` with
- * `PassflowConfig.hostedSession`, and no tokens.
+ * (the relying party's address with its code) or `form_post` (the form to post there) in `tokens`, and
+ * no tokens.
  */
 export type PasswordlessWaitResult =
   | { status: 'signed-in'; tokens: PassflowAuthorizationResponse }

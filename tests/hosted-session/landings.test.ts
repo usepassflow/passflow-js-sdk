@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { PassflowEvent } from '../../lib';
 import { CODE, FED_SLOT, PATH, TFA, until } from '../helpers/pkce-harness';
 import { HOSTED, hosted, INFO, recordWrites } from './harness';
@@ -84,4 +84,19 @@ test('REQ-15 without a known app a code waits and an empty landing is untouched'
   expect(h.url().href).toBe(PAGE + '?keep=1#tab=settings');
   expect(h.requests).toEqual([]);
   expect(h.events.filter((e) => e.event === PassflowEvent.Error)).toEqual([]);
+});
+
+test.each([{}, { redirect_url: PAGE }])('REQ-15 an exchange that ends in %j reports one failure', async (answer) => {
+  const h = hosted({ pkce: true });
+  await prepareLanding(h);
+  h.reply(PATH.exchange, answer);
+  h.land(LANDING);
+  expect(h.sdk.completeFederatedLanding()).toBe(true);
+  await until(() => h.wire(PATH.exchange).length === 1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.paths()).toEqual([PATH.exchange]);
+  expect(h.events.filter((e) => e.event === PassflowEvent.SignIn)).toEqual([]);
+  expect(h.events.filter((e) => e.event === PassflowEvent.Error)).toEqual([
+    expect.objectContaining({ payload: expect.objectContaining({ operation: 'federated.redirect' }) }),
+  ]);
 });

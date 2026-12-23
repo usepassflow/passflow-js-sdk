@@ -534,9 +534,14 @@ export class AxiosClient {
     );
   }
 
-  /** Refuses an answer with a token on the hosted login page. The error does not carry the answer. */
   private onResponse(response: AxiosResponse): AxiosResponse {
-    if (!this.hostedSession || !hasToken(response.data)) return response;
+    this.refuseTokens(response);
+    return response;
+  }
+
+  /** Refuses an answer with a token on the hosted login page, whatever its status. The error does not carry the answer. */
+  private refuseTokens(response: AxiosResponse): void {
+    if (!this.hostedSession || !hasToken(response.data)) return;
     throw new PassflowError({
       id: HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID,
       message: 'The server answered with tokens. hostedSession: true is only for the page on the Passflow server itself.',
@@ -551,6 +556,13 @@ export class AxiosClient {
    * The interceptor above takes the request data off a rejected `AxiosError` once this is done.
    */
   private async onResponseError(e: AxiosError): Promise<unknown> {
+    if (this.hostedSession && e.response) {
+      this.refuseTokens(e.response);
+      // The session is judged by the answer's own status, not by the one its body names.
+      const { data } = e.response;
+      if (hasPassflowError(data)) (data as PassflowResponseError).error.status = e.response.status;
+    }
+
     // Mark the session invalid on a 401 — unless this particular request
     // carries positive evidence that the 401 is part of an elevation.
     //

@@ -1,7 +1,18 @@
 import { expect, test, vi } from 'vitest';
 import { PassflowError, PassflowEvent } from '../../lib';
 import { CODE, OTP, PATH, plain, rejected, startPayload, TFA } from '../helpers/pkce-harness';
-import { CREDENTIALS, expectNoSecrets, HOSTED, hosted, INFO, LOGIN, recordWrites } from './harness';
+import {
+  ACCOUNT,
+  CREDENTIALS,
+  errorBody,
+  expectNoSecrets,
+  HOSTED,
+  hosted,
+  INFO,
+  LOGIN,
+  REQUIRED,
+  recordWrites,
+} from './harness';
 import { FACTOR } from './sign-in-paths';
 
 const scenarios = ['first answer', 'exchange', 'second factor', 'poll'] as const;
@@ -40,4 +51,21 @@ test.each(rows)('REQ-7 rejects and redacts $field on the $where', async ({ where
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.wire(PATH.status)).toHaveLength(1);
   }
+});
+
+const refused = [401, 403, 429, 500].flatMap((status) => fields.map((field) => ({ status, field })));
+
+test.each(refused)('REQ-7 a $status answer with $field rejects before any retry or event', async ({ status, field }) => {
+  const h = hosted();
+  const before = await h.session.refresh();
+  h.events.length = 0;
+  const secret = 'fixture-server-secret-' + field;
+  h.replyError(ACCOUNT, status, { ...errorBody(REQUIRED, status), [field]: secret });
+  const error = await rejected(h.sdk.getTwoFactorStatus());
+  expect(error).toBeInstanceOf(PassflowError);
+  expect(error).toMatchObject({ id: 'error.hosted_session.unexpected_tokens', status });
+  plain(error, [secret]);
+  expect(h.wire(ACCOUNT)).toHaveLength(1);
+  expect(h.session.state).toBe(before);
+  expect(h.events.filter((e) => e.event === PassflowEvent.HostedSessionChanged)).toEqual([]);
 });

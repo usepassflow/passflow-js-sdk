@@ -367,6 +367,11 @@ export class AuthService {
     this.hostedSession = refreshOptions.hostedSession;
     this.tokenDeliveryManager = new TokenDeliveryManager(storageManager);
     this.setBffModeIfConfigured();
+    tokenCacheService.attachSessionCheck?.(
+      () =>
+        (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) &&
+        this.tokenDeliveryManager.isSessionInvalid(),
+    );
 
     // The controller reads the identity from the cache or storage now. It subscribes to nothing
     // in the store: every new session calls `sessionStarted()` directly (amendment A1).
@@ -453,16 +458,16 @@ export class AuthService {
         if (superseded()) return false;
         if (response.ok) {
           if (data.authenticated) {
-            this.tokenDeliveryManager.setSessionValid();
+            this.confirmRestoredSession();
             return true;
           }
         }
 
-        this.tokenDeliveryManager.setSessionInvalid();
+        this.endUnrestoredSession();
         return false;
       } catch (_error) {
         if (superseded()) return false;
-        this.tokenDeliveryManager.setSessionInvalid();
+        this.endUnrestoredSession();
         return false;
       }
     }
@@ -477,18 +482,38 @@ export class AuthService {
       const user = await this.authApi.validateSession();
       if (superseded()) return false;
       if (!user?.id) {
-        this.tokenDeliveryManager.setSessionInvalid();
+        this.endUnrestoredSession();
         return false;
       }
-      this.tokenDeliveryManager.setSessionValid();
+      this.confirmRestoredSession();
       this.subscribeStore.notify(PassflowEvent.SessionRestored, user);
       return true;
     } catch (_error) {
       if (superseded()) return false;
       // Session invalid or network error
-      this.tokenDeliveryManager.setSessionInvalid();
+      this.endUnrestoredSession();
       return false;
     }
+  }
+
+  /** A session check that succeeded: the claims a failed one took out of the cache are read again. */
+  private confirmRestoredSession(): void {
+    this.tokenDeliveryManager.setSessionValid();
+    if (!this.tokenCacheService.getTokens()) this.tokenCacheService.setTokensCache(this.storageManager.getTokens());
+  }
+
+  /**
+   * A session check that failed: the cached claims go and `SessionExpired` follows, unless nobody was
+   * signed in or the session was invalid already. The stored ID token stays: `getTokens(true)` tries a
+   * refresh with it after an outage.
+   */
+  private endUnrestoredSession(): void {
+    const invalidAlready = this.tokenDeliveryManager.isSessionInvalid();
+    this.tokenDeliveryManager.setSessionInvalid();
+    if (invalidAlready || !this.tokenCacheService.getTokens()) return;
+    this.tokenCacheService.setTokensCache(undefined);
+    this.tokenCacheService.stopTokenCheck?.();
+    this.subscribeStore.notify(PassflowEvent.SessionExpired, { reason: 'token_invalid', origin: 'this-tab' });
   }
 
   /**
@@ -590,6 +615,15 @@ export class AuthService {
    */
   private redirectOf(answer: { redirect_url?: string }, exchanged: { redirect_url?: string }): string | undefined {
     return (this.hostedSession && exchanged.redirect_url) || answer.redirect_url;
+  }
+
+  /** An exchange that still owes a second factor: on the hosted login page it keeps the redirect, when there is one. */
+  private withHostedRedirect(
+    answer: PassflowAuthorizationResponse,
+    exchanged: PassflowAuthorizationResponse,
+  ): PassflowAuthorizationResponse {
+    const redirect = this.hostedSession && this.redirectOf(answer, exchanged);
+    return redirect ? { ...exchanged, redirect_url: redirect } : exchanged;
   }
 
   /** Whether the answer's ID or access token names audiences that leave out the current app id. */
@@ -1279,20 +1313,19 @@ export class AuthService {
           return await this.finishApprovedPasswordless(this.authApi.pkceExchange(answer.code, record.verifier), record);
         }
         // Under an OIDC parent the approved row ends the parent sign-in: the answer is the
-        // relying party's redirect, or a 2FA token when a second factor is owed.
+        // relying party's redirect or form, or a 2FA token when a second factor is owed.
         if (answer && answer.status === undefined && answer.tfa_token) {
-          // On the hosted login page the factor can also be owed without a parent, and then answers a code.
-          const pkce = this.hostedSession ? { verifier: record.verifier } : undefined;
-          this.handlePendingSecondFactor(answer, record.email, pkce, pkce && record.scopes);
+          // Without a parent the factor answers a code, which is exchanged with this sign-in's verifier.
+          this.handlePendingSecondFactor(answer, record.email, { verifier: record.verifier }, record.scopes);
           this.forgetPendingPasswordless();
           return { status: 'second-factor-required' };
         }
-        if (this.hostedSession && answer && answer.status === undefined) {
-          if (answer.hosted_session) return await this.finishApprovedPasswordless(Promise.resolve(answer), record);
-          if (answer.form_post) {
-            this.forgetPendingPasswordless();
-            return { status: 'signed-in', tokens: { form_post: answer.form_post } };
-          }
+        if (this.hostedSession && answer && answer.status === undefined && answer.hosted_session) {
+          return await this.finishApprovedPasswordless(Promise.resolve(answer), record);
+        }
+        if (answer && answer.status === undefined && answer.form_post) {
+          this.forgetPendingPasswordless();
+          return { status: 'signed-in', tokens: { form_post: answer.form_post } };
         }
         if (answer && answer.status === undefined && answer.redirect_url) {
           this.forgetPendingPasswordless();
@@ -1426,7 +1459,7 @@ export class AuthService {
         }
         exchanged = await this.authApi.pkceExchange(answer.code, pending.verifier);
         if (this.handlePendingSecondFactor(exchanged, email)) {
-          return this.hostedSession ? { ...exchanged, redirect_url: this.redirectOf(answer, exchanged) } : exchanged;
+          return this.withHostedRedirect(answer, exchanged);
         }
       }
 
@@ -1995,7 +2028,7 @@ export class AuthService {
 
       const exchanged = await this.exchangeCode(answer, pkce);
       if (this.handlePendingSecondFactor(exchanged)) {
-        return this.hostedSession ? { ...exchanged, redirect_url: this.redirectOf(answer, exchanged) } : exchanged;
+        return this.withHostedRedirect(answer, exchanged);
       }
 
       // The reset link's redirect is on the code's answer: the exchange returns only tokens.
@@ -2715,7 +2748,7 @@ export class AuthService {
       if (this.handlePendingSecondFactor(tokens)) {
         return;
       }
-      if (!(await this.processAuthResponse(tokens, slot.scopes))) return;
+      if (!(await this.processAuthResponse(tokens, slot.scopes))) throw new Error('Federated sign-in failed');
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),

@@ -26,7 +26,7 @@ export type WithAuthOptions = {
 export type AccessTokenReader = () => Promise<string | undefined>;
 
 /** The page's origin, or `undefined` outside a browser page (SSR, React Native, an opaque origin). */
-export const pageOrigin = (): string | undefined => {
+const pageOrigin = (): string | undefined => {
   const origin = typeof location === 'undefined' ? undefined : location.origin;
   return origin && origin !== 'null' ? origin : undefined;
 };

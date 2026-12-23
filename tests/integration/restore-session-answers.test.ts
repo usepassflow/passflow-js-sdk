@@ -175,6 +175,63 @@ describe('a session check in BFF mode, other answers', () => {
     expect(sub()).toBeUndefined();
   });
 
+  test.each([true, 1, 'true'])('authenticated: %j confirms the session', async (authenticated) => {
+    checks = [{ status: 200, data: { authenticated } }];
+    const { instance, expired, check, sub } = load(BFF);
+    expect(await check()).toBe(true);
+    expect(expired).toEqual([]);
+    expect(sub()).toBe('user-1');
+    expect(instance.isAuthenticated()).toBe(true);
+  });
+
+  test.each([false, 0, null, undefined])('authenticated: %j ends the session', async (authenticated) => {
+    checks = [{ status: 200, data: { authenticated } }];
+    const { expired, check, sub } = load(BFF);
+    expect(await check()).toBe(false);
+    expect(expired).toEqual([EXPIRED]);
+    expect(sub()).toBeUndefined();
+  });
+
+  describe('that name a user', () => {
+    const named = (fields: object): Answer => ({ status: 200, data: { authenticated: true, ...fields } });
+
+    test.each<{ what: string; first: Answer }>([
+      { what: 'cached', first: BFF_MODE.live },
+      { what: 'taken out by an ended check', first: BFF_MODE.ended },
+    ])('another user ends the session, once, when the claims were $what', async ({ first }) => {
+      checks = [first];
+      const { instance, expired, restored, check, sub } = load(BFF);
+      await check();
+
+      checks = [named({ sub: 'user-2' })];
+      expect(await check()).toBe(false);
+      expect(expired).toEqual([EXPIRED]);
+      expect(sub()).toBeUndefined();
+      expect(instance.isAuthenticated()).toBe(false);
+      expect(await instance.getTokens(true)).toBeUndefined();
+
+      // With no ID token left there is nothing to compare: a live session without claims.
+      expect(await check()).toBe(true);
+      expect(instance.isAuthenticated()).toBe(false);
+      instance.subscribe({ onAuthChange: () => undefined });
+      expect(sub()).toBeUndefined();
+      expect(expired).toEqual([EXPIRED]);
+      expect(restored).toEqual([]);
+    });
+
+    test.each([{ sub: 'user-1' }, { sub: 1 }, { sub: '' }, { sub: null }, { user: { id: 'user-2' } }])(
+      'the same user, or no sub to compare (%j), changes nothing',
+      async (fields) => {
+        checks = [named(fields)];
+        const { instance, expired, check, sub } = load(BFF);
+        expect(await check()).toBe(true);
+        expect(expired).toEqual([]);
+        expect(sub()).toBe('user-1');
+        expect(instance.isAuthenticated()).toBe(true);
+      },
+    );
+  });
+
   test('a check that finds the session live, or recovers from an outage, restores nothing', async () => {
     checks = [BFF_MODE.live];
     const { instance, restored, check } = load(BFF);

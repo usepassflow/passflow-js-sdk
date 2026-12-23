@@ -194,6 +194,9 @@ out, on its own calls, `withAuth`, `attachAuth` and `createClient`. When the ans
 that person is unknown, or somebody else is signed in by then, no prompt opens and nothing is sent: the
 call rejects with `UpgradeSessionChangedError`.
 
+"No prompt when somebody else is signed in" holds once the page has read the new person. Until then the
+prompt can open; the read after the step-up finds the change, and the request is not repeated.
+
 **So wait for `signed-in` before a call that can need a step-up.**
 
 ```typescript

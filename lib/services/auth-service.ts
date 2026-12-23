@@ -36,11 +36,13 @@ import {
   type UpgradeRefreshField,
 } from '../api';
 import type { RefreshDeviceArg } from '../api/auth';
+import { HttpStatuses, httpStatusOf } from '../api/axios-client';
 import { DeviceService } from '../device';
 import { DeviceKeyErrorId, type DeviceKeyService, isDeviceErrorId } from '../device-key';
 import { refreshChallengeOf } from '../device-key/proof';
 import { DEVICE_KEY_UNSUPPORTED_MESSAGE } from '../device-key/service';
 import { notifyError } from '../error-report';
+import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore, unsupported } from '../hosted-session/types';
 import {
   confidentialClientMessage,
   forgetOidcSlot,
@@ -212,7 +214,9 @@ export type AuthServiceRefreshOptions = {
   /** Set with `PassflowConfig.deviceKey` only (never in BFF mode): proofs at sign-in and refresh. */
   deviceKey?: DeviceKeyService;
   /** `POST /user/device/key`; needed with `deviceKey`. */
-  enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody) => Promise<unknown>;
+  enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody, appId?: string) => Promise<unknown>;
+  /** Set with `PassflowConfig.hostedSession` only: a sign-in then ends with a cookie session and no tokens. */
+  hostedSession?: HostedSessionCore;
 };
 
 const PENDING_PKCE_STORAGE_KEY = 'passflow_2fa_pkce';
@@ -333,7 +337,9 @@ export class AuthService {
 
   /** The device key, with `PassflowConfig.deviceKey` only. Undefined: no device-key code runs. */
   private readonly deviceKey?: DeviceKeyService;
-  private readonly enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody) => Promise<unknown>;
+  private readonly enrolDeviceKeyRequest?: (body: DeviceKeyEnrolBody, appId?: string) => Promise<unknown>;
+  /** With `PassflowConfig.hostedSession` only. Undefined: every sign-in ends with tokens. */
+  private readonly hostedSession?: HostedSessionCore;
 
   constructor(
     private authApi: AuthAPI,
@@ -359,8 +365,14 @@ export class AuthService {
     this.tokenExchangeConfig = tokenExchangeConfig;
     this.deviceKey = refreshOptions.deviceKey;
     this.enrolDeviceKeyRequest = refreshOptions.enrolDeviceKeyRequest;
+    this.hostedSession = refreshOptions.hostedSession;
     this.tokenDeliveryManager = new TokenDeliveryManager(storageManager);
     this.setBffModeIfConfigured();
+    tokenCacheService.attachSessionCheck?.(
+      () =>
+        (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) &&
+        this.tokenDeliveryManager.isSessionInvalid(),
+    );
 
     // The controller reads the identity from the cache or storage now. It subscribes to nothing
     // in the store: every new session calls `sessionStarted()` directly (amendment A1).
@@ -443,20 +455,24 @@ export class AuthService {
           credentials: 'include', // Include httpOnly cookies
         });
 
-        const data = response.ok ? await response.json() : undefined;
+        // A 2xx body that is not JSON (a proxy's page) is an answer; one that broke off is not.
+        const data = response.ok
+          ? await response.json().catch((error: Error) => {
+              if (error.name !== 'SyntaxError') throw error;
+            })
+          : undefined;
         if (superseded()) return false;
-        if (response.ok) {
-          if (data.authenticated) {
-            this.tokenDeliveryManager.setSessionValid();
-            return true;
-          }
+        if (response.ok && data?.authenticated === true) {
+          const restored = this.confirmRestoredSession();
+          // The BFF names no user: the ID token whose claims are back does.
+          if (restored) this.subscribeStore.notify(PassflowEvent.SessionRestored, { id: restored });
+          return true;
         }
 
-        this.tokenDeliveryManager.setSessionInvalid();
+        this.failRestoredSession(response.ok || response.status === HttpStatuses.unauthorized);
         return false;
       } catch (_error) {
-        if (superseded()) return false;
-        this.tokenDeliveryManager.setSessionInvalid();
+        if (!superseded()) this.failRestoredSession(false);
         return false;
       }
     }
@@ -471,18 +487,46 @@ export class AuthService {
       const user = await this.authApi.validateSession();
       if (superseded()) return false;
       if (!user?.id) {
-        this.tokenDeliveryManager.setSessionInvalid();
+        this.failRestoredSession(true);
         return false;
       }
-      this.tokenDeliveryManager.setSessionValid();
+      this.confirmRestoredSession();
       this.subscribeStore.notify(PassflowEvent.SessionRestored, user);
       return true;
-    } catch (_error) {
-      if (superseded()) return false;
-      // Session invalid or network error
-      this.tokenDeliveryManager.setSessionInvalid();
+    } catch (error) {
+      if (!superseded()) this.failRestoredSession(httpStatusOf(error) === HttpStatuses.unauthorized);
       return false;
     }
+  }
+
+  /**
+   * A session check that succeeded: the claims a failed one took out of the cache are read again.
+   *
+   * @returns the user whose claims came back, or undefined when they were there or none are stored
+   */
+  private confirmRestoredSession(): string | undefined {
+    this.tokenDeliveryManager.setSessionValid();
+    if (this.tokenCacheService.getTokens()) return undefined;
+    this.tokenCacheService.setTokensCache(this.storageManager.getTokens());
+    return this.tokenCacheService.getParsedTokens()?.id_token?.sub;
+  }
+
+  /**
+   * A session check that failed: `isAuthenticated()` answers false until one succeeds.
+   *
+   * Without a definite answer (an outage, a 429, a 5xx) that is all. When the answer says the session
+   * is gone, the cached claims go too and `SessionExpired` follows; with no claims cached, nobody was
+   * signed in or the end was reported already. While a refresh is running or will be retried (a 401
+   * on the check starts one), its end reports the session's end, or its success brings the claims back.
+   * The stored ID token stays: `getTokens(true)` tries a refresh with it after an outage.
+   */
+  private failRestoredSession(ended: boolean): void {
+    this.tokenDeliveryManager.setSessionInvalid();
+    if (!ended || !this.tokenCacheService.getTokens()) return;
+    this.tokenCacheService.setTokensCache(undefined);
+    this.tokenCacheService.stopTokenCheck?.();
+    if (this.refresh.busy) return;
+    this.subscribeStore.notify(PassflowEvent.SessionExpired, { reason: 'token_invalid', origin: 'this-tab' });
   }
 
   /**
@@ -492,10 +536,13 @@ export class AuthService {
    * the 2FA code and recovery-code completion, PKCE completion and tokens from a redirect
    * (`applyTokens`). So this is where the controller learns of a new session (amendment
    * A1): a tab that signed out, or whose session ended, refreshes again on the new one.
+   *
+   * @returns whether the answer completed a sign-in: see `applyAuthResponse`
    */
-  private async processAuthResponse(response: PassflowAuthorizationResponse, scopes: string[]): Promise<void> {
-    await this.applyAuthResponse(response, scopes, { replace: true });
-    this.refresh.sessionStarted();
+  private async processAuthResponse(response: PassflowAuthorizationResponse, scopes: string[]): Promise<boolean> {
+    const completed = await this.applyAuthResponse(response, scopes, { replace: true });
+    if (!this.hostedSession) this.refresh.sessionStarted();
+    return completed;
   }
 
   /**
@@ -504,14 +551,26 @@ export class AuthService {
    * refresh apply their answers through here too. `replace` marks a new session: see
    * `StorageManager.saveTokens()`; only a new session takes `scopes`, any other answer keeps the
    * stored list.
+   *
+   * With `hostedSession: true` it stores nothing: `hosted_session` completes the sign-in once the
+   * session has been read, and a failed read rejects.
+   *
+   * @returns whether the answer completed a sign-in. False only with `hostedSession: true`, for an
+   * answer that sends the browser on (`redirect_url`, `form_post`): the caller then emits no event
    */
   private async applyAuthResponse(
     response: PassflowAuthorizationResponse,
     scopes: string[],
     options?: { replace: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (response.code && !response.access_token) {
       throw new Error('A PKCE authorization code was not exchanged, so there are no tokens to apply');
+    }
+    if (this.hostedSession) {
+      if (response.hosted_session !== true) return false;
+      const error = await this.hostedSession.refreshAfterSignIn();
+      if (error) throw error;
+      return true;
     }
     if (this.issuedForAnotherApp(response)) {
       throw new Error('The tokens were issued for another app than the current app id, so they are not applied');
@@ -560,6 +619,24 @@ export class AuthService {
     if (this.deviceKey && response.refresh_challenge) {
       this.storageManager.setRefreshChallenge(response.refresh_challenge);
     }
+    return true;
+  }
+
+  /**
+   * Where the page goes after a sign-in whose code was exchanged. The redirect is on the code's
+   * answer; on the hosted login page the exchange can name another one, which then wins.
+   */
+  private redirectOf(answer: { redirect_url?: string }, exchanged: { redirect_url?: string }): string | undefined {
+    return (this.hostedSession && exchanged.redirect_url) || answer.redirect_url;
+  }
+
+  /** An exchange that still owes a second factor: on the hosted login page it keeps the redirect, when there is one. */
+  private withHostedRedirect(
+    answer: PassflowAuthorizationResponse,
+    exchanged: PassflowAuthorizationResponse,
+  ): PassflowAuthorizationResponse {
+    const redirect = this.hostedSession && this.redirectOf(answer, exchanged);
+    return redirect ? { ...exchanged, redirect_url: redirect } : exchanged;
   }
 
   /** Whether the answer's ID or access token names audiences that leave out the current app id. */
@@ -854,18 +931,23 @@ export class AuthService {
    */
   async applyTokens(tokens: Tokens): Promise<void> {
     const response = tokens as PassflowAuthorizationResponse;
-    if (!response.access_token && !response.id_token && !response.token_delivery) {
+    if (!this.hostedSession && !response.access_token && !response.id_token && !response.token_delivery) {
       return;
     }
     await this.processAuthResponse(response, response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes);
   }
 
-  /** Emits `SignIn` for a sign-in its second factor finished, then runs the session check. */
+  /**
+   * Emits `SignIn` for a sign-in its second factor finished, then runs the session check. With
+   * `hostedSession: true`: only when the answer made a session, and the device key is enrolled after it.
+   */
   async notifySignedIn(tokens: Tokens): Promise<void> {
+    if (this.hostedSession && !(tokens as PassflowAuthorizationResponse).hosted_session) return;
     this.subscribeStore.notify(PassflowEvent.SignIn, {
       tokens,
       parsedTokens: this.tokenCacheService.getParsedTokens(),
     });
+    if (this.deviceKey && this.hostedSession?.sessionAppId()) await this.enrolDeviceKey().catch(() => undefined);
     await this.submitSessionCheck();
   }
 
@@ -968,7 +1050,7 @@ export class AuthService {
         return response;
       }
 
-      await this.processAuthResponse(response, payload.scopes);
+      if (!(await this.processAuthResponse(response, payload.scopes))) return response;
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: response,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -1035,7 +1117,7 @@ export class AuthService {
         return response;
       }
 
-      await this.processAuthResponse(response, payload.scopes);
+      if (!(await this.processAuthResponse(response, payload.scopes))) return response;
       this.notifyRegisteredAndSignedIn(response);
       await this.submitSessionCheck();
       return response;
@@ -1158,15 +1240,17 @@ export class AuthService {
       }
 
       // The redirect is on the code's answer: the exchange returns only tokens.
-      const response = answer.redirect_url ? { ...exchanged, redirect_url: answer.redirect_url } : exchanged;
-      await this.processAuthResponse(response, record?.scopes ?? payload.scopes);
+      const redirect = this.redirectOf(answer, exchanged);
+      const response = redirect ? { ...exchanged, redirect_url: redirect } : exchanged;
+      const completed = await this.processAuthResponse(response, record?.scopes ?? payload.scopes);
       this.forgetPendingPasswordless();
+      if (!completed) return { ...response, redirect_url: redirect ?? '' };
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: response,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
       });
       await this.submitSessionCheck();
-      return { ...response, redirect_url: answer.redirect_url ?? '' };
+      return { ...response, redirect_url: redirect ?? '' };
     } catch (error) {
       // A refused answer, such as a wrong OTP, keeps the record. Once the server has answered,
       // the row is spent and the user starts again.
@@ -1228,6 +1312,10 @@ export class AuthService {
             this.forgetPendingPasswordless();
             throw error;
           }
+          if (error instanceof PassflowError && error.id === HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID) {
+            this.forgetPendingPasswordless();
+            throw error;
+          }
         }
 
         if (answer?.status === 'denied' || answer?.status === 'expired' || answer?.status === 'completed') {
@@ -1235,14 +1323,22 @@ export class AuthService {
           return { status: answer.status };
         }
         if (answer?.status === 'approved' && answer.code) {
-          return await this.finishApprovedPasswordless(answer.code, record);
+          return await this.finishApprovedPasswordless(this.authApi.pkceExchange(answer.code, record.verifier), record);
         }
         // Under an OIDC parent the approved row ends the parent sign-in: the answer is the
-        // relying party's redirect, or a 2FA token when a second factor is owed.
+        // relying party's redirect or form, or a 2FA token when a second factor is owed.
         if (answer && answer.status === undefined && answer.tfa_token) {
-          this.handlePendingSecondFactor(answer, record.email);
+          // Without a parent the factor answers a code, which is exchanged with this sign-in's verifier.
+          this.handlePendingSecondFactor(answer, record.email, { verifier: record.verifier }, record.scopes);
           this.forgetPendingPasswordless();
           return { status: 'second-factor-required' };
+        }
+        if (this.hostedSession && answer && answer.status === undefined && answer.hosted_session) {
+          return await this.finishApprovedPasswordless(Promise.resolve(answer), record);
+        }
+        if (answer && answer.status === undefined && answer.form_post) {
+          this.forgetPendingPasswordless();
+          return { status: 'signed-in', tokens: { form_post: answer.form_post } };
         }
         if (answer && answer.status === undefined && answer.redirect_url) {
           this.forgetPendingPasswordless();
@@ -1266,16 +1362,20 @@ export class AuthService {
     }
   }
 
-  /** Redeems an approved row's code. The row is spent, so the record goes whatever happens here. */
-  private async finishApprovedPasswordless(code: string, record: PendingPasswordlessSignIn): Promise<PasswordlessWaitResult> {
+  /** Ends the wait with what an approved row stands for. The row is spent, so the record goes whatever happens here. */
+  private async finishApprovedPasswordless(
+    answer: Promise<PassflowAuthorizationResponse>,
+    record: PendingPasswordlessSignIn,
+  ): Promise<PasswordlessWaitResult> {
     try {
-      const tokens = await this.authApi.pkceExchange(code, record.verifier);
+      const tokens = await answer;
       if (this.handlePendingSecondFactor(tokens, record.email)) {
         this.forgetPendingPasswordless();
         return { status: 'second-factor-required' };
       }
-      await this.processAuthResponse(tokens, record.scopes);
+      const completed = await this.processAuthResponse(tokens, record.scopes);
       this.forgetPendingPasswordless();
+      if (!completed) return { status: 'signed-in', tokens };
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -1372,14 +1472,16 @@ export class AuthService {
         }
         exchanged = await this.authApi.pkceExchange(answer.code, pending.verifier);
         if (this.handlePendingSecondFactor(exchanged, email)) {
-          return exchanged;
+          return this.withHostedRedirect(answer, exchanged);
         }
       }
 
       // A reset row's redirect is on the code's answer: the exchange returns only tokens.
-      const response = answer.redirect_url ? { ...exchanged, redirect_url: answer.redirect_url } : exchanged;
-      await this.processAuthResponse(response, scopes);
+      const redirect = this.redirectOf(answer, exchanged);
+      const response = redirect ? { ...exchanged, redirect_url: redirect } : exchanged;
+      const completed = await this.processAuthResponse(response, scopes);
       this.forgetPkceSignIn();
+      if (!completed) return response;
       if (challenge?.operation === 'sign-up') {
         this.notifyRegisteredAndSignedIn(response);
       } else {
@@ -1750,7 +1852,8 @@ export class AuthService {
    *
    * Any failure emits one `Error` (operation `device-key.enrol`) and rejects. On
    * `error.device.key.reused` the server has reset the device and ended the session: the key is
-   * deleted and this tab signs out (`SignOut`) first.
+   * deleted and this tab signs out (`SignOut`; with `hostedSession: true` the state turns
+   * `signed-out`) first.
    */
   async enrolDeviceKey(): Promise<void> {
     try {
@@ -1758,19 +1861,26 @@ export class AuthService {
       const enrol = this.enrolDeviceKeyRequest;
       if (!deviceKey || !enrol) throw new Error('Device keys are off: set deviceKey: true in the Passflow config');
       if (!deviceKey.supported) throw new Error(DEVICE_KEY_UNSUPPORTED_MESSAGE);
-      const { challenge } = await this.authApi.deviceChallenge();
+      // The server takes the hosted session's enrolment for the session's app, whatever app this page signs in to.
+      const appId = this.hostedSession?.sessionAppId();
+      if (this.hostedSession && !appId) throw unsupported('enrolDeviceKey');
+      const { challenge } = await this.authApi.deviceChallenge(appId);
       const proof = await deviceKey.enrolProof(challenge);
-      await enrol({ proof, key_storage: 'software' });
+      await enrol({ proof, key_storage: 'software' }, appId);
       await deviceKey.markEnrolled();
     } catch (error) {
       const id = engineErrorId(error);
       if (id === DeviceKeyErrorId.keyReused) {
         await this.deviceKey?.clear().catch(() => undefined);
-        const userId = this.resetSession();
-        this.subscribeStore.notify(
-          PassflowEvent.SignOut,
-          userId === undefined ? { origin: 'this-tab' } : { origin: 'this-tab', userId },
-        );
+        if (this.hostedSession) {
+          this.hostedSession.setSignedOut();
+        } else {
+          const userId = this.resetSession();
+          this.subscribeStore.notify(
+            PassflowEvent.SignOut,
+            userId === undefined ? { origin: 'this-tab' } : { origin: 'this-tab', userId },
+          );
+        }
       }
       notifyError(this.subscribeStore, {
         operation: 'device-key.enrol',
@@ -1785,10 +1895,11 @@ export class AuthService {
   /**
    * Called by `TwoFactorService` once a sign-in's second factor has completed and its tokens are
    * applied: enrols the device key, which also binds the new session to it. A failure is already
-   * reported as an `Error` event and does not change the sign-in's result.
+   * reported as an `Error` event and does not change the sign-in's result. With
+   * `hostedSession: true` the enrolment waits for `SignIn`: see `notifySignedIn`.
    */
   async secondFactorCompleted(): Promise<void> {
-    if (!this.deviceKey) return;
+    if (!this.deviceKey || this.hostedSession) return;
     await this.enrolDeviceKey().catch(() => undefined);
   }
 
@@ -1892,11 +2003,14 @@ export class AuthService {
    * with is exchanged with the verifier. An emailed-code step is returned as it is, with the
    * verifier kept; `verifyEmailCode` finishes it as a sign-in. Emits no event beyond that step's
    * `EmailVerificationRequired`, and reports no error: the caller does.
+   *
+   * With `hostedSession: true` the join goes with the cookie and answers only the tenant's id.
    */
   async joinInvitation(
     join: (codeChallenge?: string) => Promise<PassflowAuthorizationResponse>,
     scopes: string[],
   ): Promise<PassflowAuthorizationResponse> {
+    if (this.hostedSession) return await join();
     const pkce = await this.startPkce();
     const answer = await join(pkce?.challenge);
     if (this.handleEmailVerificationStep(answer, 'join-invitation', undefined, pkce, scopes)) {
@@ -1927,12 +2041,13 @@ export class AuthService {
 
       const exchanged = await this.exchangeCode(answer, pkce);
       if (this.handlePendingSecondFactor(exchanged)) {
-        return exchanged;
+        return this.withHostedRedirect(answer, exchanged);
       }
 
       // The reset link's redirect is on the code's answer: the exchange returns only tokens.
-      const response = answer.redirect_url ? { ...exchanged, redirect_url: answer.redirect_url } : exchanged;
-      await this.processAuthResponse(response, sscopes);
+      const redirect = this.redirectOf(answer, exchanged);
+      const response = redirect ? { ...exchanged, redirect_url: redirect } : exchanged;
+      if (!(await this.processAuthResponse(response, sscopes))) return response;
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: response,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -1994,7 +2109,7 @@ export class AuthService {
         return responseRegisterComplete;
       }
 
-      await this.processAuthResponse(responseRegisterComplete, payload.scopes);
+      if (!(await this.processAuthResponse(responseRegisterComplete, payload.scopes))) return responseRegisterComplete;
       this.notifyRegisteredAndSignedIn(responseRegisterComplete);
       await this.submitSessionCheck();
       return responseRegisterComplete;
@@ -2049,8 +2164,9 @@ export class AuthService {
         return responseAuthenticateComplete;
       }
 
-      if ('access_token' in responseAuthenticateComplete) {
-        await this.processAuthResponse(responseAuthenticateComplete, payload.scopes);
+      if (this.hostedSession || 'access_token' in responseAuthenticateComplete) {
+        if (!(await this.processAuthResponse(responseAuthenticateComplete, payload.scopes)))
+          return responseAuthenticateComplete;
         this.subscribeStore.notify(PassflowEvent.SignIn, {
           tokens: responseAuthenticateComplete,
           parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2107,7 +2223,7 @@ export class AuthService {
         return responseRegisterComplete;
       }
 
-      await this.processAuthResponse(responseRegisterComplete, scopes);
+      if (!(await this.processAuthResponse(responseRegisterComplete, scopes))) return responseRegisterComplete;
       this.notifyRegisteredAndSignedIn(responseRegisterComplete);
       await this.submitSessionCheck();
       return responseRegisterComplete;
@@ -2162,8 +2278,8 @@ export class AuthService {
         return responseAuthenticateComplete;
       }
 
-      if ('access_token' in responseAuthenticateComplete) {
-        await this.processAuthResponse(responseAuthenticateComplete, scopes);
+      if (this.hostedSession || 'access_token' in responseAuthenticateComplete) {
+        if (!(await this.processAuthResponse(responseAuthenticateComplete, scopes))) return responseAuthenticateComplete;
         this.subscribeStore.notify(PassflowEvent.SignIn, {
           tokens: responseAuthenticateComplete,
           parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2284,8 +2400,8 @@ export class AuthService {
       }
 
       // An OIDC continuation (`redirect_url` or `form_post`) carries no session and is returned as is.
-      if (response.access_token || response.id_token || response.token_delivery) {
-        await this.processAuthResponse(response, scopes);
+      if (this.hostedSession || response.access_token || response.id_token || response.token_delivery) {
+        if (!(await this.processAuthResponse(response, scopes))) return response;
         this.subscribeStore.notify(PassflowEvent.SignIn, {
           tokens: response,
           parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2615,13 +2731,37 @@ export class AuthService {
     this.handlePendingSecondFactor({ tfa_token: tfaToken }, undefined, slot, slot?.scopes);
   }
 
+  /**
+   * A federated sign-in on the hosted login page that waits for an emailed code. The verifier of the
+   * sign-in this tab started, if any, becomes the pending PKCE sign-in, as for a second factor;
+   * `verifyEmailCode` finishes it.
+   */
+  handleFederatedEmailCode(challengeId: string): void {
+    const slot = this.readFederatedSlot();
+    if (slot) {
+      this.forgetFederatedSlot();
+    }
+    this.handleEmailVerificationStep(
+      { email_verification_required: true, challenge_id: challengeId },
+      'sign-in',
+      undefined,
+      slot,
+      slot?.scopes ?? this.scopes,
+    );
+  }
+
+  /** Reports a landing's code that this tab cannot exchange. */
+  refuseFederatedCode(): void {
+    this.reportFederatedRedirectFailure(new Error(VERIFIER_GONE_MESSAGE));
+  }
+
   private async finishFederatedLanding(code: string, slot: FederatedPkceSlot): Promise<void> {
     try {
       const tokens = await this.authApi.pkceExchange(code, slot.verifier);
       if (this.handlePendingSecondFactor(tokens)) {
         return;
       }
-      await this.processAuthResponse(tokens, slot.scopes);
+      if (!(await this.processAuthResponse(tokens, slot.scopes))) throw new Error('Federated sign-in failed');
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2813,6 +2953,7 @@ export class AuthService {
    * CRITICAL: Cookie/BFF mode checks ID token + session state, NOT access_token
    */
   isAuthenticated(parsedTokens: ParsedTokens): boolean {
+    if (this.hostedSession) return this.hostedSession.state.status === 'signed-in';
     try {
       if (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) {
         // Cookie/BFF mode: Check for ID token presence + session validity
@@ -2849,6 +2990,8 @@ export class AuthService {
    * Handle session check and callbacks
    */
   async submitSessionCheck(doRefresh = false): Promise<Tokens | undefined> {
+    // The callbacks are about tokens, and the hosted login page has none.
+    if (this.hostedSession) return undefined;
     let tokens;
     let parsedTokens;
     try {
@@ -2905,7 +3048,9 @@ export class AuthService {
 
         // If session is invalid and refresh requested, try refresh
         if (this.tokenDeliveryManager.isSessionInvalid() && doRefresh) {
-          return await this.refreshForSession();
+          const kept = await this.refreshForSession();
+          // An invalid session's ID token is in storage only, so a failed refresh leaves the cache empty.
+          return kept ?? (this.refresh.ended ? undefined : this.storageManager.getTokens());
         }
 
         // Return tokens (ID token only, access/refresh are in cookies)

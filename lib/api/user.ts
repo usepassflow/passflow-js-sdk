@@ -1,5 +1,6 @@
 import type { RegistrationResponseJSON } from '@simplewebauthn/browser';
 
+import { APP_ID_HEADER_KEY } from '../constants';
 import { DeviceService } from '../device';
 import { StorageManager } from '../storage';
 
@@ -35,10 +36,15 @@ export class UserAPI {
 
   /**
    * Enrols this browser's device key for the signed-in session: `proof` is a `use: "enrol"` device
-   * proof. Answers 200 (the current key) or 201 (a new key replaced the device's old one).
+   * proof. Answers 200 (the current key) or 201 (a new key replaced the device's old one). `appId`
+   * names the app the proof's challenge was asked for, when it is not this instance's.
    */
-  enrolDeviceKey(body: { proof: string; key_storage: 'software' }): Promise<unknown> {
-    return this.axiosClient.post<unknown, typeof body>(PassflowEndpointPaths.userDeviceKey, body);
+  enrolDeviceKey(body: { proof: string; key_storage: 'software' }, appId?: string): Promise<unknown> {
+    return this.axiosClient.post<unknown, typeof body>(
+      PassflowEndpointPaths.userDeviceKey,
+      body,
+      appId ? { headers: { [APP_ID_HEADER_KEY]: appId } } : undefined,
+    );
   }
 
   getUserPasskeys() {

@@ -88,7 +88,7 @@ export type UpgradeInterceptorOptions = {
    * per-waiter outcome summary, and the core then trusts the server's verdict on
    * the replay for the `insufficient` decision, which it does anyway.
    */
-  elevate: (challenge: UpgradeChallenge, waiter: Waiter) => Promise<UpgradeElevation | void>;
+  elevate: (challenge: UpgradeChallenge, waiter: Waiter, sentBy?: string) => Promise<UpgradeElevation | void>;
   /** REQUIRED. Resolved once, where the client is built. */
   scope: InterceptionScope;
   /** `'header'` requires the standards channel and never reads the body. */
@@ -115,6 +115,13 @@ export type UpgradeInterceptorOptions = {
   onUpgradeDiagnostic?: UpgradeDiagnosticSink;
   /** The bar the elevation reached, when the host can read it from the new token. */
   readObtainedBar?: () => AssuranceBar | undefined;
+  /**
+   * The fetch surface rejects when the session changed during the step-up, as axios does, instead of
+   * resolving with the original response.
+   */
+  rejectSessionChanged?: boolean;
+  /** Who is signed in right now. The fetch surface reads it when it sends; axios records it on the config. */
+  readSender?: () => string | undefined;
 };
 
 /**
@@ -186,6 +193,8 @@ export type ChallengeContext = {
    * marks it replayed.
    */
   replay(hints?: ReplayHints): Promise<ChallengeContext>;
+  /** Who the request was sent as, where the host can tell. Handed to `elevate`, which judges it. */
+  sentBy?: string;
   /** Where the adapter stores the core's per-request markers. */
   markers: { upgradeTransaction?: true; replayed?: true };
   /**
@@ -253,7 +262,7 @@ export type CoreOutcome =
   /** Only a fresh sign-in can meet the challenge: the server listed no factor (`available_factors: []`). */
   | { kind: 'sign-in-required'; response?: ChallengeContext }
   | { kind: 'unavailable' }
-  | { kind: 'session-changed' }
+  | { kind: 'session-changed'; cause?: unknown }
   | { kind: 'transport-failure'; status?: number; retryable: boolean; error: Error }
   | { kind: 'replay-unsupported' }
   | { kind: 'aborted'; reason: unknown };
@@ -488,7 +497,7 @@ const classifyFailure = (e: unknown, obtained: AssuranceBar | undefined): CoreOu
     return { kind: 'unavailable' };
   }
   if (e instanceof UpgradeSessionChangedError) {
-    return { kind: 'session-changed' };
+    return { kind: 'session-changed', ...(e.cause === undefined ? {} : { cause: e.cause }) };
   }
   if (e instanceof UpgradeInsufficientError) {
     return { kind: 'insufficient', obtained: e.obtained, required: e.required };
@@ -740,7 +749,7 @@ export const handleChallenge = async (ctx: ChallengeContext, options: UpgradeInt
   let elevating: Promise<UpgradeElevation | void> | undefined;
   let race: AbortRace<UpgradeElevation | void>;
   try {
-    elevating = Promise.resolve(options.elevate(challenge, waiter));
+    elevating = Promise.resolve(options.elevate(challenge, waiter, ctx.sentBy));
     race = await raceAbort(elevating, ctx.signal);
   } catch (e) {
     return classifyFailure(e, undefined);
@@ -870,7 +879,7 @@ export const coreOutcomeToError = (outcome: CoreOutcome): Error | undefined => {
     case 'unavailable':
       return new UpgradeUnavailableError();
     case 'session-changed':
-      return new UpgradeSessionChangedError();
+      return new UpgradeSessionChangedError(undefined, outcome.cause);
     case 'insufficient':
       return new UpgradeInsufficientError(outcome.obtained, outcome.required);
     case 'exhausted':
@@ -905,8 +914,8 @@ export type Settlement<T> = { settle: 'resolve'; value: T } | { settle: 'reject'
  * `fetch` resolves on 401 and every caller is written as `if (!res.ok)`, so a
  * declined step-up comes back as the original response — tagged, so it is
  * discriminable — rather than as a rejection their code has never handled. The
- * two exceptions are an abort (which throws the signal's reason, as `fetch`
- * itself does) and the explicit `onCancel: 'reject'` opt-out.
+ * exceptions are an abort (which throws the signal's reason, as `fetch` itself
+ * does), the explicit `onCancel: 'reject'` opt-out and `rejectSessionChanged`.
  */
 export const settleFetchOutcome = <T extends object>(
   outcome: CoreOutcome,
@@ -936,6 +945,10 @@ export const settleFetchOutcome = <T extends object>(
       // The SECOND challenge is what the caller receives: it is the response
       // that actually refused the operation, and the bars travel in the tag.
       return { settle: 'resolve', value: tagUpgradeOutcome((outcome.response?.raw as T) ?? original, outcome) };
+    case 'session-changed':
+      return options.rejectSessionChanged
+        ? { settle: 'reject', error: coreOutcomeToError(outcome) }
+        : { settle: 'resolve', value: tagUpgradeOutcome(original, outcome) };
     default:
       return { settle: 'resolve', value: tagUpgradeOutcome(original, outcome) };
   }

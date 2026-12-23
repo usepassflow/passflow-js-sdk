@@ -74,10 +74,19 @@ import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
 import { createDeviceKeyService, type DeviceKeyService, type DevicePushProofUse, deviceKeyDbName } from './device-key';
 import { notifyError } from './error-report';
+import { createHostedSession } from './hosted-session/session';
+import { deviceIdOnlyStorage } from './hosted-session/storage';
+import {
+  HOSTED_SESSION_REQUIRED_ERROR_ID,
+  type HostedSession,
+  type HostedSessionCore,
+  type HostedSessionState,
+  unsupported,
+} from './hosted-session/types';
 import { PassflowOidcError, tokensInUrlNotAllowed } from './oidc';
 import type { CurrentUrlInfo, PlatformAdapter } from './platform';
 import { webAdapter } from './platform';
-import { resolveCoordination } from './refresh/resolve';
+import { localCoordination, resolveCoordination } from './refresh/resolve';
 import {
   type AuthRedirectOptions,
   AuthService,
@@ -111,9 +120,19 @@ import {
   type ResponseInterceptorHost,
   readAcrValues,
   type UpgradeFacade,
+  UpgradeSessionChangedError,
   type WithAuthOptions,
 } from './upgrade';
 import { isValidJWTFormat, sanitizeErrorMessage } from './utils/validation';
+
+/** The bar an `acr` value states, or undefined when there is none. */
+const barOfAcr = (acrValues: string | undefined): AssuranceBar | undefined => {
+  if (!acrValues) {
+    return undefined;
+  }
+  const level = readAcrValues(acrValues).level;
+  return level === undefined ? { acrValues } : { acrValues, level };
+};
 
 export class Passflow {
   /**
@@ -164,6 +183,11 @@ export class Passflow {
   /** A tenant's bank lock: held requests, their signatures and vetoes, and the user's bank-lock keys. */
   public bankLock: BankLockService;
 
+  /** The hosted login page's cookie session. Set only with `hostedSession: true`. */
+  readonly hostedSession?: HostedSession;
+  /** The same object, with what the rest of this class needs from it. */
+  private readonly hosted?: HostedSessionCore;
+
   /**
    * Step-up (assurance upgrade) wiring. Always present, inert until
    * `enable({ prompt })` is called — constructing a `Passflow` must never patch
@@ -180,6 +204,9 @@ export class Passflow {
    * Use only `enable({ prompt })`, called once, then `elevate(challenge, { kind: 'imperative' })`.
    * Do not pass `interceptFetch` and do not use `withAuth` or `attachAuth`: each of them would step
    * up the cookie session on a challenge from an unrelated call.
+   *
+   * With `hostedSession: true` there is only the cookie session: this is the same object as
+   * `upgrade`, and none of these limits apply.
    */
   readonly hostedUpgrade: UpgradeFacade;
 
@@ -209,6 +236,9 @@ export class Passflow {
 
   constructor(config: PassflowConfig) {
     const { url, appId, scopes } = config;
+    const isHosted = config.hostedSession === true;
+    // A BFF holds app tokens, and the hosted login page has none.
+    const tokenExchange = isHosted ? undefined : config.tokenExchange;
     this.url = url || PASSFLOW_CLOUD_URL;
     this.appId = appId;
     this.platform = config.platform ?? webAdapter;
@@ -217,7 +247,7 @@ export class Passflow {
     // Initialize single StorageManager instance
     this.storageManager = new StorageManager({
       prefix: config.keyStoragePrefix ?? '',
-      storage: this.platform.storage,
+      storage: isHosted ? deviceIdOnlyStorage(this.platform.storage, config.keyStoragePrefix ?? '') : this.platform.storage,
       appId,
     });
 
@@ -234,10 +264,22 @@ export class Passflow {
     this.twoFactorApi = new TwoFactorApiClient(config, this.storageManager, this.deviceService);
     this.upgradeApi = new UpgradeAPI(config, this.storageManager, this.deviceService);
     this.bankLockApi = new BankLockAPI(config, this.storageManager, this.deviceService);
-    this.upgradeDomain = resolveUpgradeDomain(config.url);
+    this.upgradeDomain = resolveUpgradeDomain(isHosted ? this.url : config.url);
 
     // Initialize PassflowStore
     this.subscribeStore = new PassflowStore();
+
+    if (isHosted) {
+      this.hosted = createHostedSession({
+        url: this.url,
+        readInfo: () => this.authApi.sessionInfo(),
+        configAppId: () => this.appId,
+        deviceId: () => this.deviceService.getDeviceId(),
+        store: this.subscribeStore,
+      });
+      this.hostedSession = this.hosted;
+    }
+    const hosted = this.hosted;
 
     this.tokenCacheService = new TokenCacheService(this.storageManager, this.authApi, this.subscribeStore, this.platform);
 
@@ -246,14 +288,17 @@ export class Passflow {
 
     // How this instance coordinates token refresh with the other tabs. The refresh
     // controller is created by AuthService, which owns the delivery mode its transport needs.
-    const coordination = resolveCoordination(config.refreshCoordination, this.platform, config.keyStoragePrefix, {
-      tokenKeys: () => this.storageManager.tokenKeys(),
-    });
+    // The hosted login page never refreshes, so it opens no channel and watches no storage.
+    const coordination = hosted
+      ? localCoordination(config.keyStoragePrefix)
+      : resolveCoordination(config.refreshCoordination, this.platform, config.keyStoragePrefix, {
+          tokenKeys: () => this.storageManager.tokenKeys(),
+        });
 
     // Device-key proofs, opt-in. Never in BFF mode: the BFF holds the refresh token, so the SDK
     // could bind a session at sign-in that the BFF cannot refresh.
     this.deviceKeyService =
-      config.deviceKey === true && !config.tokenExchange?.enabled
+      config.deviceKey === true && !tokenExchange?.enabled
         ? createDeviceKeyService({
             dbName: deviceKeyDbName(config.keyStoragePrefix),
             deviceId: () => this.deviceService.getDeviceId(),
@@ -281,13 +326,14 @@ export class Passflow {
         },
       },
       this.appId ?? '',
-      config.tokenExchange,
+      tokenExchange,
       this.platform,
       () => this.readPkceEnabled(),
       {
         coordination,
         ...(config.refreshStrikes !== undefined ? { strikes: config.refreshStrikes } : {}),
-        ...(deviceKey ? { deviceKey, enrolDeviceKeyRequest: (body) => this.userApi.enrolDeviceKey(body) } : {}),
+        ...(deviceKey ? { deviceKey, enrolDeviceKeyRequest: (body, forApp) => this.userApi.enrolDeviceKey(body, forApp) } : {}),
+        ...(hosted ? { hostedSession: hosted } : {}),
       },
       () => this.readAppSettings(),
     );
@@ -315,7 +361,11 @@ export class Passflow {
     this.tokenCacheService.attachRefreshController(this.authService.refresh);
     // The pre-request refresh of every API client this instance owns asks the same controller.
     for (const client of this.axiosClients()) {
-      client.setRefreshHandler((request) => this.authService.refresh.ensureFresh(request));
+      if (hosted) {
+        client.setHostedSession(hosted);
+      } else {
+        client.setRefreshHandler((request) => this.authService.refresh.ensureFresh(request));
+      }
     }
 
     this.userService = new UserService(this.userApi, this.deviceService, this.platform);
@@ -327,69 +377,77 @@ export class Passflow {
 
     this.invitationService = new InvitationService(this.invitationApi);
 
-    this.twoFactorService = new TwoFactorService(this.twoFactorApi, this.subscribeStore, this.authService);
+    this.twoFactorService = new TwoFactorService(this.twoFactorApi, this.subscribeStore, this.authService, {
+      stepTokenInMemory: isHosted,
+    });
     this.twoFactor = this.twoFactorService;
 
     this.bankLock = new BankLockService(this.bankLockApi, this.platform);
 
-    this.upgrade = createUpgradeFacade({
-      // The prepare round. The commit round is `/auth/refresh`, which must go
-      // through AuthService: it is the only path that STORES the rotated tokens,
-      // so posting directly would elevate the session on the server and leave
-      // the client holding stale ones.
-      startUpgrade: (payload) => this.upgradeApi.startUpgrade(payload),
-      commitRefresh: async (upgrade, pin) => {
-        await this.authService.refreshToken(upgrade, pin);
-      },
-      // The identity the flight is pinned to, read once when it starts. The
-      // check itself lives inside `refreshToken`, immediately before the
-      // rotated tokens are applied — see `AuthService.assertSessionPin`.
-      readSessionPin: () => this.authService.readSessionPin(),
-      canCommit: () =>
-        this.authService['tokenDeliveryManager'].isBFFMode()
-          ? { ok: false, reason: 'Step-up verification cannot be committed through a BFF refresh endpoint' }
-          : { ok: true },
-      markSessionInvalid: () => this.authService['tokenDeliveryManager'].setSessionInvalid(),
+    const upgradeCommon = {
       platform: this.platform,
       passflowDomain: this.upgradeDomain,
       ...(config.upgrade?.factors ? { factors: config.upgrade.factors } : {}),
       ...(config.upgrade?.relyingPartyId ? { relyingPartyId: () => config.upgrade?.relyingPartyId } : {}),
-      readObtainedBar: () => this.readAssuranceBar(),
-      // §5.5's credential swap. Called twice by the core — before the elevation
-      // and after it — so returning the CURRENT token both times is what makes
-      // `{from: stale, to: fresh}` come out right, and exact-match on `from` is
-      // what proves the outgoing header was ours.
-      authorizationSwap: () => {
-        const token = this.storageManager.getToken(TokenType.access_token);
-        return token ? { from: `Bearer ${token}`, to: `Bearer ${token}` } : undefined;
-      },
-      attachInternalSeam: (factory) => this.attachUpgradeSeam(factory),
-      onSessionChange: (listener) => this.subscribeToSessionChange(listener),
-      // A refresh that fails leaves the expired token in storage; that one is never sent.
-      readAccessToken: async () => {
-        const token = (await this.getTokens(true))?.access_token;
-        return token && !isTokenExpired(parseToken(token)) ? token : undefined;
-      },
-    });
+    };
 
-    // Second facade with its own controller. No seam on the SDK clients, no session-change hook
-    // and no credential swap: those belong to the token session.
-    this.hostedUpgrade = createUpgradeFacade({
-      startUpgrade: (payload) => this.upgradeApi.startHostedUpgrade(payload),
-      commitRefresh: (upgrade) => this.upgradeApi.commitHostedUpgrade(upgrade),
-      canCommit: () => ({ ok: true }),
-      readSessionPin: () => undefined,
-      readObtainedBar: () => undefined,
-      // The bar reached is unreadable here, so a repeat of a proved challenge is refused instead.
-      stopRepeatedElevation: { subscribe: (listener) => this.subscribeToSessionChange(listener) },
-      markSessionInvalid: () => {
-        // A failed hosted commit is about the cookie session; the token session stays as it is.
-      },
-      platform: this.platform,
-      passflowDomain: this.upgradeDomain,
-      ...(config.upgrade?.factors ? { factors: config.upgrade.factors } : {}),
-      ...(config.upgrade?.relyingPartyId ? { relyingPartyId: () => config.upgrade?.relyingPartyId } : {}),
-    });
+    if (hosted) {
+      this.upgrade = this.createHostedUpgrade(hosted, upgradeCommon);
+      this.hostedUpgrade = this.upgrade;
+    } else {
+      this.upgrade = createUpgradeFacade({
+        ...upgradeCommon,
+        // The prepare round. The commit round is `/auth/refresh`, which must go
+        // through AuthService: it is the only path that STORES the rotated tokens,
+        // so posting directly would elevate the session on the server and leave
+        // the client holding stale ones.
+        startUpgrade: (payload) => this.upgradeApi.startUpgrade(payload),
+        commitRefresh: async (upgrade, pin) => {
+          await this.authService.refreshToken(upgrade, pin);
+        },
+        // The identity the flight is pinned to, read once when it starts. The
+        // check itself lives inside `refreshToken`, immediately before the
+        // rotated tokens are applied — see `AuthService.assertSessionPin`.
+        readSessionPin: () => this.authService.readSessionPin(),
+        canCommit: () =>
+          this.authService['tokenDeliveryManager'].isBFFMode()
+            ? { ok: false, reason: 'Step-up verification cannot be committed through a BFF refresh endpoint' }
+            : { ok: true },
+        markSessionInvalid: () => this.authService['tokenDeliveryManager'].setSessionInvalid(),
+        readObtainedBar: () => this.readAssuranceBar(),
+        // §5.5's credential swap. Called twice by the core — before the elevation
+        // and after it — so returning the CURRENT token both times is what makes
+        // `{from: stale, to: fresh}` come out right, and exact-match on `from` is
+        // what proves the outgoing header was ours.
+        authorizationSwap: () => {
+          const token = this.storageManager.getToken(TokenType.access_token);
+          return token ? { from: `Bearer ${token}`, to: `Bearer ${token}` } : undefined;
+        },
+        attachInternalSeam: (factory) => this.attachUpgradeSeam(factory),
+        onSessionChange: (listener) => this.subscribeToSessionChange(listener),
+        // A refresh that fails leaves the expired token in storage; that one is never sent.
+        readAccessToken: async () => {
+          const token = (await this.getTokens(true))?.access_token;
+          return token && !isTokenExpired(parseToken(token)) ? token : undefined;
+        },
+      });
+
+      // Second facade with its own controller. No seam on the SDK clients, no session-change hook
+      // and no credential swap: those belong to the token session.
+      this.hostedUpgrade = createUpgradeFacade({
+        ...upgradeCommon,
+        startUpgrade: (payload) => this.upgradeApi.startHostedUpgrade(payload),
+        commitRefresh: (upgrade) => this.upgradeApi.commitHostedUpgrade(upgrade),
+        canCommit: () => ({ ok: true }),
+        readSessionPin: () => undefined,
+        readObtainedBar: () => undefined,
+        // The bar reached is unreadable here, so a repeat of a proved challenge is refused instead.
+        stopRepeatedElevation: { subscribe: (listener) => this.subscribeToSessionChange(listener) },
+        markSessionInvalid: () => {
+          // A failed hosted commit is about the cookie session; the token session stays as it is.
+        },
+      });
+    }
 
     // Check for tokens in query params if configured
     if (config.parseQueryParams) {
@@ -470,6 +528,10 @@ export class Passflow {
    * it has expired. Any other origin, a request with its own header, and a request with no
    * signed-in user go out as given.
    *
+   * With `hostedSession: true` it adds no token: a request for the Passflow server's own origin goes
+   * with the session cookie and its headers, any other goes out as given, and `origins` is not read.
+   * A 401 that says the session is gone turns `hostedSession.state` to `signed-out`.
+   *
    * Installs nothing and touches no global — this is the SSR- and
    * React-Native-safe surface. Two verbs exist because the semantics genuinely
    * differ: an axios interceptor mutates, a fetch wrapper returns, and one name
@@ -495,6 +557,10 @@ export class Passflow {
   /**
    * Attaches step-up handling to an axios instance the caller already owns,
    * **mutating** it, and returns a `detach()` disposer.
+   *
+   * With `hostedSession: true` it adds no token and reads no `origins`: a request for the Passflow
+   * server's own origin goes with the session cookie and its headers, and a 401 that says the session
+   * is gone turns `hostedSession.state` to `signed-out`.
    *
    * It also adds a request interceptor with `withAuth`'s rule: a request for the
    * page's own origin or one in `options.origins` (exact scheme, host and port,
@@ -527,6 +593,9 @@ export class Passflow {
    * declared backend — that would derive an interception scope through a side
    * door; declare it with `upgrade.enable({ backend })`.
    *
+   * With `hostedSession: true` it adds the session cookie and its headers in place of the token, only
+   * for the Passflow server's own origin, as `attachAuth` does then.
+   *
    * @example
    * ```typescript
    * const api = passflow.createClient({ baseURL: 'https://api.example.com' }, { origins: ['https://api.example.com'] });
@@ -551,17 +620,55 @@ export class Passflow {
     }
     try {
       const claims = parseToken(token) as { acr?: unknown; auth_time?: unknown };
-      const acrValues = typeof claims.acr === 'string' ? claims.acr : undefined;
-      if (!acrValues) {
-        return undefined;
-      }
-      const level = readAcrValues(acrValues).level;
-      return level === undefined ? { acrValues } : { acrValues, level };
+      return barOfAcr(typeof claims.acr === 'string' ? claims.acr : undefined);
     } catch {
       // An unparseable token tells us nothing about the bar, and guessing one
       // would be worse than reporting the ranked approximation.
       return undefined;
     }
+  }
+
+  /**
+   * The one step-up facade with `hostedSession: true`: the cookie session's two rounds, wired to the
+   * SDK's own clients and to the helpers as the token session's facade is.
+   */
+  private createHostedUpgrade(
+    hosted: HostedSessionCore,
+    common: Pick<Parameters<typeof createUpgradeFacade>[0], 'platform' | 'passflowDomain' | 'factors' | 'relyingPartyId'>,
+  ): UpgradeFacade {
+    const onSessionChange = (listener: () => void) => this.subscribeToHostedSessionChange(hosted, listener);
+    return createUpgradeFacade({
+      ...common,
+      startUpgrade: async (payload) => {
+        try {
+          return await this.upgradeApi.startHostedUpgrade(payload, hosted.sessionAppId());
+        } catch (error) {
+          // Unmapped, the prompt would take it for a spent challenge and ask again.
+          if (error instanceof PassflowError && error.id === HOSTED_SESSION_REQUIRED_ERROR_ID) {
+            throw new UpgradeSessionChangedError();
+          }
+          throw error;
+        }
+      },
+      commitRefresh: async (upgrade, pin) => {
+        await this.upgradeApi.commitHostedUpgrade(upgrade, hosted.sessionAppId());
+        await hosted.confirmAfterStepUp(pin?.sub);
+      },
+      canCommit: () => ({ ok: true }),
+      readSessionPin: () => {
+        const sub = hosted.sessionSub();
+        return sub ? { sub } : undefined;
+      },
+      readObtainedBar: () => (hosted.state.status === 'signed-in' ? barOfAcr(hosted.state.session.acr) : undefined),
+      // Only while the session was never read is the bar unreadable.
+      stopRepeatedElevation: { subscribe: onSessionChange, active: () => hosted.state.status === 'loading' },
+      markSessionInvalid: () => hosted.setSignedOut(),
+      attachInternalSeam: (factory) => this.attachUpgradeSeam(factory),
+      onSessionChange,
+      hostedRequests: hosted.requests,
+      rejectSessionChanged: true,
+      readSender: () => hosted.sessionSub(),
+    });
   }
 
   /** Every axios client this instance owns, which is every surface a Passflow 401 can arrive on. */
@@ -619,6 +726,29 @@ export class Passflow {
     return () => this.subscribeStore.unsubscribe(subscriber);
   }
 
+  /**
+   * `subscribeToSessionChange` for the hosted session: a sign-out, or another person than the one
+   * read last. The read after a step-up's own commit names the same person, so it does not count.
+   */
+  private subscribeToHostedSessionChange(hosted: HostedSessionCore, listener: () => void): () => void {
+    let sub = hosted.sessionSub();
+    const subscriber: PassflowSubscriber = {
+      onAuthChange: (_event, payload) => {
+        const { state } = payload as { state: HostedSessionState };
+        if (state.status === 'signed-out') {
+          sub = undefined;
+          listener();
+        } else if (state.status === 'signed-in') {
+          const previous = sub;
+          sub = state.session.sub;
+          if (previous !== undefined && previous !== sub) listener();
+        }
+      },
+    };
+    this.subscribeStore.subscribe(subscriber, [PassflowEvent.HostedSessionChanged]);
+    return () => this.subscribeStore.unsubscribe(subscriber);
+  }
+
   // Session management
   /**
    * Configure session callbacks and check current session status.
@@ -646,6 +776,8 @@ export class Passflow {
    *   doRefresh: true // Automatically refresh tokens if expired
    * });
    * ```
+   *
+   * With `hostedSession: true` neither callback runs: read `hostedSession.state`.
    */
   session: ({ createSession, expiredSession, doRefresh }: SessionParams) => Promise<void> = async ({
     createSession,
@@ -660,6 +792,7 @@ export class Passflow {
   };
 
   private async submitSessionCheck() {
+    if (this.hosted) return;
     let tokens;
     let parsedTokens;
     try {
@@ -763,6 +896,9 @@ export class Passflow {
    * (`?code=&state=`) returns `undefined` and finishes in the background: `SignIn`,
    * `TwoFactorRequired` or `Error` is the signal. With `deferFederatedLanding` it is left to
    * `completeFederatedLanding()`.
+   *
+   * With `hostedSession: true` it takes no tokens and no landing: it reads only `?error=`. Call
+   * `completeFederatedLanding()` for a landing.
    */
   handleTokensRedirect(): void {
     this.checkAndSetTokens();
@@ -780,12 +916,32 @@ export class Passflow {
    * @returns true when this tab started that sign-in: the URL is cleaned at once and the outcome
    * arrives by event. On false, neither the URL nor the stored proof key has changed and no event
    * follows, so an instance that has its app id can still take it.
+   *
+   * With `hostedSession: true` only this method takes a landing, never the constructor or
+   * `handleTokensRedirect`, there is no hosted sign-in landing, and tokens in the URL are not read. It
+   * also takes `#tfa_token=` (`TwoFactorRequired`), `#challenge_id=&email_verification_required=true`
+   * (`EmailVerificationRequired`, finished by `verifyEmailCode`) and a `code` this tab cannot
+   * exchange (`Error` with operation `federated.redirect`).
    */
   completeFederatedLanding(): boolean {
+    if (this.hosted) {
+      return (
+        this.takeFederatedLanding() ||
+        this.adoptTwoFactorTokenFromUrl(this.platform.getCurrentUrl()) ||
+        this.takeEmailCodeLanding() ||
+        this.refuseFederatedCode()
+      );
+    }
     return this.takeFederatedLanding() || this.takeOidcLanding();
   }
 
   private checkAndSetTokens(): void {
+    // Tokens in the URL are left alone, and a landing waits for `completeFederatedLanding()`.
+    if (this.hosted) {
+      this.error = this.checkErrorsFromURL();
+      return;
+    }
+
     // Cache the URL once to avoid redundant calls (especially for async/expensive adapters)
     const currentUrl = this.platform.getCurrentUrl();
 
@@ -919,15 +1075,52 @@ export class Passflow {
 
     const urlParams = new URLSearchParams(currentUrl.search);
     const code = urlParams.get('code');
-    const hasTokens = urlParams.get('access_token') || new URLSearchParams(currentUrl.hash?.substring(1)).get('access_token');
+    // The hosted login page takes no tokens from the URL, so it does not look for them.
+    const hasTokens =
+      !this.hosted && (urlParams.get('access_token') || new URLSearchParams(currentUrl.hash?.substring(1)).get('access_token'));
     if (hasTokens || !code || !urlParams.get('user_state') || !this.authService.handleFederatedCode(code)) {
       return false;
     }
 
-    urlParams.delete('code');
-    urlParams.delete('user_state');
-    const rest = urlParams.toString();
-    this.platform.replaceUrl(currentUrl.pathname + (rest ? `?${rest}` : '') + currentUrl.hash);
+    this.replaceQuery(currentUrl, urlParams, ['code', 'user_state'], currentUrl.hash);
+    return true;
+  }
+
+  /** Rewrites the page's address: `query` without `names`, and `hash` as given. */
+  private replaceQuery(url: CurrentUrlInfo, query: URLSearchParams, names: string[], hash: string): void {
+    for (const name of names) query.delete(name);
+    const rest = query.toString();
+    this.platform.replaceUrl(url.pathname + (rest ? `?${rest}` : '') + hash);
+  }
+
+  /**
+   * A federated sign-in on the hosted login page whose account has no proved email: the server mailed
+   * a code and lands here with its challenge in the fragment.
+   */
+  private takeEmailCodeLanding(): boolean {
+    const currentUrl = this.platform.getCurrentUrl();
+    if (!currentUrl?.hash) return false;
+    const fragment = new URLSearchParams(currentUrl.hash.substring(1));
+    const challengeId = fragment.get('challenge_id');
+    if (!challengeId || fragment.get('email_verification_required') !== 'true') return false;
+
+    fragment.delete('challenge_id');
+    fragment.delete('email_verification_required');
+    const rest = fragment.toString();
+    this.replaceQuery(currentUrl, new URLSearchParams(currentUrl.search), ['user_state'], rest ? `#${rest}` : '');
+    this.authService.handleFederatedEmailCode(challengeId);
+    return true;
+  }
+
+  /** A `code` on the hosted login page that this tab cannot exchange: the page must not wait for it. */
+  private refuseFederatedCode(): boolean {
+    const currentUrl = this.platform.getCurrentUrl();
+    // With no app id yet the code waits for the instance built once the page knows it.
+    if (!currentUrl || !this.appId) return false;
+    const query = new URLSearchParams(currentUrl.search);
+    if (!query.get('code')) return false;
+    this.replaceQuery(currentUrl, query, ['code', 'user_state'], currentUrl.hash);
+    this.authService.refuseFederatedCode();
     return true;
   }
 
@@ -1025,7 +1218,8 @@ export class Passflow {
         if (tokens?.id_token && this.storageManager.hasCookieModeIdToken()) {
           // Legitimate cookie/BFF mode: we have id_token from cookie mode storage
           // Access token is in HttpOnly cookies, not localStorage - this is valid
-          this.tokenCacheService.setTokensCache(tokens);
+          // An invalid session's claims stay out of the cache until a check or a refresh succeeds
+          if (!this.tokenCacheService.isStoredSessionInvalid?.()) this.tokenCacheService.setTokensCache(tokens);
           return;
         }
 
@@ -1148,6 +1342,7 @@ export class Passflow {
    * ```
    */
   isAuthenticated(): boolean {
+    if (this.hosted) return this.hosted.state.status === 'signed-in';
     // Cookie/BFF: no access token is readable; the id token and the session state decide.
     const mode = this.getDeliveryMode();
     if (mode === TokenDeliveryMode.Cookie || mode === TokenDeliveryMode.BFF) {
@@ -1292,7 +1487,8 @@ export class Passflow {
    *
    * @param challengeId - The `challenge_id` from `passwordlessSignIn`
    * @param options - Optional `signal` to stop waiting
-   * @returns `signed-in` with the tokens, or `second-factor-required`, `denied`, `expired`, `completed`
+   * @returns `signed-in` with the tokens (under an OIDC parent with only `redirect_url` or
+   * `form_post`), or `second-factor-required`, `denied`, `expired`, `completed`
    * @throws When this tab no longer holds the sign-in, on a refused status poll, or on a failed exchange
    *
    * @example
@@ -1521,6 +1717,7 @@ export class Passflow {
    * ```
    */
   async logOut(options: LogOutOptions = {}): Promise<LogOutResult> {
+    if (this.hosted) throw unsupported('logOut');
     try {
       const endSessionUrl = this.authService.hostedEndSessionUrl(options.postLogoutRedirectUri);
       // Under the refresh lock: logs out the newest token, deletes storage, clears the cache.
@@ -1565,6 +1762,7 @@ export class Passflow {
    * ```
    */
   federatedAuthWithPopup(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): void {
+    if (this.hosted) throw unsupported('federatedAuthWithPopup');
     this.authService.federatedAuthWithPopup(payload, options);
   }
 
@@ -1707,6 +1905,7 @@ export class Passflow {
    * ```
    */
   reset(error?: string) {
+    if (this.hosted) throw unsupported('reset');
     // Synchronous: no API call, no lock. Stops this tab's refresh, tells the other tabs, deletes
     // storage and clears the cache before the one SignOut.
     this.notifySignedOut(this.authService.resetSession());
@@ -1771,6 +1970,7 @@ export class Passflow {
    * ```
    */
   async refreshToken(): Promise<PassflowAuthorizationResponse> {
+    if (this.hosted) throw unsupported('refreshToken');
     // The no-token rejections ('No tokens found' / 'No refresh token found') are JSON mode's and
     // live in AuthService: cookie and BFF modes have no readable refresh token, and an ended
     // session rejects with `error.refresh.session_ended`.
@@ -2177,6 +2377,7 @@ export class Passflow {
    * ```
    */
   setTokens(tokensData: Tokens): void {
+    if (this.hosted) throw unsupported('setTokens');
     // Cookie and BFF modes keep only the id token locally, under the key the next load reads;
     // saving the JSON keys there would be dropped as stale state on the next page load.
     const mode = this.getDeliveryMode();
@@ -2605,6 +2806,8 @@ export class Passflow {
    * @returns Promise with tenant response
    */
   async createTenant(name: string, refreshToken?: boolean): Promise<PassflowTenantResponse> {
+    // Before the request: the tenant would exist although the call failed.
+    if (this.hosted && refreshToken) throw unsupported('createTenant with refreshToken');
     try {
       const response = await this.tenant.createTenant(name);
       if (refreshToken) {
@@ -2789,6 +2992,7 @@ export class Passflow {
    * ```
    */
   authRedirect(options: AuthRedirectOptions = {}): Promise<void> {
+    if (this.hosted) return Promise.reject(unsupported('authRedirect'));
     return this.authService.authRedirect(options);
   }
 
@@ -2838,7 +3042,8 @@ export class Passflow {
    * This method is automatically called on SDK initialization for cookie mode,
    * but can be called manually to re-validate the session.
    *
-   * @returns Promise resolving to true if session is valid, false otherwise
+   * @returns Promise resolving to true if the session is valid, false when it is not or the check
+   * failed. Only `SessionExpired` says that the session ended.
    *
    * @example
    * ```typescript
@@ -2846,8 +3051,6 @@ export class Passflow {
    * const isValid = await passflow.restoreSession();
    * if (isValid) {
    *   console.log('Session restored successfully');
-   * } else {
-   *   console.log('Session expired, please sign in again');
    * }
    * ```
    */
@@ -3013,6 +3216,10 @@ export class Passflow {
     try {
       // The service has applied the tokens in the app's delivery mode.
       const response = await this.twoFactorService.verify(code, options);
+      if (this.hosted) {
+        await this.authService.notifySignedIn(response);
+        return response;
+      }
 
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: response,
@@ -3048,6 +3255,10 @@ export class Passflow {
     try {
       // The service has applied the tokens in the app's delivery mode.
       const response = await this.twoFactorService.useRecoveryCode(code, options);
+      if (this.hosted) {
+        await this.authService.notifySignedIn(response);
+        return response;
+      }
 
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: response,

@@ -64,13 +64,14 @@ export const createTokenDecision = (readAccessToken: AccessTokenReader, options?
   };
 };
 
-const isRequest = (input: RequestInfo | URL): input is Request => typeof Request !== 'undefined' && input instanceof Request;
+export const isRequest = (input: RequestInfo | URL): input is Request =>
+  typeof Request !== 'undefined' && input instanceof Request;
 
 /**
  * The headers the request will go out with. As in `fetch`, `init.headers` replaces a `Request`'s
  * own headers when it is given.
  */
-const outgoingHeaders = (input: RequestInfo | URL, init: RequestInit | undefined): Headers =>
+export const outgoingHeaders = (input: RequestInfo | URL, init: RequestInit | undefined): Headers =>
   new Headers(init?.headers !== undefined ? init.headers : isRequest(input) ? input.headers : undefined);
 
 export const withAccessToken = (next: FetchLike, readAccessToken: AccessTokenReader, options?: WithAuthOptions): FetchLike => {
@@ -88,7 +89,7 @@ export const withAccessToken = (next: FetchLike, readAccessToken: AccessTokenRea
 };
 
 /** The subset of an axios request config the request interceptor reads and writes. */
-type AxiosRequestLike = { url?: string; baseURL?: string; allowAbsoluteUrls?: boolean; headers?: unknown };
+export type AxiosRequestLike = { url?: string; baseURL?: string; allowAbsoluteUrls?: boolean; headers?: unknown };
 
 type HeaderBag = {
   has?: (name: string) => boolean;
@@ -100,7 +101,7 @@ type HeaderBag = {
  * The URL axios will send, joined as its `buildFullPath` does: onto `baseURL` when `url` is relative,
  * and also when it is absolute but `allowAbsoluteUrls` is `false`.
  */
-const axiosUrl = (config: AxiosRequestLike): string => {
+export const axiosUrl = (config: AxiosRequestLike): string => {
   const url = config.url ?? '';
   const absolute = /^([a-z][a-z\d+\-.]*:)?\/\//i.test(url);
   if (!config.baseURL || (absolute && config.allowAbsoluteUrls !== false)) return url;

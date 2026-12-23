@@ -197,6 +197,10 @@ answers with a code, which the SDK exchanges with that verifier before `SignIn` 
 URL and the stored verifier are unchanged, so an instance that has its app id can still take the
 landing. An instance with no `appId` yet always answers `false`.
 
+With `hostedSession: true` only `completeFederatedLanding()` takes a landing, whatever
+`deferFederatedLanding` says, and it takes more kinds of them: see
+[hosted-session.md](hosted-session.md#landings).
+
 ## Hosted sign-in on PKCE apps (SDK mode)
 
 On an app with PKCE on, `authRedirect()` starts an authorization-code request with PKCE at
@@ -318,7 +322,7 @@ Limits:
 ## Magic link under an OIDC parent
 
 When the hosted login runs a magic-link sign-in for an app in SDK mode, the status poll answers with
-the relying party's `redirect_url`, or a `tfa_token` when a second factor is owed, instead of a code.
-`waitForPasswordlessSignIn` then ends with `signed-in` (its `tokens` carry only `redirect_url`) or
-`second-factor-required`. `PasswordlessApprovalInfo.one_click` tells the approving page that approval
+the relying party's `redirect_url` or `form_post`, or a `tfa_token` when a second factor is owed, instead
+of a code. `waitForPasswordlessSignIn` then ends with `signed-in` (its `tokens` carry only `redirect_url`
+or `form_post`) or `second-factor-required`. `PasswordlessApprovalInfo.one_click` tells the approving page that approval
 takes one click and no number.

@@ -13,6 +13,7 @@
 
 import type { AxiosRequestConfig } from 'axios';
 
+import { APP_ID_HEADER_KEY } from '../constants';
 import type { DeviceService } from '../device';
 import type { StorageManager } from '../storage';
 import { markUpgradeTransaction } from '../upgrade/markers';
@@ -27,6 +28,12 @@ export type UpgradeStartPayload = {
   /** Asks for a new code (or push request) in place of the live one. */
   resend?: boolean;
 };
+
+/** The hosted session's rounds go with its cookie, for `appId` when it is not this instance's app. */
+const hostedConfig = (appId?: string): AxiosRequestConfig => ({
+  withCredentials: true,
+  ...(appId ? { headers: { [APP_ID_HEADER_KEY]: appId } } : {}),
+});
 
 export class UpgradeAPI {
   protected axiosClient: AxiosClient;
@@ -63,19 +70,19 @@ export class UpgradeAPI {
    * cookie alone: no bearer is sent and no stored token is refreshed first (see `AxiosClient`).
    * Same answer shape as `startUpgrade`.
    */
-  startHostedUpgrade(payload: UpgradeStartPayload): Promise<UpgradeStartWire> {
-    return this.axiosClient.post<UpgradeStartWire, UpgradeStartPayload>(PassflowEndpointPaths.hostedUpgradeStart, payload, {
-      withCredentials: true,
-    });
+  startHostedUpgrade(payload: UpgradeStartPayload, appId?: string): Promise<UpgradeStartWire> {
+    return this.axiosClient.post<UpgradeStartWire, UpgradeStartPayload>(
+      PassflowEndpointPaths.hostedUpgradeStart,
+      payload,
+      hostedConfig(appId),
+    );
   }
 
   /**
    * Proves the factor for the hosted sign-in session. The body is the proof itself, not wrapped.
    * The server answers 204 and issues nothing, so nothing is stored.
    */
-  async commitHostedUpgrade(upgrade: UpgradeRefreshField): Promise<void> {
-    await this.axiosClient.post<void, UpgradeRefreshField>(PassflowEndpointPaths.hostedUpgrade, upgrade, {
-      withCredentials: true,
-    });
+  async commitHostedUpgrade(upgrade: UpgradeRefreshField, appId?: string): Promise<void> {
+    await this.axiosClient.post<void, UpgradeRefreshField>(PassflowEndpointPaths.hostedUpgrade, upgrade, hostedConfig(appId));
   }
 }

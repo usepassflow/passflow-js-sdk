@@ -47,6 +47,25 @@ your `SessionExpired` handler.
 - Fixed: in cookie and BFF mode a new sign-in whose answer has no ID token (no `openid`) removes the
   stored ID token of the previous session, so `getMembership()` and the user's claims no longer show
   the previous user after a reload.
+- Added: `hostedSession: true`, only for the login page that the Passflow server itself serves. The
+  session is an HttpOnly cookie and the SDK holds no app tokens. `passflow.hostedSession` has the
+  `state`, `refresh()` and `fetch()`; `PassflowEvent.HostedSessionChanged` reports each change, and
+  `isAuthenticated()` follows the state. The page calls `hostedSession.refresh()` and
+  `completeFederatedLanding()` itself. New types `HostedSession`, `HostedSessionInfo` and
+  `HostedSessionState`. See [docs/hosted-session.md](docs/hosted-session.md).
+- Breaking (types): `PassflowAuthorizationResponse.sign_in_method` is `string` instead of
+  `'google' | 'other'`.
+- Changed: `UpgradeSessionChangedError` has an optional `cause`, set only with `hostedSession: true`.
+- Fixed: `TokenCacheExpired` also fires for a user who signs in after `subscribe()`. The expiry check
+  started only when somebody was signed in at that moment.
+- Fixed: in cookie and BFF mode a session check that finds no session (a 401, or a 2xx that does not
+  confirm one) emits `SessionExpired` with reason `token_invalid` and clears the cached claims. Before,
+  only `isAuthenticated()` changed. A network failure, a 429 or a 5xx emits nothing and keeps the claims.
+  A BFF check that brings the claims back emits `SessionRestored` with the user's `id`. See
+  [docs/token-refresh.md](docs/token-refresh.md).
+- Fixed: `waitForPasswordlessSignIn` keeps the PKCE verifier when a second factor is owed, and ends on a
+  `form_post` answer under an OIDC parent. Before, the first failed with `PKCE_VERIFIER_MISSING` and the
+  second polled until the challenge expired.
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 
@@ -2209,6 +2228,7 @@ enum PassflowEvent {
   SessionExpired = "session:expired",
   TokenCacheExpired = "token-cache-expired",
   EmailVerificationRequired = "email-verification:required",
+  HostedSessionChanged = "hostedSessionChanged", // see docs/hosted-session.md
   // ...and the sign-in, 2FA and session events; see lib/store.ts
 }
 ```

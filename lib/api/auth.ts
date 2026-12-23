@@ -3,8 +3,8 @@ import type { AxiosRequestConfig } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
 import { AGENT_TOOL_HEADER_KEY, APP_ID_HEADER_KEY, AUTHORIZATION_HEADER_KEY, DEVICE_PROOF_HEADER_KEY } from '../constants';
-
 import { DeviceService } from '../device';
+import type { HostedSessionInfoWire } from '../hosted-session/types';
 import { StorageManager } from '../storage';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
@@ -170,14 +170,27 @@ export class AuthAPI {
   }
 
   /**
-   * A one-use challenge for an enrol or sign-in device proof, for this app. Rejects only with a
-   * `PassflowError`.
+   * A one-use challenge for an enrol or sign-in device proof, for this app or for `appId`. Rejects
+   * only with a `PassflowError`.
    */
-  async deviceChallenge(): Promise<DeviceChallengeResponse> {
+  async deviceChallenge(appId?: string): Promise<DeviceChallengeResponse> {
     try {
-      return await this.axiosClient.post<DeviceChallengeResponse, undefined>(PassflowEndpointPaths.deviceChallenge);
+      return await this.axiosClient.post<DeviceChallengeResponse, undefined>(
+        PassflowEndpointPaths.deviceChallenge,
+        undefined,
+        appId ? { headers: { [APP_ID_HEADER_KEY]: appId } } : undefined,
+      );
     } catch (error) {
       throw toPlainError(error, PassflowEndpointPaths.deviceChallenge, 'error.device.challenge', TRY_AGAIN_LATER_MESSAGE);
+    }
+  }
+
+  /** Who the hosted session's cookie belongs to. Rejects only with a `PassflowError`. */
+  async sessionInfo(): Promise<HostedSessionInfoWire> {
+    try {
+      return await this.axiosClient.post<HostedSessionInfoWire, undefined>(PassflowEndpointPaths.hostedSessionInfo);
+    } catch (error) {
+      throw toPlainError(error, PassflowEndpointPaths.hostedSessionInfo, 'error.hosted_session.info', TRY_AGAIN_LATER_MESSAGE);
     }
   }
 

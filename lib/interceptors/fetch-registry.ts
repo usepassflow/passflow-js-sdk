@@ -253,6 +253,9 @@ export const registerFetchMiddleware = (middleware: FetchMiddleware, opts: Regis
   };
 };
 
+/** The platform's own `fetch`, past the registry's patch when one is installed. Read it per call. */
+export const unpatchedFetch = (): FetchLike => capturedFetch ?? (globalThis.fetch.bind(globalThis) as FetchLike);
+
 /**
  * Test and diagnostic read of the registry.
  *

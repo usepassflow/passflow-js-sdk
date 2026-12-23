@@ -36,7 +36,7 @@ import {
   type UpgradeInterceptorOptionsSource,
 } from './core';
 import { isUpgradeSdkError } from './errors';
-import { hasUpgradeReplayedMarker, hasUpgradeTransactionMarker, markUpgradeReplayed } from './markers';
+import { hasUpgradeReplayedMarker, hasUpgradeTransactionMarker, markUpgradeReplayed, sentByOf } from './markers';
 import { policyPermits, type ReplayHints, type UpgradeReplayInfo } from './replay';
 import { createRequestSnapshot, headersToObject, type RequestSnapshot, swapAuthorization } from './snapshot';
 
@@ -231,6 +231,7 @@ const contextFor = (
     // and the core still decides whether reading it is in scope.
     readBody: async () => response?.data,
     request: snapshot,
+    sentBy: sentByOf(effective),
     replay: async (hints?: ReplayHints) => {
       const next = markUpgradeReplayed(replayConfig(effective ?? {}, snapshot, hints));
       try {

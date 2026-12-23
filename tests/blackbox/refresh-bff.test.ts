@@ -63,7 +63,7 @@ function bff(
       } else if (url === BFF.logoutUrl) {
         logouts.push(call);
         resolve(response(200, { status: 'ok' }));
-      } else if (url === BFF.statusUrl) resolve(response(200, { valid: true }));
+      } else if (url === BFF.statusUrl) resolve(response(200, { authenticated: true }));
       else if (url === BFF.callbackUrl) resolve(response(200, { status: 'ok' }));
       else reject(new Error('Unexpected BFF URL: ' + url));
     });

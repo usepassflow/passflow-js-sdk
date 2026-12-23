@@ -67,7 +67,7 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
     `resolve.ts` picks `refreshCoordination` (`'web-locks'` default, `'none'`, custom).
   - Failures: transient (network, 429, 5xx) keeps tokens and retries 1/3/10/30 s then every 60 s
     (+ `floor(step × 0.2 × random)`, ≥ Retry-After); auth ids strike, `refreshStrikes` (3) ends the
-    session; `error.token.blocked` never signs out (20 s successor wait, then this tab only).
+    session; `error.token.access_ended` and `error.device.*` end it on the first answer; `error.token.blocked` never signs out (20 s successor wait, then this tab only).
   - Events: `Refresh.source`, `RefreshFailing`/`RefreshRecovered` once per episode, one `Error`
     per failure (dedupe in `lib/error-report.ts`, `operation` always set), one `SignOut`.
   - Contract and exact schedule: `docs/token-refresh.md`. Real-SDK multi-tab tests run N `Passflow`
@@ -95,6 +95,15 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   IndexedDB transaction); enrolment after a second factor; `/auth/refresh` goes with credentials. Any
   `error.device.*` at refresh deletes the key and ends the session (`classify` row 0). Option off: no
   IndexedDB, no header, `/auth/refresh` unchanged. Contract: `docs/device-key.md`.
+
+### Hosted session
+- `lib/hosted-session/`: with `hostedSession: true` (only the login page on the Passflow server's own origin) the
+  session is an HttpOnly cookie and the SDK holds no app token. `session.ts` the state, `refresh()`
+  (`POST /auth/session/info`) and the ONE 401 rule (`onUnauthorized`); `requests.ts` cookie headers for the axios
+  clients and helpers; `storage.ts` lets only the device id through. The mode starts no refresh.
+- `hosted_session: true` completes a sign-in (info read, then `SignIn`); a token in an answer rejects.
+  `upgrade === hostedUpgrade`, one facade. Only `completeFederatedLanding()` takes a landing. Option off: nothing
+  changes. Contract: `docs/hosted-session.md`.
 
 ### Bank lock
 - `lib/api/bank-lock.ts` (`BankLockAPI`, types) and `lib/services/bank-lock-service.ts` (`passflow.bankLock`):

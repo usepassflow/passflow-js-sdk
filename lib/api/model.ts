@@ -172,7 +172,8 @@ export type TokenExchangeConfig = {
    */
   logoutUrl?: string;
   /**
-   * URL to check authentication status (whether httpOnly cookies are valid).
+   * URL to check authentication status (whether httpOnly cookies are valid). For a live session it
+   * answers 2xx with `{ authenticated: true }`; any other answer ends the session in the SDK.
    * @example '/api/auth/status'
    */
   statusUrl?: string;

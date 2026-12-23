@@ -1217,7 +1217,8 @@ export class Passflow {
         if (tokens?.id_token && this.storageManager.hasCookieModeIdToken()) {
           // Legitimate cookie/BFF mode: we have id_token from cookie mode storage
           // Access token is in HttpOnly cookies, not localStorage - this is valid
-          this.tokenCacheService.setTokensCache(tokens);
+          // An invalid session's claims stay out of the cache until a check or a refresh succeeds
+          if (!this.tokenCacheService.isStoredSessionInvalid?.()) this.tokenCacheService.setTokensCache(tokens);
           return;
         }
 

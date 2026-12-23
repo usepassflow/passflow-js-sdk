@@ -19,7 +19,8 @@ export class TokenCacheService {
   private refreshController: Pick<RefreshController, 'refresh' | 'busy'> | undefined;
   /** Set by `initialize()`, cleared by `destroy()`: tokens cached in between start the expiry check. */
   private watching = false;
-  private isStoredSessionInvalid: (() => boolean) | undefined;
+  /** Whether the stored ID token belongs to an invalid cookie or BFF session. See `attachSessionCheck()`. */
+  isStoredSessionInvalid: (() => boolean) | undefined;
   /**
    * Set when the expiry check (`initialize()`, the 60 s check, foreground) finds the access token
    * expired, with `TokenCacheExpired{isExpired:true}`. Output only: it never gates a refresh. The
@@ -55,8 +56,9 @@ export class TokenCacheService {
   }
 
   /**
-   * Connects the cookie and BFF session state: while `isInvalid` answers true, `initialize()` leaves
-   * the stored ID token out of the cache. `AuthService` calls it at construction.
+   * Connects the cookie and BFF session state: while `isInvalid` answers true, `initialize()` and
+   * `Passflow` at startup leave the stored ID token out of the cache. `AuthService` calls it at
+   * construction.
    */
   attachSessionCheck(isInvalid: () => boolean): void {
     this.isStoredSessionInvalid = isInvalid;

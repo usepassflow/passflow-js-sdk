@@ -216,9 +216,15 @@ Each fails with a `PassflowError`, id `error.hosted_session.unsupported`, before
 |---|---|
 | `setTokens()`, `reset()`, `federatedAuthWithPopup()` | Throws |
 | `refreshToken()`, `logOut()`, `authRedirect()` | Rejects |
-| `createTenant(name, true)` | Rejects; no tenant is created. `createTenant(name)` works |
+| `createTenant(name, true)` | Rejects; no tenant is created |
 | `enrolDeviceKey()` when the session has no `appId` | Rejects, with one `Error` event |
 | `hostedSession.fetch()` as listed [above](#hostedsessionfetchpath-init) | Rejects |
+
+The server accepts the session cookie only on the routes that its login page needs: bank-lock keys and
+requests, the device key, push registration, `joinInvitation`, the second-factor status and methods, and trusted
+devices. Any other account call, such as `createTenant(name)`, answers 401
+`error.api.request.token.invalid`, and [that turns the state `signed-out`](#when-a-401-ends-the-session).
+Do not make such calls from this page.
 
 `logOut()` does not end the cookie session. For federated sign-in use `federatedAuthWithRedirect()`.
 `getTokens()`, `getParsedTokens()` and the other token readers answer as if no token is stored.

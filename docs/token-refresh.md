@@ -404,9 +404,15 @@ check on the answer's id token `sub`.
   too, so a recovery may follow. So does any answer of a BFF's `statusUrl` other than a 2xx with
   `{ authenticated: true }`. It emits nothing when nobody was signed in or when the session was
   invalid already (a reload after a failed check included). The stored ID token stays, for the refresh
-  that `getTokens(true)` tries. Until the session is valid again, `subscribe()` does not read that
-  token back into the cache. A later check that succeeds puts the claims back and emits
-  `SessionRestored` in cookie mode. So failure, success, failure can emit two `SessionExpired`.
+  that `getTokens(true)` tries. Until the session is valid again, neither a reload nor `subscribe()`
+  reads that token back into the cache, so `getParsedTokens()` answers `undefined`. A later check that
+  succeeds puts the claims back and emits `SessionRestored` in cookie mode. So failure, success,
+  failure can emit two `SessionExpired`.
+- In cookie mode a 401 on the session check starts a refresh. When the check fails while that refresh
+  is still being retried, the claims are cleared at once but the check emits no `SessionExpired`: the
+  last strike emits it (`refresh_failed`), so an ended session reports one. A refresh that succeeds
+  makes the session valid again and puts the claims back with `Refresh`. While `/auth/refresh` keeps
+  answering 5xx, the app sees `RefreshFailing` and no `SessionExpired`.
 - The access cookie cannot be read, so there is no refresh before a call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
   more. Calls answered 401 while that refresh is pending share it. When the refresh fails or the
@@ -478,8 +484,9 @@ check on the answer's id token `sub`.
 16. (0.56.0) Once `subscribe()` was called, every sign-in starts the expiry check, also one made after
     a `subscribe()` while signed out. So `TokenCacheExpired{isExpired:true}` also fires for a session
     with no refresh token, once per sign-in that expires.
-17. (0.56.0) A failed cookie or BFF session check emits `SessionExpired{token_invalid}` and clears the
-    cached claims. It used to change only `isAuthenticated()`.
+17. (0.56.0) A failed cookie or BFF session check clears the cached claims and emits
+    `SessionExpired{token_invalid}`, or leaves the event to a refresh that is still being retried. It
+    used to change only `isAuthenticated()`.
 18. (0.56.0) `waitForPasswordlessSignIn()` keeps the PKCE verifier when a second factor is owed, so the
     code that factor answers with is exchanged for a new token pair. It used to fail with
     `PKCE_VERIFIER_MISSING`. Under an OIDC parent it also ends on a `form_post` answer, with

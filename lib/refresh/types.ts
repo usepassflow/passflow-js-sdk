@@ -94,6 +94,7 @@ export type SessionExpiredReason =
   | 'successor_timeout'
   /** Storage now holds another user's tokens. */
   | 'identity_changed'
-  /** Legacy members, never emitted. */
+  /** The session check of a cookie or BFF session failed (on page load or `restoreSession()`). */
   | 'token_invalid'
+  /** Legacy member, never emitted. */
   | 'logged_out';

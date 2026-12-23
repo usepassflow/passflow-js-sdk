@@ -504,15 +504,17 @@ export class AuthService {
 
   /**
    * A session check that failed: the cached claims go and `SessionExpired` follows, unless nobody was
-   * signed in or the session was invalid already. The stored ID token stays: `getTokens(true)` tries a
-   * refresh with it after an outage.
+   * signed in or the session was invalid already. While a refresh is running or will be retried (a 401
+   * on the check starts one), its end reports the session's end, or its success brings the claims back.
+   * The stored ID token stays: `getTokens(true)` tries a refresh with it after an outage.
    */
   private endUnrestoredSession(): void {
     const invalidAlready = this.tokenDeliveryManager.isSessionInvalid();
     this.tokenDeliveryManager.setSessionInvalid();
-    if (invalidAlready || !this.tokenCacheService.getTokens()) return;
+    if (!this.tokenCacheService.getTokens()) return;
     this.tokenCacheService.setTokensCache(undefined);
     this.tokenCacheService.stopTokenCheck?.();
+    if (invalidAlready || this.refresh.busy) return;
     this.subscribeStore.notify(PassflowEvent.SessionExpired, { reason: 'token_invalid', origin: 'this-tab' });
   }
 
@@ -3035,7 +3037,9 @@ export class AuthService {
 
         // If session is invalid and refresh requested, try refresh
         if (this.tokenDeliveryManager.isSessionInvalid() && doRefresh) {
-          return await this.refreshForSession();
+          const kept = await this.refreshForSession();
+          // An invalid session's ID token is in storage only, so a failed refresh leaves the cache empty.
+          return kept ?? (this.refresh.ended ? undefined : this.storageManager.getTokens());
         }
 
         // Return tokens (ID token only, access/refresh are in cookies)

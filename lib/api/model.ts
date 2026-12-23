@@ -231,8 +231,9 @@ export type PassflowConfig = {
   /**
    * Authentication failures of `/auth/refresh` counted since the last successful refresh or
    * adoption, after which the session ends. Transient failures in between neither add a strike nor
-   * reset the count. Default 3. A non-integer is floored; a value below 1 or not a finite number
-   * uses the default.
+   * reset the count. A terminal failure (`error.token.access_ended`, or a device-key error) ends the
+   * session at once, whatever the count. Default 3. A non-integer is floored; a value below 1 or not
+   * a finite number uses the default.
    */
   refreshStrikes?: number;
   /**

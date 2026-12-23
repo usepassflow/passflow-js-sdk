@@ -1745,7 +1745,8 @@ with the other tabs of the origin, so the engine's one-time refresh tokens are n
 - **Failures are classified.** Network errors, timeouts, 429 and 5xx keep the tokens and retry
   on one shared schedule: 1, 3, 10, 30 s, then every 60 s, plus up to 20 % jitter, never sooner
   than a `Retry-After`. Authentication failures end the session after `refreshStrikes` (default
-  3). `error.token.blocked` (the token was already used by another tab) never signs anyone out.
+  3); a terminal one (`error.token.access_ended`, or a device-key error) ends it at once, whatever
+  the count. `error.token.blocked` (the token was already used by another tab) never signs anyone out.
 - **Events.** `RefreshFailing` once when an outage starts, `RefreshRecovered` once when it ends,
   `Refresh` with `source: 'refresh' | 'upgrade' | 'adopted'`, `SessionExpired` only for a real end,
   and exactly one `SignOut` per sign-out in every tab of the user.

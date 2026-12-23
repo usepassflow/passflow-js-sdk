@@ -59,7 +59,8 @@ own coordinator behave as several tabs, which is how the SDK's own multi-tab tes
 
 Authentication failures of the refresh request (kind `auth` below), counted since the last
 successful refresh or adoption, after which the session ends. Transient failures in between
-neither add a strike nor reset the count: auth, 503, auth counts 2 strikes. Default 3. A
+neither add a strike nor reset the count: auth, 503, auth counts 2 strikes. A terminal failure (row 0
+under "Classification") ends the session at once, whatever this option says. Default 3. A
 non-integer is floored. A value below 1, or one that is not a finite number, uses the default.
 
 ### `Passflow.dispose()`
@@ -143,7 +144,7 @@ rejects because its pre-request refresh failed is reported once, with that call'
    that ends in `SessionExpired` or `SignOut` emits no `RefreshRecovered`.
 7. A tab emits at most one `SessionExpired` or `SignOut` per session, except after a session check that
    ended it (see "Cookie and BFF modes"). The session can come back and end again. And `getTokens(true)`
-   still tries a refresh: when that is refused three times, a second `SessionExpired{refresh_failed}`
+   still tries a refresh: when that ends the session too, a second `SessionExpired{refresh_failed}`
    follows the check's `SessionExpired{token_invalid}`. `logOut()` and `reset()`
    called after the session already ended still emit their one `SignOut{origin:'this-tab'}`.
 
@@ -155,7 +156,7 @@ rejects because its pre-request refresh failed is reported once, with that call'
 | Answered, but storage already moved on (superseded) | `RefreshStart`, `Refresh{adopted}`, `TokenCacheExpired{false}` | nothing new |
 | Transient failure | `RefreshStart`, `Error{refresh, transient, willRetry:true}`, `RefreshFailing{this-tab}` once per episode | `RefreshFailing{other-tab}` once per episode, idle tabs included |
 | Auth failure, strikes left | `RefreshStart`, `Error{refresh, auth, willRetry:true}` | nothing |
-| Auth failure, last strike | `RefreshStart`, `Error{refresh, auth, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
+| Auth failure, last strike or terminal | `RefreshStart`, `Error{refresh, auth, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
 | `error.token.blocked` | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`; later `Refresh{adopted}` (successor found) or `SessionExpired{successor_timeout, this-tab}` after 20 s | nothing |
 | `logOut()` / `reset()` here | `SignOut{this-tab, userId}` | `SignOut{other-tab, userId}` in every tab of that user |
 | Another user's tokens appear in storage | `SessionExpired{identity_changed, this-tab}`, then `SignIn{other-tab}` with the new user's tokens | (each tab that sees it does the same) |
@@ -225,7 +226,7 @@ or 403, and `PassflowError` defaults a missing status to 500.
 
 | # | Match (first wins) | Kind |
 |---|---|---|
-| 0 | id starting with `error.device.` (`deviceKey: true` only; see [device-key.md](device-key.md)) | **auth**, terminal |
+| 0 | id starting with `error.device.` (`deviceKey: true` only; see [device-key.md](device-key.md)), or id `error.token.access_ended` (any status) | **auth**, terminal |
 | 1 | id `error.token.blocked` | **blocked** |
 | 2 | id in `REFRESH_AUTH_FAILURE_IDS`: `error.token.invalid.error`, `error.api.token.parse.error`, `error.api.user.blocked`, `error.2fa.required_by_app`, `error.validation.token.invalid.subject`, `error.not.found` (any status) | **auth** |
 | 3 | status 429 | **transient** |
@@ -239,8 +240,12 @@ count as transient.
 Effects:
 
 - **transient**: no strike, tokens kept, retry on the schedule below, no give-up.
-- **auth, terminal** (row 0): a device-key failure. The session ends at once, as at the last
-  strike, whatever the strike count: one request, no retry. The device key is already deleted.
+- **auth, terminal** (row 0): the session ends at once, as at the last strike, whatever the strike
+  count: one request, no retry. After a device-key failure the device key is already deleted. After
+  `error.token.access_ended` an administrator ended the user's access: the refresh token can never
+  work again, and the user has to sign in again. In cookie and BFF modes `error.token.access_ended` is
+  an ordinary strike when the stored id token or CSRF token changed since the request was sent:
+  another tab signed in meanwhile, and the retry goes out with its cookie.
 - **auth**: one strike, retry on the schedule while `strikes < refreshStrikes`. At the last strike
   the session ends in every tab of that session (`SessionExpired{refresh_failed}`), and the
   stored tokens are deleted only if storage still holds the dead token or an older one of its
@@ -301,7 +306,7 @@ tabs extend their takeover silence to `nextAt + 20 s`, so a long Retry-After cau
 
 - a successful refresh, or an adoption of newer tokens (own request, another tab's broadcast,
   newer tokens found in storage, a successful upgrade commit in any tab);
-- the end of the session (last strike, successor timeout, sign-out, identity change);
+- the end of the session (last strike, terminal failure, successor timeout, sign-out, identity change);
 - a new session (`SignIn`, `Register`, `setTokens()`).
 
 A transient failure never resets the strike count. A failed upgrade commit leaves `nextAt` as it
@@ -365,7 +370,7 @@ earlier wrapper) are accepted. A tab ignores its own `tabId`, unknown types and 
 | `retry-scheduled` | `RetryInfo` and `message` | the holder after each failed attempt that will retry |
 | `takeover` | | the waiter taking over |
 | `lock-wanted` | `purpose: 'commit' \| 'logout'` | a tab that needs the lock out of turn |
-| `session-ended` | `fp?`, `sub?`, `sid?`, `iat?` | the tab whose last strike ended the session |
+| `session-ended` | `fp?`, `sub?`, `sid?`, `iat?` | the tab whose refused refresh ended the session |
 | `signed-out` | `fp?`, `sub?`, `sid?`, `iat?` | `logOut()` / `reset()` |
 | `rate-limited` (accepted, never sent) | `until` | the portal's earlier wrapper |
 | `refresh-failed` (accepted, never sent) | `message`, `from` | the portal's earlier wrapper |
@@ -398,9 +403,9 @@ compare-and-set, emptied-storage judgement) do not apply. What applies: single f
 the schedule and the strikes, the blocked successor wait, logout under the lock, and the identity
 check on the answer's id token `sub`.
 
-- A transient failure no longer marks the session invalid. Only the end does (the last strike, or
-  the successor timeout): then the session is marked invalid, the local id token and CSRF token
-  are cleared, and `SessionExpired` follows.
+- A transient failure no longer marks the session invalid. Only the end does (the last strike, a
+  terminal failure, or the successor timeout): then the session is marked invalid, the local id
+  token and CSRF token are cleared, and `SessionExpired` follows.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
   401, a 2xx without a user (cookie mode), or a 2xx whose body has no truthy `authenticated` (a BFF's
   `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It
@@ -421,9 +426,9 @@ check on the answer's id token `sub`.
   compare: `restoreSession()` resolves `true`, and `isAuthenticated()` stays `false` until a new sign-in.
 - In cookie mode a 401 on the session check starts a refresh. When the 401 stands while that refresh
   is still being retried, the claims are cleared at once but the check emits no `SessionExpired`: the
-  last strike emits it (`refresh_failed`), so an ended session reports one. A refresh that succeeds
-  makes the session valid again and puts the claims back with `Refresh`. While `/auth/refresh` keeps
-  answering 5xx, the app sees `RefreshFailing` and no `SessionExpired`.
+  refresh that ends the session emits it (`refresh_failed`), so an ended session reports one. A
+  refresh that succeeds makes the session valid again and puts the claims back with `Refresh`. While
+  `/auth/refresh` keeps answering 5xx, the app sees `RefreshFailing` and no `SessionExpired`.
 - The access cookie cannot be read, so there is no refresh before a call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
   more. Calls answered 401 while that refresh is pending share it. When the refresh fails or the

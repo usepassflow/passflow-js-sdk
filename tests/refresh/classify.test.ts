@@ -104,6 +104,20 @@ describe('classifyRefreshFailure (§2.6 table, first match wins)', () => {
     }
   });
 
+  it.each([401, 400, 429, 500])('should end the session at once on error.token.access_ended / %i', (status) => {
+    const id = 'error.token.access_ended';
+    const expected = { kind: 'auth', terminal: true, status, id };
+    expect(classifyRefreshFailure(passflowError(id, status))).toEqual(expected);
+    expect(classifyRefreshFailure(axiosError(status, id))).toEqual(expected);
+  });
+
+  it('should leave every other auth failure to the strikes', () => {
+    for (const id of REFRESH_AUTH_FAILURE_IDS) {
+      expect(classifyRefreshFailure(passflowError(id, 401)).terminal).toBeUndefined();
+    }
+    expect(classifyRefreshFailure(passflowError('error.unauthorized', 401)).terminal).toBeUndefined();
+  });
+
   it('should report the status and id it read', () => {
     expect(classifyRefreshFailure(passflowError('error.not.found', 500))).toMatchObject({
       kind: 'auth',

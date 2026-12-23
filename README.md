@@ -70,8 +70,9 @@ your `SessionExpired` handler.
   second polled until the challenge expired.
 - Added: the number of digits in an emailed or texted code, 4 to 8, so a UI can size its code input;
   absent means six. `code_digits` on `TwoFactorChallengeResponse` and
-  `TwoFactorRecoveryCodesByCodeStartResponse`, `codeDigits` on `UpgradeCodeSent` at step-up. See
-  [docs/two-factor-codes.md](docs/two-factor-codes.md).
+  `TwoFactorRecoveryCodesByCodeStartResponse`, `codeDigits` on `UpgradeCodeSent` at step-up. The SDK
+  passes `code_digits` on unchecked: accept only a whole number from 4 to 8 and treat anything else as
+  six. `codeDigits` is already checked. See [docs/two-factor-codes.md](docs/two-factor-codes.md).
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 

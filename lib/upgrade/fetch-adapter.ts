@@ -188,9 +188,10 @@ export const upgradeFetch = (next: FetchLike, source: UpgradeInterceptorOptionsS
 
     // Before the first send: a `Request` body can only be cloned while unread.
     const plan = planReplay(input, init, options.replay);
+    const sentBy = options.readSender?.();
     const response = await dispatch(plan.forwardInput, plan.forwardInit);
 
-    const ctx = contextFor(response, plan, dispatch, {}, abortViewOf(input, init));
+    const ctx = { ...contextFor(response, plan, dispatch, {}, abortViewOf(input, init)), sentBy };
     const outcome = await handleChallenge(ctx, options);
 
     const settlement = settleFetchOutcome(outcome, response, options);

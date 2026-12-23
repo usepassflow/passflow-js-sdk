@@ -47,7 +47,7 @@ beforeEach(() => {
   live = false;
   vi.spyOn(AxiosClient.prototype, 'get').mockImplementation(((path: string) => {
     if (path !== '/user/me') return Promise.resolve({});
-    return live ? Promise.resolve({ id: 'user-1' }) : Promise.reject(new Error('Unauthorized'));
+    return live ? Promise.resolve({ id: 'user-1' }) : Promise.reject(Object.assign(new Error('Unauthorized'), { status: 401 }));
   }) as never);
   vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ authenticated: live })));
 });

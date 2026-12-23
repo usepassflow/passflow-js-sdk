@@ -131,6 +131,11 @@ export type UpgradeFacadeDeps = UpgradeTransportDeps & {
   hostedRequests?: HostedRequests;
   /** See `UpgradeInterceptorOptions.rejectSessionChanged`. */
   rejectSessionChanged?: boolean;
+  /**
+   * Who is signed in right now. With it, a challenged request opens or joins a step-up only for the
+   * person it was sent as; an unknown sender counts as another person.
+   */
+  readSender?: () => string | undefined;
 };
 
 /**
@@ -420,6 +425,20 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
     return elevation;
   };
 
+  /**
+   * `elevateFor` for a challenged request. Every surface comes through here, and `elevate()` does not:
+   * it has no request to repeat. Without an installation `elevateFor` answers as it always does.
+   */
+  const elevateRequest = (challenge: UpgradeChallenge, waiter: Waiter, sentBy?: string): Promise<UpgradeElevation> => {
+    if (deps.readSender && installation) {
+      const now = deps.readSender();
+      // A step-up already open can have begun before anybody was known.
+      const startedFor = installation.controller.active ? installation.pin?.sub : now;
+      if (sentBy === undefined || sentBy !== now || sentBy !== startedFor) throw new UpgradeSessionChangedError();
+    }
+    return elevateFor(challenge, waiter);
+  };
+
   /** The resolved interception options, read fresh per call so `enable()` is live. */
   const interceptorOptions = (): UpgradeInterceptorOptions => {
     const current = installation;
@@ -427,7 +446,7 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
     const options = current?.options;
 
     return {
-      elevate: elevateFor,
+      elevate: elevateRequest,
       scope,
       ...(options?.requireChallengeChannel ? { requireChallengeChannel: options.requireChallengeChannel } : {}),
       ...(options?.shouldIntercept ? { shouldIntercept: options.shouldIntercept } : {}),
@@ -437,6 +456,7 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
       ...(options?.onUpgradeDiagnostic ? { onUpgradeDiagnostic: options.onUpgradeDiagnostic } : {}),
       ...(deps.readObtainedBar ? { readObtainedBar: deps.readObtainedBar } : {}),
       ...(deps.rejectSessionChanged ? { rejectSessionChanged: true } : {}),
+      ...(deps.readSender ? { readSender: deps.readSender } : {}),
     };
   };
 

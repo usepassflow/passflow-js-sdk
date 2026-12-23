@@ -119,26 +119,45 @@ test.each(successRows)('REQ-12 $surface handles $status and repeats once after i
   }
 });
 
-test('REQ-12 a parent uses the configured app and repeats without reading info', async () => {
-  const { h, run, trace } = fixture('withAuth', 403);
+test('REQ-12 under a parent elevate() uses the configured app and reads nothing', async () => {
+  const { h, run, trace } = fixture('elevate', 403);
   const disable = enable(h, [], 'email_otp');
   try {
-    expect(((await run()) as Response).status).toBe(200);
-    expect(trace).toEqual([ACCOUNT, START, COMMIT, ACCOUNT]);
+    await expect(run()).resolves.toBeDefined();
+    expect(trace).toEqual([START, COMMIT]);
     expectUpgradeWire(h, APP, true);
+    expect(h.wire(INFO)).toEqual([]);
     expect(h.session.state).toEqual({ status: 'loading' });
   } finally {
     disable();
   }
 });
 
+test.each(successRows)(
+  'REQ-12 under a parent $surface does not repeat a request answered $status',
+  async ({ surface, status }) => {
+    const { h, run, trace } = fixture(surface, status);
+    const prompts: unknown[] = [];
+    const disable = enable(h, prompts, 'email_otp');
+    try {
+      expect(await rejected(run())).toBeInstanceOf(UpgradeSessionChangedError);
+      expect(prompts).toEqual([]);
+      expect(trace).toEqual([ACCOUNT]);
+      expect(h.session.state).toEqual({ status: 'loading' });
+    } finally {
+      disable();
+    }
+  },
+);
+
 test('REQ-12 step-up scopes requests to the effective origin when no server URL was configured', async () => {
   const { h, run, trace } = fixture('withAuth', 401, null);
+  await h.session.refresh();
   const disable = enable(h, []);
   try {
     expect(((await run()) as Response).status).toBe(200);
-    expect(trace).toEqual([ACCOUNT, COMMIT, ACCOUNT]);
-    expectUpgradeWire(h, APP);
+    expect(trace).toEqual([ACCOUNT, COMMIT, INFO, ACCOUNT]);
+    expectUpgradeWire(h, SESSION_APP);
   } finally {
     disable();
   }
@@ -255,11 +274,12 @@ test.each(['different subject', 'signed-out'])('REQ-12 %s drops an open step-up 
 
 test('REQ-12 withAuth handles a step-up inside the configured server path prefix', async () => {
   const { h, run, trace } = fixture('withAuth', 401, SERVER + '/prefix');
+  await h.session.refresh();
   const disable = enable(h, []);
   try {
     expect(((await run()) as Response).status).toBe(200);
-    expect(trace).toEqual([ACCOUNT, COMMIT, ACCOUNT]);
-    expectUpgradeWire(h, APP);
+    expect(trace).toEqual([ACCOUNT, COMMIT, INFO, ACCOUNT]);
+    expectUpgradeWire(h, SESSION_APP);
   } finally {
     disable();
   }

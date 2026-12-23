@@ -189,7 +189,12 @@ readable body, and nothing is sent again. `refresh()` has its own rule, in [The 
 level. Install a prompt with `upgrade.enable({ prompt })` as in any app. After the user proves the
 factor, the SDK reads the session again and repeats the refused request once.
 
-**Wait for `signed-in` before a call that can need a step-up.**
+A request is repeated only for the person who sent it. The SDK notes who is signed in when a request goes
+out, on its own calls, `withAuth`, `attachAuth` and `createClient`. When the answer asks for a step-up and
+that person is unknown, or somebody else is signed in by then, no prompt opens and nothing is sent: the
+call rejects with `UpgradeSessionChangedError`.
+
+**So wait for `signed-in` before a call that can need a step-up.**
 
 ```typescript
 const state = await passflow.hostedSession?.refresh();
@@ -198,12 +203,12 @@ if (state?.status === 'signed-in') {
 }
 ```
 
-The step-up remembers who was signed in when it began. One that began before the first read finished
-has nobody to compare with, so it rejects with `UpgradeSessionChangedError` once the session is read.
-If the page never reads the session, the step-up works and reads nothing.
+`upgrade()` and `upgrade.elevate()` have no request to repeat. On a page that never reads the session they
+work and read nothing. One that began before the first read finished has nobody to compare with, so it
+rejects with the same error once the session is read.
 
-The same error (`code: 'upgrade_session_changed'`) means that the user signed out, that another user
-signed in, or that the read after the step-up failed. In the last case `cause` is the read's error.
+The error (`code: 'upgrade_session_changed'`) also means that the user signed out during the step-up, that
+another user signed in, or that the read after the step-up failed. In the last case `cause` is the read's error.
 `withAuth` rejects with it too, in place of answering the first 401 or 403.
 
 `upgrade({ acrValues, maxAge })` is met by the level alone: a step-up raises `acr` and does not move `authTime`.
@@ -248,4 +253,5 @@ HttpOnly, so no script can read it.
 | `error.hosted_session.unexpected_tokens` | An answer carried an access, refresh or ID token; a failed answer counts too. The page is not on the Passflow server's origin, or the server is misconfigured. Nothing is stored, and the error holds no token |
 | The page looks signed out for no reason | A route that does not accept the cookie answers 401 `error.api.request.token.invalid` even with a live session, and that ends it here. Look at the last 401 |
 | A federated sign-in does nothing | The page did not call `completeFederatedLanding()`, or subscribed after it |
-| `UpgradeSessionChangedError` right after the page loads | The call began before the first read finished. Wait for `signed-in` |
+| `UpgradeSessionChangedError` and no prompt | The request went out before the session was read, or somebody else signed in before its answer came. Wait for `signed-in`, then call again |
+| `UpgradeSessionChangedError` from an axios client of your own, always | The client lost what the SDK noted on the request config: it has no request interceptors, or one of yours replaces the config with a new object. Return the config you were given, or a copy made with `{ ...config }` |

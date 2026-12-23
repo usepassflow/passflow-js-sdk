@@ -30,7 +30,7 @@ import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manag
 import type { Tokens } from '../types';
 import type { UpgradeChallenge } from '../upgrade/challenge';
 import { parseUpgradeChallenge } from '../upgrade/challenge';
-import { hasUpgradeTransactionMarker } from '../upgrade/markers';
+import { hasUpgradeTransactionMarker, markSentBy } from '../upgrade/markers';
 
 import {
   ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID,
@@ -133,6 +133,18 @@ export type AxiosAntiBotHandler = (mark: AntiBotMark) => Promise<AntiBotHeader |
  * any request whose answer the risk providers do not judge.
  */
 export type AxiosRiskIdHandler = (operation: AntiBotOperation) => Promise<Record<string, string>>;
+
+/** The HTTP status behind a rejection: `PassflowError.status` is the one the body names, or 500 when it names none. */
+const httpStatuses = new WeakMap<object, number | undefined>();
+
+/** The first record stays: a request sent again rejects with the second answer's error, which passes here twice. */
+const recordHttpStatus = (error: unknown, status: number | undefined): void => {
+  if (typeof error === 'object' && error !== null && !httpStatuses.has(error)) httpStatuses.set(error, status);
+};
+
+/** The HTTP status of the answer an API call rejected for, or `undefined` when there was no answer. */
+export const httpStatusOf = (error: unknown): number | undefined =>
+  httpStatuses.has(error as object) ? httpStatuses.get(error as object) : (error as { status?: number } | undefined)?.status;
 
 /** The id of a Passflow error body, if the answer has one. */
 const responseErrorId = (e: AxiosError): string | undefined => {
@@ -398,7 +410,7 @@ export class AxiosClient {
   private riskIdHandler?: AxiosRiskIdHandler;
 
   /** Set by `Passflow` with `hostedSession: true`: every call then goes with the session cookie and no stored token. */
-  private hostedSession?: Pick<HostedSessionCore, 'onUnauthorized'>;
+  private hostedSession?: Pick<HostedSessionCore, 'onUnauthorized' | 'sessionSub'>;
 
   /**
    * Passflow's own API as an interception scope, resolved ONCE here from
@@ -468,6 +480,7 @@ export class AxiosClient {
       }
 
       if (this.hostedSession) {
+        markSentBy(axiosConfig, this.hostedSession.sessionSub());
         axiosConfig.withCredentials = true;
         addHostedHeaders(axiosConfig.headers, { deviceId: this.deviceService.getDeviceId(), appId: this.appId });
         return axiosConfig;
@@ -530,7 +543,11 @@ export class AxiosClient {
 
     this.instance.interceptors.response.use(
       (response: AxiosResponse) => this.onResponse(response),
-      (e: AxiosError) => this.onResponseError(e).catch((error: unknown) => Promise.reject(withoutRequestData(error))),
+      (e: AxiosError) =>
+        this.onResponseError(e).catch((error: unknown) => {
+          recordHttpStatus(error, e.response?.status);
+          return Promise.reject(withoutRequestData(error));
+        }),
     );
   }
 
@@ -707,7 +724,7 @@ export class AxiosClient {
    * request's headers, never with a stored token; a 401 is judged by `session` and never replayed
    * after a refresh; an answer with a token rejects.
    */
-  setHostedSession(session: Pick<HostedSessionCore, 'onUnauthorized'>): void {
+  setHostedSession(session: Pick<HostedSessionCore, 'onUnauthorized' | 'sessionSub'>): void {
     this.hostedSession = session;
   }
 

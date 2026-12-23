@@ -98,6 +98,7 @@ export const createHostedSession = (deps: HostedSessionDeps): HostedSessionCore 
   };
 
   const session = () => (state.status === 'signed-in' ? state.session : undefined);
+  const sessionSub = () => session()?.sub;
   const setSignedOut = (): void => set({ status: 'signed-out' });
 
   const onUnauthorized = (errorId: string | undefined, ownBearer: boolean): void => {
@@ -136,10 +137,10 @@ export const createHostedSession = (deps: HostedSessionDeps): HostedSessionCore 
     requests: {
       headersFetch: (next) => headersFetch(next, serverOrigin, helperValues),
       observeFetch: (next) => observeFetch(next, serverOrigin, { onUnauthorized }),
-      attachAxios: (host) => attachHostedAxios(host, serverOrigin, helperValues, { onUnauthorized }),
+      attachAxios: (host) => attachHostedAxios(host, serverOrigin, helperValues, { onUnauthorized, sessionSub }),
     },
     sessionAppId: () => session()?.appId,
-    sessionSub: () => session()?.sub,
+    sessionSub,
     setSignedOut,
     onUnauthorized,
 

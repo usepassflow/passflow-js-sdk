@@ -667,6 +667,7 @@ export class Passflow {
       onSessionChange,
       hostedRequests: hosted.requests,
       rejectSessionChanged: true,
+      readSender: () => hosted.sessionSub(),
     });
   }
 
@@ -3041,7 +3042,8 @@ export class Passflow {
    * This method is automatically called on SDK initialization for cookie mode,
    * but can be called manually to re-validate the session.
    *
-   * @returns Promise resolving to true if session is valid, false otherwise
+   * @returns Promise resolving to true if the session is valid, false when it is not or the check
+   * failed. Only `SessionExpired` says that the session ended.
    *
    * @example
    * ```typescript
@@ -3049,8 +3051,6 @@ export class Passflow {
    * const isValid = await passflow.restoreSession();
    * if (isValid) {
    *   console.log('Session restored successfully');
-   * } else {
-   *   console.log('Session expired, please sign in again');
    * }
    * ```
    */

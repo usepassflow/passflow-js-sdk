@@ -77,3 +77,19 @@ export const markUpgradeReplayed = <T extends object>(config: T): T & UpgradeReq
 
 /** Reports whether a request config has already been replayed after an elevation. */
 export const hasUpgradeReplayedMarker = (config: unknown): boolean => readMarker(config, UPGRADE_REPLAYED_MARKER);
+
+/**
+ * Config key for the person a request was sent as (`sub` of the hosted session). A symbol, unlike the
+ * markers above: it is set in a request interceptor, after axios' own merge, and must not show up when
+ * an app logs or serialises the config.
+ */
+const SENT_BY = Symbol('passflowSentBy');
+
+/** Records on `config` who is signed in now, or that nobody is known. Replaces what an earlier send recorded. */
+export const markSentBy = (config: object, sub: string | undefined): void => {
+  (config as { [SENT_BY]?: string })[SENT_BY] = sub;
+};
+
+/** Who the request was sent as, or `undefined` when that was not known. */
+export const sentByOf = (config: object | undefined): string | undefined =>
+  (config as { [SENT_BY]?: string } | undefined)?.[SENT_BY];

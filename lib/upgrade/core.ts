@@ -88,7 +88,7 @@ export type UpgradeInterceptorOptions = {
    * per-waiter outcome summary, and the core then trusts the server's verdict on
    * the replay for the `insufficient` decision, which it does anyway.
    */
-  elevate: (challenge: UpgradeChallenge, waiter: Waiter) => Promise<UpgradeElevation | void>;
+  elevate: (challenge: UpgradeChallenge, waiter: Waiter, sentBy?: string) => Promise<UpgradeElevation | void>;
   /** REQUIRED. Resolved once, where the client is built. */
   scope: InterceptionScope;
   /** `'header'` requires the standards channel and never reads the body. */
@@ -120,6 +120,8 @@ export type UpgradeInterceptorOptions = {
    * resolving with the original response.
    */
   rejectSessionChanged?: boolean;
+  /** Who is signed in right now. The fetch surface reads it when it sends; axios records it on the config. */
+  readSender?: () => string | undefined;
 };
 
 /**
@@ -191,6 +193,8 @@ export type ChallengeContext = {
    * marks it replayed.
    */
   replay(hints?: ReplayHints): Promise<ChallengeContext>;
+  /** Who the request was sent as, where the host can tell. Handed to `elevate`, which judges it. */
+  sentBy?: string;
   /** Where the adapter stores the core's per-request markers. */
   markers: { upgradeTransaction?: true; replayed?: true };
   /**
@@ -745,7 +749,7 @@ export const handleChallenge = async (ctx: ChallengeContext, options: UpgradeInt
   let elevating: Promise<UpgradeElevation | void> | undefined;
   let race: AbortRace<UpgradeElevation | void>;
   try {
-    elevating = Promise.resolve(options.elevate(challenge, waiter));
+    elevating = Promise.resolve(options.elevate(challenge, waiter, ctx.sentBy));
     race = await raceAbort(elevating, ctx.signal);
   } catch (e) {
     return classifyFailure(e, undefined);

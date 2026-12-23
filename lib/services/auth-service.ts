@@ -36,6 +36,7 @@ import {
   type UpgradeRefreshField,
 } from '../api';
 import type { RefreshDeviceArg } from '../api/auth';
+import { HttpStatuses, httpStatusOf } from '../api/axios-client';
 import { DeviceService } from '../device';
 import { DeviceKeyErrorId, type DeviceKeyService, isDeviceErrorId } from '../device-key';
 import { refreshChallengeOf } from '../device-key/proof';
@@ -454,20 +455,24 @@ export class AuthService {
           credentials: 'include', // Include httpOnly cookies
         });
 
-        const data = response.ok ? await response.json() : undefined;
+        // A 2xx body that is not JSON (a proxy's page) is an answer; one that broke off is not.
+        const data = response.ok
+          ? await response.json().catch((error: Error) => {
+              if (error.name !== 'SyntaxError') throw error;
+            })
+          : undefined;
         if (superseded()) return false;
-        if (response.ok) {
-          if (data.authenticated) {
-            this.confirmRestoredSession();
-            return true;
-          }
+        if (response.ok && data?.authenticated === true) {
+          const restored = this.confirmRestoredSession();
+          // The BFF names no user: the ID token whose claims are back does.
+          if (restored) this.subscribeStore.notify(PassflowEvent.SessionRestored, { id: restored });
+          return true;
         }
 
-        this.endUnrestoredSession();
+        this.failRestoredSession(response.ok || response.status === HttpStatuses.unauthorized);
         return false;
       } catch (_error) {
-        if (superseded()) return false;
-        this.endUnrestoredSession();
+        if (!superseded()) this.failRestoredSession(false);
         return false;
       }
     }
@@ -482,39 +487,45 @@ export class AuthService {
       const user = await this.authApi.validateSession();
       if (superseded()) return false;
       if (!user?.id) {
-        this.endUnrestoredSession();
+        this.failRestoredSession(true);
         return false;
       }
       this.confirmRestoredSession();
       this.subscribeStore.notify(PassflowEvent.SessionRestored, user);
       return true;
-    } catch (_error) {
-      if (superseded()) return false;
-      // Session invalid or network error
-      this.endUnrestoredSession();
+    } catch (error) {
+      if (!superseded()) this.failRestoredSession(httpStatusOf(error) === HttpStatuses.unauthorized);
       return false;
     }
   }
 
-  /** A session check that succeeded: the claims a failed one took out of the cache are read again. */
-  private confirmRestoredSession(): void {
+  /**
+   * A session check that succeeded: the claims a failed one took out of the cache are read again.
+   *
+   * @returns the user whose claims came back, or undefined when they were there or none are stored
+   */
+  private confirmRestoredSession(): string | undefined {
     this.tokenDeliveryManager.setSessionValid();
-    if (!this.tokenCacheService.getTokens()) this.tokenCacheService.setTokensCache(this.storageManager.getTokens());
+    if (this.tokenCacheService.getTokens()) return undefined;
+    this.tokenCacheService.setTokensCache(this.storageManager.getTokens());
+    return this.tokenCacheService.getParsedTokens()?.id_token?.sub;
   }
 
   /**
-   * A session check that failed: the cached claims go and `SessionExpired` follows, unless nobody was
-   * signed in or the session was invalid already. While a refresh is running or will be retried (a 401
+   * A session check that failed: `isAuthenticated()` answers false until one succeeds.
+   *
+   * Without a definite answer (an outage, a 429, a 5xx) that is all. When the answer says the session
+   * is gone, the cached claims go too and `SessionExpired` follows; with no claims cached, nobody was
+   * signed in or the end was reported already. While a refresh is running or will be retried (a 401
    * on the check starts one), its end reports the session's end, or its success brings the claims back.
    * The stored ID token stays: `getTokens(true)` tries a refresh with it after an outage.
    */
-  private endUnrestoredSession(): void {
-    const invalidAlready = this.tokenDeliveryManager.isSessionInvalid();
+  private failRestoredSession(ended: boolean): void {
     this.tokenDeliveryManager.setSessionInvalid();
-    if (!this.tokenCacheService.getTokens()) return;
+    if (!ended || !this.tokenCacheService.getTokens()) return;
     this.tokenCacheService.setTokensCache(undefined);
     this.tokenCacheService.stopTokenCheck?.();
-    if (invalidAlready || this.refresh.busy) return;
+    if (this.refresh.busy) return;
     this.subscribeStore.notify(PassflowEvent.SessionExpired, { reason: 'token_invalid', origin: 'this-tab' });
   }
 

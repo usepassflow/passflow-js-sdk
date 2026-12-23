@@ -1,6 +1,7 @@
 import { APP_ID_HEADER_KEY, DEVICE_ID_HEADER_KEY } from '../constants';
 import { type AxiosRequestLike, axiosUrl, isRequest, outgoingHeaders } from '../upgrade/attach-token';
 import type { ResponseInterceptorHost } from '../upgrade/axios-adapter';
+import { markSentBy } from '../upgrade/markers';
 import type { FetchLike } from '../upgrade/replay';
 import { normaliseUrl } from '../upgrade/snapshot';
 import type { HostedSessionCore } from './types';
@@ -73,10 +74,12 @@ export const attachHostedAxios = (
   host: ResponseInterceptorHost,
   serverOrigin: string,
   values: () => HeaderValues,
-  session: SessionRule,
+  session: SessionRule & Pick<HostedSessionCore, 'sessionSub'>,
 ): (() => void) => {
   const { request, response } = host.interceptors;
   const requestId = request?.use((config: AxiosRequestLike & { withCredentials?: boolean }) => {
+    // Before the origin check: a declared backend elsewhere can ask for a step-up too.
+    markSentBy(config, session.sessionSub());
     if (!isOn(serverOrigin, axiosUrl(config))) return config;
     config.headers ??= {};
     addHostedHeaders(axiosHeaderBag(config.headers), values());

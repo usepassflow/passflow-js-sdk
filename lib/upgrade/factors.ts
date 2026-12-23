@@ -27,6 +27,11 @@ export type UpgradePrepared = {
   webauthn?: PublicKeyCredentialRequestOptionsJSON;
   /** Masked delivery target (`j***@x.com`), present only for email / SMS OTP. */
   codeSentTo?: string;
+  /**
+   * Digits in the sent code, 4 to 8. Emailed and texted codes only; absent means six.
+   * A value outside 4 to 8 counts as absent.
+   */
+  codeDigits?: number;
 };
 
 /**

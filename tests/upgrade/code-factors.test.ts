@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { describe, expect, test, vi } from 'vitest';
-import type { UpgradeCodeSent, UpgradePromptRequest, UpgradePromptResult } from '../../lib/upgrade/controller';
+import type { UpgradeStartWire } from '../../lib/api/model';
+import type {
+  UpgradeCodeSent,
+  UpgradePromptRequest,
+  UpgradePromptResult,
+  UpgradeTransport,
+} from '../../lib/upgrade/controller';
 import { UpgradeController } from '../../lib/upgrade/controller';
 import { UpgradeErrorIds, UpgradeTransportError } from '../../lib/upgrade/errors';
 import { emailOtpFactor, smsOtpFactor, type UpgradeAssertion, UpgradeFactorError } from '../../lib/upgrade/factors';
@@ -29,6 +35,8 @@ type Options = {
   startFailures?: (Error | undefined)[];
   /** Whether a start with `resend: true` replaces the live code (true) or answers with it again (false). */
   honoursResend?: boolean;
+  /** Takes the place of the scripted server double. */
+  transport?: UpgradeTransport;
 };
 
 /**
@@ -37,7 +45,7 @@ type Options = {
  * and with a new code only when there is none (or, with `honoursResend`, when the
  * start asks for a resend). A spent or accepted code is no longer live.
  */
-function fixture({ commits: commitOutcomes = [], startFailures = [], honoursResend = false }: Options = {}) {
+function fixture({ commits: commitOutcomes = [], startFailures = [], honoursResend = false, transport }: Options = {}) {
   const requests: UpgradePromptRequest[] = [];
   const answers: ReturnType<typeof deferred<UpgradePromptResult>>[] = [];
   const sent: UpgradeCodeSent[][] = [];
@@ -58,7 +66,7 @@ function fixture({ commits: commitOutcomes = [], startFailures = [], honoursRese
       return answer.promise;
     },
     factors: [emailOtpFactor, smsOtpFactor],
-    transport: {
+    transport: transport ?? {
       prepare: async (method, options) => {
         const resend = options?.resend === true;
         starts.push({ method, resend });
@@ -357,5 +365,77 @@ describe('the start round for a code factor', () => {
     await transport.prepare('sms_otp', { resend: true });
 
     expect(payloads).toEqual([{ method: 'email_otp' }, { method: 'sms_otp', resend: true }]);
+  });
+});
+
+describe('the number of digits in a code sent at step-up', () => {
+  /** The real transport over a server that answers each start with the next of `answers` and a new challenge. */
+  const transportAnswering = (...answers: { code_digits?: unknown }[]) => {
+    let started = 0;
+    return createUpgradeTransport({
+      startUpgrade: async ({ method }) => {
+        const answer = answers[started++];
+        return {
+          challenge_id: `challenge-${started}`,
+          method,
+          expires_at: EMAIL.expiresAt,
+          code_sent_to: EMAIL.codeSentTo,
+          ...answer,
+        } as UpgradeStartWire;
+      },
+      commitRefresh: async () => undefined,
+      canCommit: () => ({ ok: true }),
+    });
+  };
+
+  test.each([4, 8])('a start answer with code_digits %d gives that codeDigits', async (digits) => {
+    const prepared = await transportAnswering({ code_digits: digits }).prepare('email_otp');
+
+    expect(prepared).toHaveProperty('codeDigits', digits);
+  });
+
+  test.each([
+    ['3', { code_digits: 3 }],
+    ['9', { code_digits: 9 }],
+    ['6.5', { code_digits: 6.5 }],
+    ['the string "6"', { code_digits: '6' }],
+    ['null', { code_digits: null }],
+    ['absent', {}],
+  ])('a start answer whose code_digits is %s gives no codeDigits', async (_, answer) => {
+    const prepared = await transportAnswering(answer).prepare('email_otp');
+
+    expect(prepared).toHaveProperty('challengeId', 'challenge-1');
+    expect(prepared).not.toHaveProperty('codeDigits');
+  });
+
+  test('the prompt gets the number with each code, and a resend reports its own', async () => {
+    const f = fixture({ transport: transportAnswering({ code_digits: 8 }, { code_digits: 5 }) });
+    const pending = f.elevate();
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+
+    f.requests[0]!.onFactorSelected('email_otp');
+    await vi.waitFor(() => expect(f.sent[0]).toHaveLength(1));
+    const answered = await f.requests[0]!.resend('email_otp');
+    f.submit(0, 'email_otp');
+    await pending;
+
+    expect(f.sent[0]).toEqual([
+      { ...EMAIL, codeDigits: 8, resent: false },
+      { ...EMAIL, codeDigits: 5, resent: true },
+    ]);
+    expect(answered).toEqual({ ...EMAIL, codeDigits: 5, resent: true });
+  });
+
+  test('the prompt gets no codeDigits key when the server does not send the number', async () => {
+    const f = fixture({ transport: transportAnswering({}) });
+    const pending = f.elevate();
+    await vi.waitFor(() => expect(f.requests).toHaveLength(1));
+
+    f.requests[0]!.onFactorSelected('email_otp');
+    await vi.waitFor(() => expect(f.sent[0]).toHaveLength(1));
+    f.submit(0, 'email_otp');
+    await pending;
+
+    expect(f.sent[0]![0]).toStrictEqual({ ...EMAIL, resent: false });
   });
 });

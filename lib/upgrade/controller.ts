@@ -146,6 +146,11 @@ export type UpgradeCodeSent = {
   factor: UpgradeFactorType;
   /** Masked address the code went to, e.g. `j***@e***.com`. */
   codeSentTo?: string;
+  /**
+   * Digits in the sent code, 4 to 8. Emailed and texted codes only; absent means six.
+   * A value outside 4 to 8 counts as absent.
+   */
+  codeDigits?: number;
   /** RFC 3339 time the code stops working. */
   expiresAt: string;
   /**
@@ -1239,6 +1244,7 @@ export class UpgradeController {
                 factor,
                 expiresAt: result.expiresAt,
                 ...(result.codeSentTo ? { codeSentTo: result.codeSentTo } : {}),
+                ...(result.codeDigits ? { codeDigits: result.codeDigits } : {}),
                 resent: previous?.challenge != null && previous.challenge !== result.challengeId,
               }
             : null;

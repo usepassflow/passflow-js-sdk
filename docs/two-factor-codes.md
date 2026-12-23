@@ -27,6 +27,7 @@ A sign-in waiting on its second factor asks for a challenge. When the challenged
 const challenge = await passflow.twoFactor.requestChallenge({});
 // challenge.method: 'email_otp'
 // challenge.code_sent_to: 'j***@e***.com'  (masked)
+// challenge.code_digits: 6                 (4 to 8; absent means six)
 // challenge.expires_in_minutes: 5          (whole minutes, at least 1)
 
 await passflow.twoFactor.verifyV2({
@@ -36,6 +37,8 @@ await passflow.twoFactor.verifyV2({
 });
 ```
 
+- **Size the code input from `code_digits`.** Absent means six. The answer is returned as the server
+  sent it: the SDK does not check the value.
 - **Asking again sends nothing.** Without `resend`, a challenge request while this sign-in's code is
   still live answers that same challenge again (same `challenge_id`), and no new code is sent. A
   page reload can call `requestChallenge` safely.
@@ -63,9 +66,11 @@ the session's code for that method is still live answers with that code again an
 
 - **The code is sent when the user picks the factor.** The prompt's `onFactorSelected('email_otp')`
   asks for it, and the prompt's `onCodeSent` slot is called with an `UpgradeCodeSent`:
-  `{ factor, codeSentTo, expiresAt, resent }` (`codeSentTo` masked, such as `j***@e***.com`). Picking
-  the same factor again asks for nothing. Picking the other code factor asks for its code; switching
-  back answers with the first code again while it is live.
+  `{ factor, codeSentTo, codeDigits, expiresAt, resent }` (`codeSentTo` masked, such as
+  `j***@e***.com`). Picking the same factor again asks for nothing. Picking the other code factor asks
+  for its code; switching back answers with the first code again while it is live.
+- **Size the code input from `codeDigits`**, 4 to 8. Absent means six; the SDK leaves it out when the
+  server sends no number or one outside 4 to 8. Each new code brings its own.
 - Only the open prompt of a running step-up asks for a code: a prompt left on screen after its step-up
   ended sends nothing, and its `resend` rejects with `UpgradeFactorError`.
 - **A wrong code** (401 `error.api.request.2fa_code.invalid`) re-opens the prompt with
@@ -196,8 +201,9 @@ A user whose second factor is an emailed or texted code gets recovery codes by p
 to that address. The session must be at level 2 (acr `"2"`).
 
 ```typescript
-const { setup_id, code_sent_to } = await passflow.twoFactor.startRecoveryCodesByCode('email_otp');
-// ask the user for the code sent to code_sent_to
+const { setup_id, code_sent_to, code_digits } = await passflow.twoFactor.startRecoveryCodesByCode('email_otp');
+// ask the user for the code sent to code_sent_to; size the input from code_digits (absent means six,
+// and the SDK does not check the value)
 const { recovery_codes } = await passflow.twoFactor.completeRecoveryCodesByCode(setup_id, code);
 // show the 8 codes once; they replace any older ones
 ```

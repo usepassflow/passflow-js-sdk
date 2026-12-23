@@ -42,6 +42,12 @@ interface PartialAuthState {
   expiresAt: number;
 }
 
+/**
+ * The pending sign-in with `stepTokenInMemory`: the only copy, shared by every instance on the page.
+ * A reload loses it.
+ */
+let pendingInMemory: PartialAuthState | undefined;
+
 /** Payload for TwoFactorRequired event */
 interface TwoFactorRequiredPayload {
   email: string;
@@ -75,7 +81,7 @@ interface ErrorWithId extends Error {
  * Service for managing Two-Factor Authentication
  */
 export class TwoFactorService {
-  private partialAuthState?: PartialAuthState;
+  private ownPartialAuthState?: PartialAuthState;
   private readonly PARTIAL_AUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes timeout
   private readonly SESSION_STORAGE_KEY = 'passflow_2fa_challenge';
 
@@ -90,6 +96,8 @@ export class TwoFactorService {
     private twoFactorApi: TwoFactorApiClient,
     private subscribeStore: PassflowStore,
     private signInCompleter?: SignInCompleter,
+    /** `stepTokenInMemory`: the pending sign-in, its token included, never reaches sessionStorage. */
+    private options: { stepTokenInMemory?: boolean } = {},
   ) {
     // Listen for TwoFactorRequired event from AuthService
     // Create a subscriber that handles the TwoFactorRequired event
@@ -114,6 +122,18 @@ export class TwoFactorService {
       PassflowEvent.SignIn,
       PassflowEvent.Register,
     ]);
+  }
+
+  private get partialAuthState(): PartialAuthState | undefined {
+    return this.options.stepTokenInMemory ? pendingInMemory : this.ownPartialAuthState;
+  }
+
+  private set partialAuthState(state: PartialAuthState | undefined) {
+    if (this.options.stepTokenInMemory) {
+      pendingInMemory = state;
+    } else {
+      this.ownPartialAuthState = state;
+    }
   }
 
   /**
@@ -464,7 +484,7 @@ export class TwoFactorService {
     // 4. It's session-scoped (cleared on tab close)
     // 5. Storing it enables better UX (page refresh recovery during 2FA flow)
     // The security boundary is the TOTP code, not the TFA token.
-    if (typeof sessionStorage !== 'undefined') {
+    if (!this.options.stepTokenInMemory && typeof sessionStorage !== 'undefined') {
       try {
         sessionStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(this.partialAuthState));
       } catch {
@@ -481,7 +501,7 @@ export class TwoFactorService {
     this.partialAuthState = undefined;
     this.totpDigits = undefined;
     this.signInCompleter?.forgetPkceSignIn();
-    if (typeof sessionStorage !== 'undefined') {
+    if (!this.options.stepTokenInMemory && typeof sessionStorage !== 'undefined') {
       try {
         sessionStorage.removeItem(this.SESSION_STORAGE_KEY);
       } catch {
@@ -531,7 +551,7 @@ export class TwoFactorService {
    * Called before verification operations to handle page refresh
    */
   private recoverPartialAuthState(): void {
-    if (this.partialAuthState) return; // Already in memory
+    if (this.partialAuthState || this.options.stepTokenInMemory) return; // Already in memory, or only ever there
 
     if (typeof sessionStorage === 'undefined') return;
 

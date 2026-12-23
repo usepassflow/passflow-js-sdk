@@ -11,6 +11,7 @@
 import type { AntiBotOperation } from './anti-bot/types';
 import type { AntiBotProviderName, TwoFactorMethod } from './api/model';
 import { markReported, notifyError } from './error-report';
+import type { HostedSessionState } from './hosted-session/types';
 import type { EventOrigin, RefreshErrorInfo, RefreshTrigger, SessionExpiredReason } from './refresh/types';
 import { ParsedTokens, Tokens } from './types';
 
@@ -55,6 +56,8 @@ export enum PassflowEvent {
   AntiBotSolving = 'anti-bot:solving',
   /** The anti-bot value is ready; the covered request goes out next. */
   AntiBotSolved = 'anti-bot:solved',
+  /** With `hostedSession: true`: the hosted session's state changed, or was read again. */
+  HostedSessionChanged = 'hostedSessionChanged',
 }
 
 /**
@@ -281,6 +284,7 @@ export type PassflowEventPayload = {
   };
   [PassflowEvent.AntiBotSolving]: { operation: AntiBotOperation; provider: AntiBotProviderName };
   [PassflowEvent.AntiBotSolved]: { operation: AntiBotOperation; provider: AntiBotProviderName };
+  [PassflowEvent.HostedSessionChanged]: { state: HostedSessionState };
 };
 
 /**

@@ -39,6 +39,7 @@
  * `enable()` is called with `interceptFetch`.
  */
 
+import type { HostedRequests } from '../hosted-session/types';
 import { FETCH_PRIORITY_UPGRADE, registerFetchMiddleware } from '../interceptors/fetch-registry';
 import type { PlatformAdapter } from '../platform';
 
@@ -112,15 +113,24 @@ export type UpgradeFacadeDeps = UpgradeTransportDeps & {
    * and no prompt or request, an elevation that is not strictly stronger. For a
    * surface that cannot read the bar it reached (the hosted cookie session): a
    * server that still refuses after a proof would otherwise be answered with
-   * prompt after prompt. `subscribe` clears the memory (sign-in, sign-out).
+   * prompt after prompt. `subscribe` clears the memory (sign-in, sign-out). `active` says whether
+   * the bar is unreadable right now; left out, it always is.
    */
-  stopRepeatedElevation?: { subscribe: (listener: () => void) => () => void };
+  stopRepeatedElevation?: { subscribe: (listener: () => void) => () => void; active?: () => boolean };
   /**
    * The current access token, refreshed first when it has expired, or `undefined` with no
    * signed-in user. With it, `withAuth` adds `Authorization: Bearer <token>` to requests for the
    * page's own origin and the listed ones; without it (the hosted cookie session) it adds nothing.
    */
   readAccessToken?: () => Promise<string | undefined>;
+  /**
+   * The hosted cookie session, in place of `readAccessToken`: `withAuth` and `attachAuth` add its
+   * headers to requests for the Passflow server's origin and apply its 401 rule to the answers.
+   * `options.origins` is not read then.
+   */
+  hostedRequests?: HostedRequests;
+  /** See `UpgradeInterceptorOptions.rejectSessionChanged`. */
+  rejectSessionChanged?: boolean;
 };
 
 /**
@@ -377,7 +387,8 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
       throw new UpgradeUnavailableError('Step-up verification is not enabled on this Passflow instance');
     }
 
-    const proven = deps.stopRepeatedElevation ? alreadyProven(challenge) : undefined;
+    const stopsRepeats = deps.stopRepeatedElevation && (deps.stopRepeatedElevation.active?.() ?? true);
+    const proven = stopsRepeats ? alreadyProven(challenge) : undefined;
     if (proven) {
       throw new UpgradeInsufficientError(
         barOf(proven),
@@ -425,6 +436,7 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
       ...(deps.authorizationSwap ? { authorizationSwap: deps.authorizationSwap } : {}),
       ...(options?.onUpgradeDiagnostic ? { onUpgradeDiagnostic: options.onUpgradeDiagnostic } : {}),
       ...(deps.readObtainedBar ? { readObtainedBar: deps.readObtainedBar } : {}),
+      ...(deps.rejectSessionChanged ? { rejectSessionChanged: true } : {}),
     };
   };
 
@@ -545,6 +557,9 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
         // The token goes on OUTSIDE the step-up layer, so the request it plans to replay already
         // carries it and the credential swap after an elevation finds the token it replaces.
         const authed = (fetch: FetchLike): FetchLike => {
+          const hosted = deps.hostedRequests;
+          // Headers outermost, so a repeated request has them; the 401 rule innermost, so it sees every answer.
+          if (hosted) return hosted.headersFetch(upgradeFetch(hosted.observeFetch(fetch), interceptorOptions));
           const stepUp = upgradeFetch(fetch, interceptorOptions);
           return deps.readAccessToken ? withAccessToken(stepUp, deps.readAccessToken, options) : stepUp;
         };
@@ -567,9 +582,12 @@ export const createUpgradeFacade = (deps: UpgradeFacadeDeps): UpgradeFacade => {
       value: (instance: ResponseInterceptorHost, options?: WithAuthOptions): (() => void) => {
         const request = deps.readAccessToken ? instance.interceptors.request : undefined;
         const tokenId = request?.use(axiosAccessTokenInterceptor(deps.readAccessToken as AccessTokenReader, options));
+        // Before the step-up handler: axios runs response interceptors in the order they were added.
+        const detachHosted = deps.hostedRequests?.attachAxios(instance);
         const detachStepUp = attachUpgradeAuth(instance, interceptorOptions);
         return () => {
           detachStepUp();
+          detachHosted?.();
           if (request && tokenId !== undefined) {
             request.eject(tokenId);
           }

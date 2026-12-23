@@ -73,6 +73,7 @@ export const UpgradeErrorIds = {
   grantPredatesCredentialReset: 'error.grant.predates_credential_reset',
   tokenAccessEnded: 'error.token.access_ended',
   userNotFound: 'error.user.not_found',
+  hostedSessionRequired: 'error.api.hosted_session.required',
 } as const;
 
 /**
@@ -114,7 +115,8 @@ export const RECOVERABLE_COMMIT_ERROR_IDS: readonly string[] = Object.freeze([
  *
  * Besides the invalid token, the server answers 401 on the commit path for three ids that end the
  * session: a session from before a credential reset, a token from before the user's access was
- * ended, and a user who is gone. After each of them the user signs in again.
+ * ended, and a user who is gone. After each of them the user signs in again. The hosted cookie
+ * session's commit answers one more: no live session behind the cookie.
  *
  * Invalidating sets the stored session state. Cookie mode reads it (`isAuthenticated()` turns
  * false); JSON mode does not, and there the tokens stay until the next refresh fails.
@@ -124,6 +126,7 @@ export const SESSION_INVALIDATING_COMMIT_ERROR_IDS: readonly string[] = Object.f
   UpgradeErrorIds.grantPredatesCredentialReset,
   UpgradeErrorIds.tokenAccessEnded,
   UpgradeErrorIds.userNotFound,
+  UpgradeErrorIds.hostedSessionRequired,
 ]);
 
 /** Kinds the user can recover from by answering again, possibly with another factor. */
@@ -523,8 +526,11 @@ export class UpgradeUnavailableError extends Error {
 export class UpgradeSessionChangedError extends Error {
   readonly name = 'UpgradeSessionChangedError';
   readonly code = 'upgrade_session_changed' as const;
+  /** With `hostedSession: true`: why the session could not be read after the verification, when that failed. */
+  readonly cause?: unknown;
 
-  constructor(message = 'The session changed during verification') {
+  constructor(message = 'The session changed during verification', cause?: unknown) {
     super(message);
+    if (cause !== undefined) this.cause = cause;
   }
 }

@@ -108,6 +108,8 @@ export enum PassflowEndpointPaths {
   // Step-up of the hosted sign-in session, authenticated by its cookie alone.
   hostedUpgradeStart = '/auth/session/upgrade/start',
   hostedUpgrade = '/auth/session/upgrade',
+  // Who the hosted sign-in session belongs to, read with its cookie.
+  hostedSessionInfo = '/auth/session/info',
   // Anti-bot proof-of-work challenges: the app's own, and the device verification page's.
   antiBotChallenge = '/auth/anti-bot/challenge',
   deviceAntiBotChallenge = '/oidc/device/anti-bot/challenge',
@@ -243,6 +245,12 @@ export type PassflowConfig = {
    * Needs Passflow server v0.137.0 or later. See `docs/device-key.md`.
    */
   deviceKey?: boolean;
+  /**
+   * This page is the Passflow server's own hosted login: its session is an HttpOnly cookie and the
+   * SDK holds no app tokens. `passflow.hostedSession` reads that session. Default false. Read once,
+   * in the constructor; `tokenExchange` and `refreshCoordination` are ignored with it.
+   */
+  hostedSession?: boolean;
 };
 
 export type PassflowUpgradeConfig = {
@@ -321,33 +329,39 @@ export type UpgradeRefreshField = {
   assertion: UpgradeAssertion;
 };
 
-export type PassflowAuthorizationResponse = Tokens & {
-  /**
-   * The authorization code a PKCE app answers with in place of tokens. The SDK
-   * redeems it, so a response handed back to a caller never carries one.
-   */
-  code?: string;
-  /** Where the server sends the user next; a password reset answers with its link's redirect. */
-  redirect_url?: string;
-  challenge_id?: string;
-  tfa_token?: string;
-  token_delivery?: 'json_body' | 'cookie' | 'mobile';
-  cookies?: string[];
-  csrf_token?: string;
-  /** `true` when the server needs the email proven before this sign-in finishes. No tokens come with it. */
-  email_verification_required?: boolean;
-  /** Human-readable text from the server, e.g. "We sent a code to a***@example.com." */
-  message?: string;
-  /** Base64url (no padding) SHA-256 of the refresh token issued with this answer. */
-  refresh_challenge?: string;
-  /** A sign-in under an OIDC parent that continues with `response_mode=form_post`: post these fields. */
-  form_post?: TwoFactorParentAnswer['form_post'];
-  /**
-   * Set by a native sign-in under an OIDC parent when the sign-in completed; absent when the
-   * relying party is told its request cannot be met.
-   */
-  sign_in_method?: 'google' | 'other';
+/** What a sign-in answers on the hosted login page (`PassflowConfig.hostedSession`) in place of tokens. */
+type HostedSignInAnswer = {
+  /** The server signed this page in with its session cookie. */
+  hosted_session?: true;
+  /** How the user signed in, e.g. `password`. A native sign-in under an OIDC parent sets it too. */
+  sign_in_method?: string;
 };
+
+export type PassflowAuthorizationResponse = Tokens &
+  HostedSignInAnswer & {
+    /**
+     * The authorization code a PKCE app answers with in place of tokens. The SDK
+     * redeems it, so a response handed back to a caller never carries one.
+     */
+    code?: string;
+    /** Where the server sends the user next; a password reset answers with its link's redirect. */
+    redirect_url?: string;
+    challenge_id?: string;
+    tfa_token?: string;
+    token_delivery?: 'json_body' | 'cookie' | 'mobile';
+    cookies?: string[];
+    csrf_token?: string;
+    /** `true` when the server needs the email proven before this sign-in finishes. No tokens come with it. */
+    email_verification_required?: boolean;
+    /** Human-readable text from the server, e.g. "We sent a code to a***@example.com." */
+    message?: string;
+    /** Base64url (no padding) SHA-256 of the refresh token issued with this answer. */
+    refresh_challenge?: string;
+    /** A sign-in under an OIDC parent that continues with `response_mode=form_post`: post these fields. */
+    form_post?: TwoFactorParentAnswer['form_post'];
+    /** The tenant an invitation join added the user to. */
+    tenant_id?: string;
+  };
 
 /**
  * A sign-up, sign-in or password change that waits for the email to be proven.
@@ -377,13 +391,14 @@ export const isEmailVerificationStep = (response: unknown): response is Passflow
   response !== null &&
   (response as { email_verification_required?: unknown }).email_verification_required === true;
 
-export type PassflowValidationResponse = Tokens & {
-  redirect_url: string;
-  challenge_id?: string;
-  tfa_token?: string;
-  /** PKCE app: the code to redeem with the verifier, in place of tokens. */
-  code?: string;
-};
+export type PassflowValidationResponse = Tokens &
+  HostedSignInAnswer & {
+    redirect_url: string;
+    challenge_id?: string;
+    tfa_token?: string;
+    /** PKCE app: the code to redeem with the verifier, in place of tokens. */
+    code?: string;
+  };
 
 export type PassflowSuccessResponse = {
   result: 'ok';
@@ -709,9 +724,16 @@ export type PassflowPasswordlessStatusResponse =
   | { status: 'approved'; code: string }
   /**
    * A sign-in under an OIDC parent ends where every parent sign-in ends: with the relying party's
-   * `redirect_url`, or with a `tfa_token` when a second factor is owed.
+   * `redirect_url` or `form_post`, or with a `tfa_token` when a second factor is owed. Under a
+   * device-authorization parent it can be `hosted_session`.
    */
-  | { status?: undefined; redirect_url?: string; tfa_token?: string; challenge_id?: string };
+  | ({
+      status?: undefined;
+      redirect_url?: string;
+      form_post?: TwoFactorParentAnswer['form_post'];
+      tfa_token?: string;
+      challenge_id?: string;
+    } & HostedSignInAnswer);
 
 export type PassflowPasswordlessApprovalInfoPayload = {
   challenge_id: string;
@@ -730,7 +752,8 @@ export type PassflowPasswordlessApprovalDecideResponse = {
 
 /**
  * How a passwordless wait ended. Under an OIDC parent, `signed-in` carries only `redirect_url`
- * (the relying party's address with its code) in `tokens`, and no tokens.
+ * (the relying party's address with its code) in `tokens`, or `form_post` with
+ * `PassflowConfig.hostedSession`, and no tokens.
  */
 export type PasswordlessWaitResult =
   | { status: 'signed-in'; tokens: PassflowAuthorizationResponse }
@@ -1654,7 +1677,7 @@ export type TwoFactorSetupLinkResponse = {
  * factor is done: no tokens, the browser goes to `redirect_url` (the relying party's callback with
  * its code), or posts `form_post` for `response_mode=form_post`.
  */
-export type TwoFactorParentAnswer = {
+export type TwoFactorParentAnswer = HostedSignInAnswer & {
   redirect_url?: string;
   form_post?: { action: string; fields: Record<string, string> };
 };

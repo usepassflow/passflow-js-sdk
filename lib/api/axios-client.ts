@@ -20,6 +20,8 @@ import {
 } from '../constants';
 
 import { DeviceService } from '../device';
+import { addHostedHeaders } from '../hosted-session/requests';
+import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore } from '../hosted-session/types';
 import type { PlatformAdapter } from '../platform';
 import { webAdapter } from '../platform';
 import { StorageManager } from '../storage';
@@ -234,6 +236,16 @@ const isRefreshEndpoint = (url?: string): boolean => url?.includes(PassflowEndpo
 /** The hosted sign-in session's cookie-only endpoints. The stored token session never takes part. */
 const isHostedSessionEndpoint = (url?: string): boolean => url?.includes('/auth/session/') ?? false;
 
+/** The read of the hosted session, which judges its own 401. */
+const isHostedSessionInfo = (url?: string): boolean => url?.includes(PassflowEndpointPaths.hostedSessionInfo) ?? false;
+
+/** Whether an answer holds a token, which no answer to the hosted login page does. */
+const hasToken = (data: unknown): boolean => {
+  if (typeof data !== 'object' || data === null) return false;
+  const { access_token, refresh_token, id_token } = data as Tokens;
+  return Boolean(access_token || refresh_token || id_token);
+};
+
 /** The app API's bank-lock routes. */
 const isBankLockEndpoint = (url?: string): boolean => url?.includes('/user/bank-lock/') ?? false;
 
@@ -385,6 +397,9 @@ export class AxiosClient {
   /** Set by `Passflow` on its auth client. Absent elsewhere: no request is marked there. */
   private riskIdHandler?: AxiosRiskIdHandler;
 
+  /** Set by `Passflow` with `hostedSession: true`: every call then goes with the session cookie and no stored token. */
+  private hostedSession?: Pick<HostedSessionCore, 'onUnauthorized'>;
+
   /**
    * Passflow's own API as an interception scope, resolved ONCE here from
    * `PassflowConfig.url` so no wrapper or adapter ever derives it. `null` when
@@ -424,8 +439,9 @@ export class AxiosClient {
       [DEVICE_TYPE_HEADER_KEY]: this._platform.getDeviceType(),
     };
 
-    // Detect cookie capability
-    this.detectCookieSupport();
+    // Detect cookie capability. The check writes a test cookie, and the hosted login page's delivery
+    // mode is never the stored one it looks at.
+    if (config.hostedSession !== true) this.detectCookieSupport();
 
     this.instance = axios.create({
       baseURL: this.url,
@@ -449,6 +465,12 @@ export class AxiosClient {
         for (const [name, value] of Object.entries(riskIds ?? {})) {
           axiosConfig.headers[name] = value;
         }
+      }
+
+      if (this.hostedSession) {
+        axiosConfig.withCredentials = true;
+        addHostedHeaders(axiosConfig.headers, { deviceId: this.deviceService.getDeviceId(), appId: this.appId });
+        return axiosConfig;
       }
 
       // Request to non-access token endpoints, one that brings its own credential, or one of the
@@ -507,9 +529,21 @@ export class AxiosClient {
     });
 
     this.instance.interceptors.response.use(
-      (response: AxiosResponse) => response,
+      (response: AxiosResponse) => this.onResponse(response),
       (e: AxiosError) => this.onResponseError(e).catch((error: unknown) => Promise.reject(withoutRequestData(error))),
     );
+  }
+
+  /** Refuses an answer with a token on the hosted login page. The error does not carry the answer. */
+  private onResponse(response: AxiosResponse): AxiosResponse {
+    if (!this.hostedSession || !hasToken(response.data)) return response;
+    throw new PassflowError({
+      id: HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID,
+      message: 'The server answered with tokens. hostedSession: true is only for the page on the Passflow server itself.',
+      status: response.status,
+      location: withoutPathCredentials(response.config?.url ?? 'unknown'),
+      time: new Date().toISOString(),
+    });
   }
 
   /**
@@ -543,7 +577,11 @@ export class AxiosClient {
     // classifies it and invalidates only at a real session end.
     // A 401 from the hosted session's endpoints is about the cookie session and never marks the
     // stored token session invalid.
-    if (
+    if (this.hostedSession) {
+      if (e.response?.status === HttpStatuses.unauthorized && !isHostedSessionInfo(e.config?.url)) {
+        this.hostedSession.onUnauthorized(responseErrorId(e), e.config?.headers?.has(AUTHORIZATION_HEADER_KEY) ?? false);
+      }
+    } else if (
       e.response?.status === HttpStatuses.unauthorized &&
       !isRefreshEndpoint(e.config?.url) &&
       !isHostedSessionEndpoint(e.config?.url) &&
@@ -650,6 +688,15 @@ export class AxiosClient {
    */
   setRefreshHandler(handler: AxiosRefreshHandler | undefined): void {
     this.refreshHandler = handler;
+  }
+
+  /**
+   * Makes every call one of the hosted login page's: it goes with credentials and the cookie
+   * request's headers, never with a stored token; a 401 is judged by `session` and never replayed
+   * after a refresh; an answer with a token rejects.
+   */
+  setHostedSession(session: Pick<HostedSessionCore, 'onUnauthorized'>): void {
+    this.hostedSession = session;
   }
 
   /**

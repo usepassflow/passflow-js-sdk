@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { PassflowEvent } from '../../lib/index';
+import { settle } from '../refresh/fakes';
 import { errors, expectNoEnd, expectRefreshOrder, http, observe, pair, successor, tokenMessage, world } from './public-fixture';
 
 describe('compare-and-set saves and forward-only refresh lineage', () => {
@@ -144,9 +145,15 @@ describe('compare-and-set saves and forward-only refresh lineage', () => {
     const a = w.open('A');
     await w.ready();
     const history = [initial];
-    for (let i = 0; i < 80; i += 1) {
+    // Longer than the 32 replaced tokens the SDK remembers. Each refresh stops at its answer: the fixed rounds of `run()`
+    // cost so many event-loop turns that a busy machine ran into the time limit.
+    const rotations = 40;
+    for (let i = 0; i < rotations; i += 1) {
       const result = observe(a.sdk.refreshToken());
-      await w.run();
+      for (let turn = 0; turn < 40 && result.status === 'pending'; turn += 1) {
+        await w.clock.advance(0, () => settle(1));
+        await settle(1);
+      }
       expect(result.status).toBe('resolved');
       history.push(a.sdk.getCachedTokens() as typeof initial);
     }
@@ -155,7 +162,7 @@ describe('compare-and-set saves and forward-only refresh lineage', () => {
     await w.run();
     expect(a.sdk.getCachedTokens()).toEqual(latest);
     expect(await w.stored()).toEqual(latest);
-    expect(w.requests).toHaveLength(80);
+    expect(w.requests).toHaveLength(rotations);
     expectNoEnd(a);
   });
 });

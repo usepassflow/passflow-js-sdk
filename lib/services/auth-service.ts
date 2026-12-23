@@ -462,9 +462,16 @@ export class AuthService {
             })
           : undefined;
         if (superseded()) return false;
-        if (response.ok && data?.authenticated === true) {
+        if (response.ok && data?.authenticated) {
+          const idToken = this.storageManager.getIdToken();
+          // The BFF holds another user's session now: the stored one is over.
+          if (idToken && data.sub && typeof data.sub === 'string' && data.sub !== parseToken(idToken).sub) {
+            this.storageManager.clearIdToken();
+            this.failRestoredSession(true);
+            return false;
+          }
           const restored = this.confirmRestoredSession();
-          // The BFF names no user: the ID token whose claims are back does.
+          // The BFF need not name the user: the ID token whose claims are back does.
           if (restored) this.subscribeStore.notify(PassflowEvent.SessionRestored, { id: restored });
           return true;
         }

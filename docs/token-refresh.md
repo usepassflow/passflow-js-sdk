@@ -402,7 +402,7 @@ check on the answer's id token `sub`.
   the successor timeout): then the session is marked invalid, the local id token and CSRF token
   are cleared, and `SessionExpired` follows.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
-  401, a 2xx without a user (cookie mode), or a 2xx whose body is not `{ authenticated: true }` (a BFF's
+  401, a 2xx without a user (cookie mode), or a 2xx whose body has no truthy `authenticated` (a BFF's
   `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It
   emits nothing when no claims were cached: nobody was signed in, or the end was reported already. The
   stored ID token stays, for the refresh that `getTokens(true)` tries.
@@ -414,7 +414,11 @@ check on the answer's id token `sub`.
   empty cache, so after a reload `getParsedTokens()` answers `undefined` until the session is valid again.
   A later check that succeeds puts the claims back. Cookie mode emits `SessionRestored` with the user on
   every check that succeeds. BFF mode emits it only when the claims came back, with
-  `{ id }`, the ID token's `sub`, because the BFF's answer names no user.
+  `{ id }`, the `sub` of the stored ID token.
+- A BFF should return the user's id as `sub`; optional:
+  `{ "authenticated": true, "sub": "<the ID token's sub>" }`. When it is not the stored ID token's `sub`, the
+  session ends as on a 401, and the stored ID token is removed too. A later check finds no ID token to
+  compare: `restoreSession()` resolves `true`, and `isAuthenticated()` stays `false` until a new sign-in.
 - In cookie mode a 401 on the session check starts a refresh. When the 401 stands while that refresh
   is still being retried, the claims are cleared at once but the check emits no `SessionExpired`: the
   last strike emits it (`refresh_failed`), so an ended session reports one. A refresh that succeeds
@@ -494,7 +498,8 @@ check on the answer's id token `sub`.
 17. (0.56.0) A cookie or BFF session check that finds no session clears the cached claims and emits
     `SessionExpired{token_invalid}`, or leaves the event to a refresh that is still being retried. It
     used to change only `isAuthenticated()`, which is still all that an outage changes. A BFF check that
-    brings the claims back emits `SessionRestored`.
+    brings the claims back emits `SessionRestored`, and one that names another user (`sub`) ends
+    the session.
 18. (0.56.0) `waitForPasswordlessSignIn()` keeps the PKCE verifier when a second factor is owed, so the
     code that factor answers with is exchanged for a new token pair. It used to fail with
     `PKCE_VERIFIER_MISSING`. Under an OIDC parent it also ends on a `form_post` answer, with

@@ -61,8 +61,10 @@ your `SessionExpired` handler.
 - Fixed: in cookie and BFF mode a session check that finds no session (a 401, or a 2xx that does not
   confirm one) emits `SessionExpired` with reason `token_invalid` and clears the cached claims. Before,
   only `isAuthenticated()` changed. A network failure, a 429 or a 5xx emits nothing and keeps the claims.
-  A BFF check that brings the claims back emits `SessionRestored` with the user's `id`. See
-  [docs/token-refresh.md](docs/token-refresh.md).
+  After a reload during an outage `getParsedTokens()` is empty until a check or a refresh succeeds.
+  A BFF check that brings the claims back emits `SessionRestored` with the `id` from the stored ID
+  token. A BFF should return the user's id as `sub` from `statusUrl` (optional): another user than
+  the stored ID token's ends the session. See [docs/token-refresh.md](docs/token-refresh.md).
 - Fixed: `waitForPasswordlessSignIn` keeps the PKCE verifier when a second factor is owed, and ends on a
   `form_post` answer under an OIDC parent. Before, the first failed with `PKCE_VERIFIER_MISSING` and the
   second polled until the challenge expired.

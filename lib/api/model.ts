@@ -173,7 +173,9 @@ export type TokenExchangeConfig = {
   logoutUrl?: string;
   /**
    * URL to check authentication status (whether httpOnly cookies are valid). For a live session it
-   * answers 2xx with `{ authenticated: true }`; any other answer ends the session in the SDK.
+   * answers 2xx with `{ authenticated: true }`. Only a 401, or a 2xx that does not confirm the
+   * session, ends it in the SDK; any other answer says nothing about it. A BFF should
+   * return the user's id as `sub`; optional. Another user than the stored ID token's ends the session.
    * @example '/api/auth/status'
    */
   statusUrl?: string;

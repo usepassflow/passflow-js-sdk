@@ -9,7 +9,7 @@
  *
  * | # | Match (first wins)                          | Kind      |
  * |---|---------------------------------------------|-----------|
- * | 0 | id starting with `error.device.`            | auth, terminal |
+ * | 0 | id starting with `error.device.`, or id `error.token.access_ended` | auth, terminal |
  * | 1 | id `error.token.blocked`                    | blocked   |
  * | 2 | id in {@link REFRESH_AUTH_FAILURE_IDS}       | auth      |
  * | 3 | status 429                                  | transient |
@@ -17,8 +17,9 @@
  * | 5 | status >= 500                               | transient |
  * | 6 | status 400-499                              | auth      |
  *
- * Row 0 is a device-key failure (`PassflowConfig.deviceKey`): the key was reused or retired, the
- * proof is missing, or the SDK could not build one. It ends the session at once, without strikes.
+ * Row 0 ends the session at once, without strikes. It is a device-key failure
+ * (`PassflowConfig.deviceKey`: the key was reused or retired, the proof is missing, or the SDK could
+ * not build one), or an administrator ended the user's access: the refresh token can never work again.
  *
  * A superseded outcome is not a classification: the credential fence decides it before an error
  * reaches this table. Upgrade commits are never classified.
@@ -27,6 +28,7 @@
  */
 
 import { isDeviceErrorId } from '../device-key';
+import { UpgradeErrorIds } from '../upgrade/errors';
 import { JITTER_RATIO, MAX_RETRY_AFTER_MS, RETRY_SCHEDULE_MS } from './constants';
 import type { RefreshFailureKind } from './types';
 
@@ -129,7 +131,7 @@ export function classifyRefreshFailure(error: unknown, now: number = Date.now())
   if (status !== undefined) read.status = status;
   if (id !== undefined) read.id = id;
 
-  if (isDeviceErrorId(id)) return { kind: 'auth', terminal: true, ...read };
+  if (isDeviceErrorId(id) || id === UpgradeErrorIds.tokenAccessEnded) return { kind: 'auth', terminal: true, ...read };
   if (id === BLOCKED_REFRESH_TOKEN_ID) return { kind: 'blocked', ...read };
   if (id !== undefined && REFRESH_AUTH_FAILURE_IDS.includes(id)) return { kind: 'auth', ...read };
   if (status !== undefined && status >= 400 && status <= 499 && status !== 429) return { kind: 'auth', ...read };

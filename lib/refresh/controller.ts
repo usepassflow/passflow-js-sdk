@@ -29,6 +29,7 @@ import type { PlatformAdapter } from '../platform';
 import { getDefaultLogger, type Logger } from '../services/logger';
 import type { StorageManager } from '../storage';
 import type { Tokens } from '../types';
+import { UpgradeErrorIds } from '../upgrade/errors';
 import type { UpgradeSessionPin } from '../upgrade/session';
 import { classifyRefreshFailure, type RefreshFailureClass, retryDelay } from './classify';
 import {
@@ -915,6 +916,9 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       }
     } else {
       failure = classifyRefreshFailure(error, now());
+      // The id or CSRF token changed since the send (another tab signed in): no token to fence here, so
+      // this is an ordinary strike and the retry goes out with the new cookie.
+      if (failure.id === UpgradeErrorIds.tokenAccessEnded && opaqueMarker() !== request.marker) delete failure.terminal;
     }
 
     if (heldRefused) {

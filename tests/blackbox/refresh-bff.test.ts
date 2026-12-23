@@ -237,6 +237,30 @@ describe('BFF unreadable-token refresh through fetch only', () => {
     expectClearAtEnd(a);
   });
 
+  test('REQ-25 TEST-69 BFF access ended by an administrator ends every tab on the first answer', async () => {
+    const { w, refreshes } = bff(() => response(401, { error: { id: 'error.token.access_ended', message: 'access ended' } }));
+    const initial = seedId(w);
+    const a = w.open('A', { refreshStrikes: 10 });
+    const b = w.open('B');
+    await w.ready();
+    expect([...w.shared.items.values()]).toContain(initial.id_token);
+    const pending = observe(a.sdk.refreshToken());
+    await w.run();
+    await w.run(120_000);
+    expect(refreshes.map((r) => r.at)).toEqual([0]);
+    expect(pending.status).toBe('rejected');
+    expect(pending.error).toMatchObject({ status: 401, id: 'error.token.access_ended' });
+    for (const [tab, origin] of [
+      [a, 'this-tab'],
+      [b, 'other-tab'],
+    ] as const) {
+      expect(tab.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin }]);
+      expect(tab.sdk.getCachedTokens()).toBeUndefined();
+      expectClearAtEnd(tab);
+    }
+    expect([...w.shared.items.values()]).not.toContain(initial.id_token);
+  });
+
   test.each(['stored-id-successor', 'retry-once'] as const)(
     'REQ-8 REQ-25 TEST-70 blocked BFF fallback uses %s instead of signing out',
     async (path) => {

@@ -18,12 +18,14 @@ import type {
   TwoFactorMethod,
   TwoFactorPreferredMethodResponse,
   TwoFactorPushStatusResponse,
+  TwoFactorRecoveryCodesByCodeStartResponse,
   TwoFactorSetupMagicLinkValidationResponse,
   TwoFactorStatusResponse,
   TwoFactorTrustedDevice,
   TwoFactorVerifyRequestV2,
   TwoFactorVerifyResponse,
   TwoFactorVerifyResponseV2,
+  UpgradeCodeSent,
 } from '../../lib/index';
 
 describe('2FA request types', () => {
@@ -51,6 +53,12 @@ describe('2FA answer types', () => {
   test('enrolment and challenge answers carry the TOTP digit count', () => {
     expectTypeOf<TwoFactorEnrollmentResponse>().toHaveProperty('totp_digits');
     expectTypeOf<TwoFactorChallengeResponse>().toHaveProperty('totp_digits');
+  });
+
+  test('answers to a sent code carry its optional digit count', () => {
+    expectTypeOf<TwoFactorChallengeResponse['code_digits']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<TwoFactorRecoveryCodesByCodeStartResponse['code_digits']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<UpgradeCodeSent['codeDigits']>().toEqualTypeOf<number | undefined>();
   });
 
   test('a second factor under an OIDC parent answers with the redirect, or a form post', () => {

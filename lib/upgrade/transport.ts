@@ -82,12 +82,15 @@ export const toPrepared = (wire: UpgradeStartWire): UpgradePrepared => {
     });
   }
 
+  const codeDigits = wire.code_digits ?? 0;
+
   return {
     challengeId: wire.challenge_id,
     method: wire.method,
     expiresAt: wire.expires_at,
     webauthn: wire.webauthn,
     codeSentTo: wire.code_sent_to,
+    ...(Number.isInteger(codeDigits) && codeDigits >= 4 && codeDigits <= 8 ? { codeDigits } : {}),
   };
 };
 

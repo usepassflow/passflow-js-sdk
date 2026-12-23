@@ -68,6 +68,10 @@ your `SessionExpired` handler.
 - Fixed: `waitForPasswordlessSignIn` keeps the PKCE verifier when a second factor is owed, and ends on a
   `form_post` answer under an OIDC parent. Before, the first failed with `PKCE_VERIFIER_MISSING` and the
   second polled until the challenge expired.
+- Added: the number of digits in an emailed or texted code, 4 to 8, so a UI can size its code input;
+  absent means six. `code_digits` on `TwoFactorChallengeResponse` and
+  `TwoFactorRecoveryCodesByCodeStartResponse`, `codeDigits` on `UpgradeCodeSent` at step-up. See
+  [docs/two-factor-codes.md](docs/two-factor-codes.md).
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 

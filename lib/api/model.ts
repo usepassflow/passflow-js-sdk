@@ -318,6 +318,8 @@ export type UpgradeStartWire = {
   webauthn?: PublicKeyCredentialRequestOptionsJSON;
   /** Masked delivery target (`j***@x.com`), present only for email / SMS OTP. */
   code_sent_to?: string;
+  /** Digits in the sent code, 4 to 8. Emailed and texted codes only; absent means six. */
+  code_digits?: number;
 };
 
 /**
@@ -1868,6 +1870,8 @@ export interface TwoFactorChallengeResponse {
   expires_at: string;
   /** The masked email or phone the code went to. Emailed and texted codes only. */
   code_sent_to?: string;
+  /** Digits in the sent code, 4 to 8. Emailed and texted codes only; absent means six. */
+  code_digits?: number;
   /** Minutes the code stays valid, whole and at least 1. Emailed and texted codes only. */
   expires_in_minutes?: number;
   /** The number the user types on the approving device. Push challenges only. */
@@ -1975,6 +1979,8 @@ export type TwoFactorRecoveryCodesByCodeStartResponse = {
   method: 'recovery_codes';
   /** The masked email or phone the code went to. */
   code_sent_to: string;
+  /** Digits in the sent code, 4 to 8. Emailed and texted codes only; absent means six. */
+  code_digits?: number;
 };
 
 /** POST /v2/user/2fa/setup/complete with method `recovery_codes`. The codes are shown once. */

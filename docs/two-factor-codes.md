@@ -47,6 +47,8 @@ await passflow.twoFactor.verifyV2({
   `resend: true`; the SDK never does it on its own.
 - `getTwoFactorEnrollment()` may answer `{ enrollment: 'unavailable', verify_address: true }`: the
   only way on is an email or phone number the user has not verified yet.
+- With `hostedSession: true` the pending second factor is kept in memory only, so after a page reload
+  the user signs in again (see [hosted-session.md](hosted-session.md#sign-in)).
 
 ## Codes at step-up
 

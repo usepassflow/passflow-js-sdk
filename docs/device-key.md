@@ -59,6 +59,9 @@ The key is created and enrolled after a second factor:
   installed, the SDK's upgrade interceptor runs the step-up and repeats the request. Without one,
   the call rejects.
 
+With `hostedSession: true` the automatic enrolment runs after `SignIn`, for the session's own app, and a
+reused key turns the state `signed-out` with no `SignOut` event (see [hosted-session.md](hosted-session.md)).
+
 Enrolment binds the signed-in session to the key. A sign-in with an enrolled key binds the new
 session at once.
 

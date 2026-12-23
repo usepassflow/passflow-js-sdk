@@ -47,6 +47,22 @@ your `SessionExpired` handler.
 - Fixed: in cookie and BFF mode a new sign-in whose answer has no ID token (no `openid`) removes the
   stored ID token of the previous session, so `getMembership()` and the user's claims no longer show
   the previous user after a reload.
+- Added: `hostedSession: true`, only for the login page that the Passflow server itself serves. The
+  session is an HttpOnly cookie and the SDK holds no app tokens. `passflow.hostedSession` has the
+  `state`, `refresh()` and `fetch()`; `PassflowEvent.HostedSessionChanged` reports each change, and
+  `isAuthenticated()` follows the state. The page calls `hostedSession.refresh()` and
+  `completeFederatedLanding()` itself. New types `HostedSession`, `HostedSessionInfo` and
+  `HostedSessionState`. See [docs/hosted-session.md](docs/hosted-session.md).
+- Changed: `PassflowAuthorizationResponse.sign_in_method` is `string` (was `'google' | 'other'`), and
+  `UpgradeSessionChangedError` has an optional `cause`, set only with `hostedSession: true`.
+- Fixed: `TokenCacheExpired` also fires for a user who signs in after `subscribe()`. The expiry check
+  started only when somebody was signed in at that moment.
+- Fixed: in cookie and BFF mode a session check that fails emits `SessionExpired` with reason
+  `token_invalid` and clears the cached claims. Before, only `isAuthenticated()` changed. See
+  [docs/token-refresh.md](docs/token-refresh.md).
+- Fixed: `waitForPasswordlessSignIn` keeps the PKCE verifier when a second factor is owed, and ends on a
+  `form_post` answer under an OIDC parent. Before, the first failed with `PKCE_VERIFIER_MISSING` and the
+  second polled until the challenge expired.
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 
@@ -2209,6 +2225,7 @@ enum PassflowEvent {
   SessionExpired = "session:expired",
   TokenCacheExpired = "token-cache-expired",
   EmailVerificationRequired = "email-verification:required",
+  HostedSessionChanged = "hostedSessionChanged", // see docs/hosted-session.md
   // ...and the sign-in, 2FA and session events; see lib/store.ts
 }
 ```

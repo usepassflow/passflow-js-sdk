@@ -81,7 +81,7 @@ Two new events, and new fields on existing ones:
 | `TokenCacheExpired` (`'token-cache-expired'`) | `{ isExpired: boolean }` |
 | `RefreshFailing` (`'refresh:failing'`) | `{ since: number, nextRetryAt?: number, origin: 'this-tab' \| 'other-tab' }` |
 | `RefreshRecovered` (`'refresh:recovered'`) | `{ since: number, origin: 'this-tab' \| 'other-tab' }` |
-| `SessionExpired` (`'session:expired'`) | `{ reason: 'refresh_failed' \| 'successor_timeout' \| 'identity_changed', origin }` |
+| `SessionExpired` (`'session:expired'`) | `{ reason: 'refresh_failed' \| 'successor_timeout' \| 'identity_changed' \| 'token_invalid', origin }` |
 | `SignOut` (`'signout'`) | `{ origin: 'this-tab' \| 'other-tab', userId?: string }` |
 | `SignIn` (`'signin'`) | `{ tokens, parsedTokens, origin?: 'other-tab', source?: 'federated-landing' }` (`source`: see [pkce-sign-in.md](pkce-sign-in.md)) |
 | `Error` (`'error'`) | `ErrorPayload`, below |
@@ -91,8 +91,9 @@ Two new events, and new fields on existing ones:
   storage, a superseded own request, a successor found after `error.token.blocked`).
 - `RefreshFailing.since` is the epoch ms of the episode's first transient failure;
   `RefreshRecovered.since` repeats it. `nextRetryAt` is the epoch ms of the shared pending retry.
-- `SessionExpired.reason` also keeps the legacy members `'token_invalid' | 'logged_out'` in its
-  type. The SDK never emits them.
+- `SessionExpired.reason` `'token_invalid'` is a failed session check in cookie or BFF mode (see
+  "Cookie and BFF modes"). Its type also keeps the legacy member `'logged_out'`, which the SDK never
+  emits.
 - `SignIn` with `origin: 'other-tab'` comes from an ended tab that finds a new session in storage
   (another tab signed in). A tab's own sign-in has no `origin`.
 
@@ -140,7 +141,8 @@ rejects because its pre-request refresh failed is reported once, with that call'
 6. A failing episode emits `RefreshFailing` at most once per tab, and `RefreshRecovered` at most
    once, only after its `RefreshFailing`, and only on a successful refresh or adoption. An episode
    that ends in `SessionExpired` or `SignOut` emits no `RefreshRecovered`.
-7. A tab emits at most one `SessionExpired` or `SignOut` per session. `logOut()` and `reset()`
+7. A tab emits at most one `SessionExpired` or `SignOut` per session, except that a session a
+   failed check ended can come back and end again (see "Cookie and BFF modes"). `logOut()` and `reset()`
    called after the session already ended still emit their one `SignOut{origin:'this-tab'}`.
 
 ### Which tab emits what
@@ -397,6 +399,14 @@ check on the answer's id token `sub`.
 - A transient failure no longer marks the session invalid. Only the end does (the last strike, or
   the successor timeout): then the session is marked invalid, the local id token and CSRF token
   are cleared, and `SessionExpired` follows.
+- The session check (on page load, and `restoreSession()`) that fails marks the session invalid,
+  clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. A network failure counts
+  too, so a recovery may follow. So does any answer of a BFF's `statusUrl` other than a 2xx with
+  `{ authenticated: true }`. It emits nothing when nobody was signed in or when the session was
+  invalid already (a reload after a failed check included). The stored ID token stays, for the refresh
+  that `getTokens(true)` tries. Until the session is valid again, `subscribe()` does not read that
+  token back into the cache. A later check that succeeds puts the claims back and emits
+  `SessionRestored` in cookie mode. So failure, success, failure can emit two `SessionExpired`.
 - The access cookie cannot be read, so there is no refresh before a call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
   more. Calls answered 401 while that refresh is pending share it. When the refresh fails or the
@@ -465,6 +475,15 @@ check on the answer's id token `sub`.
 15. (0.35.0) A JSON session with no refresh token stays signed in while its access token is
     stored. When that token is expired, `getTokens(true)` and `session({ doRefresh: true })`
     resolve `undefined` instead of the expired tokens.
+16. (0.56.0) Once `subscribe()` was called, every sign-in starts the expiry check, also one made after
+    a `subscribe()` while signed out. So `TokenCacheExpired{isExpired:true}` also fires for a session
+    with no refresh token, once per sign-in that expires.
+17. (0.56.0) A failed cookie or BFF session check emits `SessionExpired{token_invalid}` and clears the
+    cached claims. It used to change only `isAuthenticated()`.
+18. (0.56.0) `waitForPasswordlessSignIn()` keeps the PKCE verifier when a second factor is owed, so the
+    code that factor answers with is exchanged for a new token pair. It used to fail with
+    `PKCE_VERIFIER_MISSING`. Under an OIDC parent it also ends on a `form_post` answer, with
+    `{ status: 'signed-in', tokens: { form_post } }`. It used to poll until the challenge expired.
 
 **New**: `refreshCoordination`, `refreshStrikes`, `Passflow.dispose()`, the `RefreshFailing` and
 `RefreshRecovered` events, `PassflowRefreshError`, `RefreshErrorId`, `REFRESH_AUTH_FAILURE_IDS`,

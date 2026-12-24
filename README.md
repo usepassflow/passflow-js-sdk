@@ -73,8 +73,9 @@ tokens are deleted. Send the user to sign in from your `SessionExpired` handler.
   7. **The instance needs its app id** before `authRedirect()`; without one it rejects with `APP_ID_MISSING`.
 
   The `state` you pass to `authRedirect()` still comes back as `state` on `SignIn`, now in every app.
-- Fixed: a settings request that the browser itself cancelled, as Firefox does when the page is left, no longer
-  emits an `Error` event. The call still rejects. Timeouts, a missing network and server errors are reported as
+- Fixed: a request that the browser itself cancelled, as Firefox does when the page is left, no longer emits an
+  `Error` event. This covers calls such as the settings, passkeys and invitations, but not sign-in, 2FA or a
+  token refresh. The call still rejects. Timeouts, a missing network and server errors are reported as
   before. WebKit reports such a request as a missing network, so there the event can still come.
 - Added: `authRedirect({ prompt: 'create' })` opens the hosted login on its sign-up page. It replaces a link to
   `/web/signup` with a return address, which no longer leads back to the app: link to a page of your app that

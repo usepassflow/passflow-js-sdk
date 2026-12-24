@@ -73,12 +73,12 @@ sign-in emits one `SignIn`.
 - The sign-in removes tokens this app stored earlier under JSON delivery.
 
 Once a tab's session has ended, that tab stays signed out until it signs in or loads again, also when another
-tab has signed in since: `isAuthenticated()` is false and `getTokens()` resolves with `undefined`.
+tab has signed in since: `isAuthenticated()` is false and `getTokens()` resolves with `undefined`. SDK calls that
+need a session reject with 401 `error.api.request.token.invalid` and are not sent. `logOut()` still works.
 
 **Another user signs in in another tab.** The tabs of a browser share the cookies, so the first user's tabs end:
 one `SessionExpired` with reason `identity_changed` each, and `isAuthenticated()` is false. Show the sign-in
-form there. SDK calls made in such a tab before a new sign-in still go out with the new user's cookies. After a
-reload the tab is signed in as the new user.
+form there. After a reload the tab is signed in as the new user.
 
 **A page origin that is not listed.** When the server knows the origin but this app does not list it, the call
 rejects with 403 `error.api.origin.not.allowed` and nothing is stored. An origin the server does not trust at

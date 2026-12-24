@@ -366,6 +366,7 @@ export class Passflow {
         client.setHostedSession(hosted);
       } else {
         client.setRefreshHandler((request) => this.authService.refresh.ensureFresh(request));
+        client.setSessionEnded(() => this.authService.refresh.ended);
       }
     }
 

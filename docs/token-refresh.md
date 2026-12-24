@@ -424,8 +424,9 @@ check on the answer's id token `sub`.
   token and CSRF token are cleared, and `SessionExpired` follows. In cookie mode a successor timeout
   leaves both stored, because it ends this tab only and the other tabs and a reload still use them.
 - In cookie mode a tab whose session ended stays signed out until it signs in or loads again:
-  `isAuthenticated()` is false, `getTokens()` resolves `undefined`, and `restoreSession()` resolves
-  `false` with no request.
+  `isAuthenticated()` is false, `getTokens()` resolves `undefined`, `restoreSession()` resolves
+  `false` with no request, and every SDK call on the session but `logOut()` rejects with 401
+  `error.api.request.token.invalid` without being sent.
 - In cookie mode a tab that sees another user's ID token in storage, on a storage event or when it comes back
   to the foreground, ends with `SessionExpired{identity_changed, this-tab}` and deletes nothing. `logOut()` and `reset()` in a tab
   whose user is no longer the stored ID token's end only that tab: no request, no message, nothing deleted.

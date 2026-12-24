@@ -32,6 +32,7 @@ import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manag
 import type { Tokens } from '../types';
 import type { UpgradeChallenge } from '../upgrade/challenge';
 import { parseUpgradeChallenge } from '../upgrade/challenge';
+import { UpgradeErrorIds } from '../upgrade/errors';
 import { hasUpgradeTransactionMarker, markSentBy } from '../upgrade/markers';
 
 import {
@@ -405,6 +406,9 @@ export class AxiosClient {
   /** Set by `Passflow` (its refresh controller). Absent on a client built standalone. */
   private refreshHandler?: AxiosRefreshHandler;
 
+  /** Set by `Passflow`: whether the session ended in this tab, although the cookies may still be good. */
+  private sessionEnded?: () => boolean;
+
   /** Set by `Passflow` on its auth client. Absent elsewhere: no request is marked there. */
   private antiBotHandler?: AxiosAntiBotHandler;
 
@@ -497,6 +501,16 @@ export class AxiosClient {
       // Cookie mode handling. The stored mode, not the one this client loaded when it was built:
       // a sign-in on this page may have set it since.
       if (this.storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie) {
+        // The cookies may be another user's by now. The answer is the server's to a call without a session.
+        if (this.sessionEnded?.() && !isLogoutEndpoint(axiosConfig.url)) {
+          throw new PassflowError({
+            id: UpgradeErrorIds.tokenInvalid,
+            message: 'The session has ended in this tab. Sign in again.',
+            status: HttpStatuses.unauthorized,
+            location: withoutPathCredentials(axiosConfig.url ?? 'unknown'),
+            time: new Date().toISOString(),
+          });
+        }
         // Browser automatically sends HttpOnly cookies
         // Do NOT add Authorization header
         axiosConfig.withCredentials = true;
@@ -715,6 +729,14 @@ export class AxiosClient {
    */
   setRefreshHandler(handler: AxiosRefreshHandler | undefined): void {
     this.refreshHandler = handler;
+  }
+
+  /**
+   * Cookie mode only: while `ended` answers true, every call on the session but the logout rejects with 401
+   * `error.api.request.token.invalid` and is not sent. The browser would add the cookies to it.
+   */
+  setSessionEnded(ended: () => boolean): void {
+    this.sessionEnded = ended;
   }
 
   /**

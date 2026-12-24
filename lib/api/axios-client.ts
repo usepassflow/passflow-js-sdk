@@ -180,6 +180,13 @@ const forcedAntiBot = (e: AxiosError): AntiBotSettings | undefined => {
 const isNetworkFailure = (e: unknown): boolean =>
   axios.isAxiosError(e) && !e.response && (e.code === AxiosError.ERR_NETWORK || (!e.code && e.cause instanceof TypeError));
 
+/**
+ * The browser cancelled the request, as Firefox does with open requests when the page is left. axios gives a
+ * timeout the same code by default, so only the message tells the two apart.
+ */
+export const isCancelledByBrowser = (e: unknown): boolean =>
+  axios.isAxiosError(e) && e.code === AxiosError.ECONNABORTED && e.message === 'Request aborted';
+
 /** Statuses the API gateway answers with itself when the service behind it is down or too slow. */
 const GATEWAY_STATUSES = [502, 503, 504];
 

@@ -68,7 +68,7 @@ import {
   type UpgradeDomain,
   UserAPI,
 } from './api';
-import { type AxiosClient, type AxiosUpgradeHandler, sessionEndedError } from './api/axios-client';
+import { type AxiosClient, type AxiosUpgradeHandler, isCancelledByBrowser, sessionEndedError } from './api/axios-client';
 import { createRiskIds, type RiskIdProvider, type RiskIds } from './attack-protection/risk-ids';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
@@ -1686,6 +1686,8 @@ export class Passflow {
   }
 
   private handleError(error: unknown, operation: PassflowOperation, context: string): never {
+    // Not a failure to report: the page is being left. The caller still gets the rejection.
+    if (isCancelledByBrowser(error)) throw error;
     const errorPayload: OperationErrorPayload = {
       operation,
       message: error instanceof Error ? error.message : `${context} failed`,

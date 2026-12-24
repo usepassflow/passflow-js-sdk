@@ -219,8 +219,9 @@ Every rejection emits one `Error` event, with operation `enterprise.resolve` or 
 
 ## Cookie site
 
-The start answer sets a cookie the identity provider's callback needs. As with federated sign-in on
-a `human_only` app, the browser keeps it only when the page and the Passflow server share a site.
-See [anti-bot.md](anti-bot.md#federated-sign-in).
+The identity provider's callback needs a cookie. From the server release that adds cookie delivery
+on, the page behind `auth_url` sets it, so your page can be on any site. Go there in the same
+browser. On an older server the start answer sets it, and the browser keeps it only when the page
+and the Passflow server share a site. See [anti-bot.md](anti-bot.md#federated-sign-in).
 
 The user's new token pair is issued at the landing, as for any federated sign-in.

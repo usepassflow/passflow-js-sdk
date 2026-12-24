@@ -158,10 +158,13 @@ An `auth_url` that is not an http or https address is never followed: the start 
 cannot pass a forced challenge. So does `createEnterpriseAuthUrl`: use `enterpriseStart` there
 ([enterprise-sso.md](enterprise-sso.md)), a POST on every app. `enterpriseResolve` is not covered.
 
-The start answer sets a `SameSite=Lax` cookie the provider's callback needs. A browser keeps it only
-when the page and the Passflow server are on the same site, such as the hosted login page or a
-custom domain. An app on another site that starts federated sign-in itself on a `human_only` app
-can fail at the callback.
+The provider's callback needs a cookie. From the server release that adds cookie delivery on, the
+`auth_url` is a page of the Passflow server that sets it and goes on to the provider, so the app's
+page can be on any site.
+
+On an older server the start answer itself sets the cookie. A browser keeps it only when the page and
+the Passflow server are on the same site, such as the hosted login page or a custom domain. An app on
+another site that starts federated sign-in itself on a `human_only` app can fail at the callback.
 
 ## Agent tools
 

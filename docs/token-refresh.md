@@ -1,6 +1,6 @@
 # Token refresh
 
-How `@passflow/core` refreshes tokens, from 0.21.0 on: one refresh per browser across tabs, a
+How `@passflow/core` refreshes tokens, from 0.21.0 on: one refresh at a time across tabs, a
 compare-and-set save, failure classification, one shared retry schedule, and a fixed event
 sequence per tab.
 
@@ -332,8 +332,12 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
 
 ## Cross-tab protocol (coordinated mode)
 
-1. **One request per browser.** When several tabs need a refresh at once, one request is sent and
-   every tab ends on the same tokens.
+1. **One request at a time.** Tabs do not refresh at the same time: each sends its request under the
+   lock, and the next tab gets the lock only after the answer has arrived. The one exception is a stuck
+   holder (point 3). Usually one request serves every tab. A second tab may still send one of its own
+   afterwards: in cookie and BFF modes when it gets the lock before the first tab's message arrives,
+   or when its own call is answered 401 only after that refresh. It is an ordinary refresh with the new
+   cookie, so it does not reuse a spent refresh token.
 2. **Storage first.** A tab granted the lock reads storage before sending. If storage already
    holds newer tokens of the same user, it adopts them, broadcasts them and sends nothing.
 3. **Stuck holder.** The holder heartbeats every 5 s. After 20 s of silence one waiter takes

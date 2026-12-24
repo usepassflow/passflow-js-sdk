@@ -13,6 +13,11 @@ export const ANTI_BOT_HEADER_KEY = 'X-Passflow-Anti-Bot';
 export const AGENT_TOOL_HEADER_KEY = 'X-Passflow-Agent-Tool';
 /** A device-key proof (compact JWS) on sign-in and refresh requests, with `PassflowConfig.deviceKey`. */
 export const DEVICE_PROOF_HEADER_KEY = 'X-Passflow-Device-Proof';
+/**
+ * Session calls with cookies send `1`: the server refuses them without the header and reads only that
+ * it is there. The device verification page sends its own CSRF token in it.
+ */
+export const CSRF_HEADER_KEY = 'X-Passflow-CSRF';
 /** The Fingerprint agent's `event_id` on `signIn` and `signUp`, when the app has Fingerprint on. */
 export const FINGERPRINT_EVENT_HEADER_KEY = 'X-Passflow-Fingerprint-Event';
 /** The Stytch telemetry id on `signIn` and `signUp`, when the app has Stytch on. */

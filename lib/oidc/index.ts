@@ -7,6 +7,7 @@ export {
 } from './authorize';
 export {
   confidentialClientMessage,
+  hostedSignInOfCookieApp,
   INVALID_CLIENT_MESSAGE,
   type OidcErrorCode,
   PassflowOidcError,

@@ -61,7 +61,7 @@ describe('setAppId() while a request for the previous app is unanswered', () => 
     seedCookieSession('app-a');
     vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
     const answer = held<unknown>();
-    const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshToken').mockReturnValue(answer.promise as never);
+    const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshByCookie').mockReturnValue(answer.promise as never);
     const instance = new Passflow({ ...TEST_CONFIG, appId: 'app-a', refreshCoordination: 'none' });
     sdk = instance;
     await settle();
@@ -145,7 +145,7 @@ describe('setAppId() while a request for the previous app is unanswered', () => 
     seedCookieSession('app-a');
     vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
     const answer = held<unknown>();
-    const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshToken').mockReturnValue(answer.promise as never);
+    const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshByCookie').mockReturnValue(answer.promise as never);
     const instance = new Passflow({ ...TEST_CONFIG, appId: 'app-a', refreshCoordination: 'none' });
     sdk = instance;
     await settle();

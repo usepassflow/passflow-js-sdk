@@ -46,6 +46,7 @@ import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore, unsu
 import {
   confidentialClientMessage,
   forgetOidcSlot,
+  hostedSignInOfCookieApp,
   normaliseUrl,
   PassflowOidcError,
   readOidcSlot,
@@ -62,7 +63,8 @@ import {
   PopupClosedError,
   webAdapter,
 } from '../platform';
-import { engineErrorId } from '../refresh/classify';
+import { engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '../refresh/classify';
+import { PRE_REQUEST_REFRESH_WINDOW_S } from '../refresh/constants';
 import {
   createRefreshController,
   type RefreshController,
@@ -370,8 +372,10 @@ export class AuthService {
     this.setBffModeIfConfigured();
     tokenCacheService.attachSessionCheck?.(
       () =>
-        (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) &&
-        this.tokenDeliveryManager.isSessionInvalid(),
+        ((this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) &&
+          this.tokenDeliveryManager.isSessionInvalid()) ||
+        // The stored mode: this tab's own sign-out reset the one in memory. `refresh` is not built yet at construction.
+        (!!this.refresh?.ended && storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie),
     );
 
     // The controller reads the identity from the cache or storage now. It subscribes to nothing
@@ -414,11 +418,12 @@ export class AuthService {
 
   /**
    * Whether the app is known to be in Simple mode (`pkce_enabled === false`), the only mode in
-   * which tokens are accepted from a URL. An unknown mode (no app id, a failed read) is not.
+   * which tokens are accepted from a URL. A cookie app never is: its tokens stay out of the page. An unknown mode (no app id, a failed read) is not.
    */
   private async isSimpleModeApp(): Promise<boolean> {
     try {
-      return (await this.readAppSettings?.())?.pkce_enabled === false;
+      const settings = await this.readAppSettings?.();
+      return settings?.pkce_enabled === false && !this.deliversByCookie(settings);
     } catch {
       return false;
     }
@@ -487,6 +492,8 @@ export class AuthService {
     if (!this.tokenDeliveryManager.isCookieMode()) {
       return false; // Only applicable to cookie mode
     }
+    // A tab whose session ended stays signed out until a new sign-in, whoever the cookies belong to now.
+    if (this.refresh.ended) return false;
 
     try {
       // The HttpOnly cookies go with the request. A valid session answers with the user; a 2xx
@@ -497,11 +504,29 @@ export class AuthService {
         this.failRestoredSession(true);
         return false;
       }
+      const idToken = this.storageManager.getIdToken();
+      // Not the stored user's session, or no stored user to compare with: the stored one is over.
+      if (!idToken || parseToken(idToken).sub !== user.id) {
+        this.storageManager.clearIdToken();
+        this.failRestoredSession(true);
+        return false;
+      }
       this.confirmRestoredSession();
       this.subscribeStore.notify(PassflowEvent.SessionRestored, user);
       return true;
     } catch (error) {
-      if (!superseded()) this.failRestoredSession(httpStatusOf(error) === HttpStatuses.unauthorized);
+      if (superseded()) return false;
+      if (engineErrorId(error) === ORIGIN_NOT_ALLOWED_ID) {
+        // The app's setup is wrong; the answer says nothing about the session.
+        notifyError(this.subscribeStore, {
+          operation: 'session.check',
+          message: error instanceof Error ? error.message : 'Session check failed',
+          code: ORIGIN_NOT_ALLOWED_ID,
+          originalError: error,
+        });
+        return false;
+      }
+      this.failRestoredSession(httpStatusOf(error) === HttpStatuses.unauthorized);
       return false;
     }
   }
@@ -548,8 +573,25 @@ export class AuthService {
    */
   private async processAuthResponse(response: PassflowAuthorizationResponse, scopes: string[]): Promise<boolean> {
     const completed = await this.applyAuthResponse(response, scopes, { replace: true });
-    if (!this.hostedSession) this.refresh.sessionStarted();
+    if (completed && !this.hostedSession) this.refresh.sessionStarted();
+    // This session did not come from the hosted login, so its sign-out does not go there.
+    if (completed && this.deliversByCookie(response)) this.storageManager.clearHostedSignIn();
     return completed;
+  }
+
+  /** `processAuthResponse` where no step can be owed any more: an answer that completes no sign-in rejects. */
+  private async completeAuthResponse(response: PassflowAuthorizationResponse, scopes: string[]): Promise<boolean> {
+    const completed = await this.processAuthResponse(response, scopes);
+    if (!completed && !this.hostedSession) throw new Error('Sign-in failed. Try again later.');
+    return completed;
+  }
+
+  /**
+   * Whether a sign-in answer, or the app's settings, say that the tokens travel in the app's own
+   * HttpOnly cookies. Never with `tokenExchange` or `hostedSession: true`, which hold them elsewhere.
+   */
+  deliversByCookie(source: { token_delivery?: string } | undefined): boolean {
+    return source?.token_delivery === 'cookie' && !this.tokenExchangeConfig?.enabled && !this.hostedSession;
   }
 
   /**
@@ -562,14 +604,21 @@ export class AuthService {
    * With `hostedSession: true` it stores nothing: `hosted_session` completes the sign-in once the
    * session has been read, and a failed read rejects.
    *
-   * @returns whether the answer completed a sign-in. False only with `hostedSession: true`, for an
-   * answer that sends the browser on (`redirect_url`, `form_post`): the caller then emits no event
+   * @returns whether the answer completed a sign-in; when false the caller emits no event. False with
+   * `hostedSession: true` for an answer that sends the browser on (`redirect_url`, `form_post`), and
+   * with cookie delivery for one that set no cookies: a step is still owed, and nothing is stored
    */
   private async applyAuthResponse(
     response: PassflowAuthorizationResponse,
     scopes: string[],
     options?: { replace: boolean },
   ): Promise<boolean> {
+    const byCookie = this.deliversByCookie(response);
+    if (byCookie) {
+      // Callers hand this object on, so page code never gets a token the cookies hold.
+      delete response.access_token;
+      delete response.refresh_token;
+    }
     if (response.code && !response.access_token) {
       throw new Error('A PKCE authorization code was not exchanged, so there are no tokens to apply');
     }
@@ -582,6 +631,7 @@ export class AuthService {
     if (this.issuedForAnotherApp(response)) {
       throw new Error('The tokens were issued for another app than the current app id, so they are not applied');
     }
+    if (byCookie && response.cookies?.length === 0) return false;
 
     // BFF mode overrides server-returned delivery mode
     if (this.tokenExchangeConfig?.enabled) {
@@ -589,6 +639,12 @@ export class AuthService {
     } else if ('token_delivery' in response && response.token_delivery) {
       // Detect and update delivery mode from server
       this.tokenDeliveryManager.setMode(response.token_delivery as TokenDeliveryMode);
+    }
+
+    // Always replaced: an end left from the answer before would start a refresh before every backend call.
+    if (this.tokenDeliveryManager.isCookieMode()) {
+      const { expires_in } = response;
+      this.storageManager.setAccessEnd(typeof expires_in === 'number' ? Date.now() + expires_in * 1000 : undefined);
     }
 
     // Mark session as valid after successful auth
@@ -617,7 +673,7 @@ export class AuthService {
       this.tokenCacheService.setTokensCache(merged);
     }
 
-    // Store CSRF token if present (cookie mode)
+    // Sent with no request: a change of it tells a waiting refresh that another tab renewed the session.
     if (response.csrf_token) {
       this.storageManager.setCsrfToken(response.csrf_token);
     }
@@ -927,7 +983,7 @@ export class AuthService {
       throw new Error(VERIFIER_GONE_MESSAGE);
     }
     const tokens = await this.authApi.pkceExchange(code, pending.verifier);
-    await this.processAuthResponse(tokens, pending.scopes ?? this.scopes);
+    await this.completeAuthResponse(tokens, pending.scopes ?? this.scopes);
     return tokens;
   }
 
@@ -941,7 +997,7 @@ export class AuthService {
     if (!this.hostedSession && !response.access_token && !response.id_token && !response.token_delivery) {
       return;
     }
-    await this.processAuthResponse(response, response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes);
+    await this.completeAuthResponse(response, response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes);
   }
 
   /**
@@ -975,8 +1031,7 @@ export class AuthService {
         access_token: tokens.access_token,
         refresh_token: tokens.refresh_token,
         id_token: tokens.id_token,
-        // expires_in is returned by the server but not typed in the SDK
-        expires_in: (tokens as Record<string, unknown>).expires_in,
+        expires_in: tokens.expires_in,
       }),
     });
 
@@ -1380,7 +1435,7 @@ export class AuthService {
         this.forgetPendingPasswordless();
         return { status: 'second-factor-required' };
       }
-      const completed = await this.processAuthResponse(tokens, record.scopes);
+      const completed = await this.completeAuthResponse(tokens, record.scopes);
       this.forgetPendingPasswordless();
       if (!completed) return { status: 'signed-in', tokens };
       this.subscribeStore.notify(PassflowEvent.SignIn, {
@@ -1517,6 +1572,10 @@ export class AuthService {
    * `signed-out` to the other tabs, calls the logout API with the NEWEST stored refresh token (best
    * effort), then deletes the stored tokens, id token and CSRF token and clears the token cache.
    *
+   * In cookie mode only the server can clear the cookies, so the logout request goes first: when it
+   * fails this rejects, no other tab is told and nothing local is deleted. `requestSent`: the server
+   * has cleared them already, so no request is sent.
+   *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
    * @param postLogoutRedirectUri - sent as `post_logout_redirect_uri` in the logout request. After a
@@ -1524,18 +1583,26 @@ export class AuthService {
    * @returns the `sub` of the session that ended, when known, and the SAML identity provider's
    * logout address when the logout answer carried one
    */
-  async logOut(postLogoutRedirectUri?: string): Promise<{ userId?: string; samlLogoutUrl?: string }> {
+  async logOut(
+    postLogoutRedirectUri?: string,
+    { requestSent = false }: { requestSent?: boolean } = {},
+  ): Promise<{ userId?: string; samlLogoutUrl?: string }> {
     const userId = this.refresh.identity();
     let samlLogoutUrl: string | undefined;
     // Read before clearLocalSession deletes the hosted sign-in record.
     const returnTo = postLogoutRedirectUri ?? this.storageManager.getHostedSignIn();
-    await this.refresh.signOut(async (newest) => {
-      samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
+    const cookieMode = this.refreshMode() === 'cookie';
+    const endCookieSession = async () => {
+      samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
+    };
+    const cleanup = async (newest?: string) => {
+      if (!cookieMode) samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();
       this.clearLocalSession();
-    });
+    };
+    await this.refresh.signOut(cleanup, cookieMode && !requestSent ? endCookieSession : undefined);
     return { userId, samlLogoutUrl };
   }
 
@@ -1561,15 +1628,31 @@ export class AuthService {
    * `id_token_hint` the server ends it at once and redirects to `post_logout_redirect_uri`, which
    * must match one of the app's registered redirect URLs: by default the address the hosted
    * sign-in landed on. Read before `logOut()`, which deletes what it is built from.
+   *
+   * The hosted login is on the ID token's issuer. A cookie app's `url` can be another host, so in
+   * cookie mode the address comes from the token, and without a readable one there is none.
    */
   hostedEndSessionUrl(postLogoutRedirectUri?: string): string | undefined {
     const landedOn = this.storageManager.getHostedSignIn();
     if (!landedOn) return undefined;
+    const base = this.refreshMode() === 'cookie' ? this.idTokenIssuer() : this.url;
+    if (!base) return undefined;
     const params: Record<string, string> = { post_logout_redirect_uri: postLogoutRedirectUri ?? landedOn };
     if (this.appId) params.client_id = this.appId;
     const idToken = this.storageManager.getToken(TokenType.id_token) ?? this.storageManager.getIdToken();
     if (idToken) params.id_token_hint = idToken;
-    return `${this.url.replace(/\/+$/, '')}/oidc/end_session?${new URLSearchParams(params)}`;
+    return `${base.replace(/\/+$/, '')}/oidc/end_session?${new URLSearchParams(params)}`;
+  }
+
+  /** The `iss` of the stored cookie-mode ID token, when it is an http or https URL. */
+  private idTokenIssuer(): string | undefined {
+    const idToken = this.storageManager.getIdToken();
+    if (!idToken) return undefined;
+    try {
+      return httpAddress(parseToken(idToken).iss);
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -1593,8 +1676,7 @@ export class AuthService {
       }
       return undefined;
     }
-    // Regular mode: cookie mode sends no token (the server reads the HttpOnly cookie); JSON mode
-    // sends the newest stored refresh token, read under the lock.
+    // JSON mode, or BFF with no `logoutUrl`: the newest stored refresh token, read under the lock.
     const refreshToken = newestRefreshToken ?? this.storageManager.getToken(TokenType.refresh_token);
     const deviceId = this.storageManager.getDeviceId();
     try {
@@ -1694,6 +1776,8 @@ export class AuthService {
       switch (event) {
         case 'refresh': {
           const { tokens, source } = payload as RefreshEventMap['refresh'];
+          // Another tab renewed the cookies this tab shares.
+          if (source === 'adopted' && this.refreshMode() === 'cookie') this.tokenDeliveryManager.setSessionValid();
           store.notify(PassflowEvent.Refresh, { tokens, parsedTokens: this.tokenCacheService.getParsedTokens(), source });
           return;
         }
@@ -1734,7 +1818,7 @@ export class AuthService {
    * §3.2): the controller decides what an answer or a failure means.
    *
    * - JSON: `AuthAPI.refreshToken(stored refresh token, stored scopes, stored access token[, upgrade])`.
-   * - Cookie: `AuthAPI.refreshToken('', scopes[, undefined, upgrade])`; the server reads the HttpOnly cookie.
+   * - Cookie: `AuthAPI.refreshByCookie([upgrade])`; the server reads the HttpOnly cookie.
    * - BFF: `POST tokenExchange.refreshUrl`. A non-OK answer becomes a `PassflowError` (status, and
    *   the body's `error.id` or `error.http.<status>`), so it is classified like any other answer.
    */
@@ -1745,11 +1829,7 @@ export class AuthService {
         const mode = this.refreshMode();
         if (mode === 'bff') return await this.sendBffRefresh();
         if (this.deviceKey) return await this.sendDeviceKeyRefresh(this.deviceKey, mode, tokens, upgrade);
-        if (mode === 'cookie') {
-          return upgrade
-            ? await this.authApi.refreshToken('', this.scopes, undefined, upgrade)
-            : await this.authApi.refreshToken('', this.scopes);
-        }
+        if (mode === 'cookie') return await this.authApi.refreshByCookie(upgrade);
         // The `upgrade` argument is passed only when there is one, rather than as an explicit
         // `undefined`: the ordinary refresh call stays byte-identical to what it was before step-up.
         const refresh = tokens?.refresh_token ?? '';
@@ -1773,11 +1853,13 @@ export class AuthService {
         response.scopes = this.scopes;
         await this.applyAuthResponse(response, this.scopes);
       },
-      invalidate: () => {
+      invalidate: (keepShared) => {
         // The end of a cookie/BFF session (last strike, successor timeout): §2.11.
         this.tokenDeliveryManager.setSessionInvalid();
+        if (keepShared) return;
         this.storageManager.clearIdToken();
         this.storageManager.clearCsrfToken();
+        this.storageManager.setAccessEnd(undefined);
       },
       assertPin: (pin) => this.assertSessionPin(pin),
       opaqueMarker: () => {
@@ -1803,9 +1885,7 @@ export class AuthService {
     tokens: Tokens | undefined,
     upgrade: UpgradeRefreshField | undefined,
   ): Promise<PassflowAuthorizationResponse> {
-    const refresh = mode === 'json' ? (tokens?.refresh_token ?? '') : '';
-    const scopes = mode === 'json' ? (tokens?.scopes ?? this.scopes) : this.scopes;
-    const access = mode === 'json' ? tokens?.access_token : undefined;
+    const refresh = tokens?.refresh_token ?? '';
     let device: RefreshDeviceArg = {};
     if (deviceKey.supported) {
       try {
@@ -1828,7 +1908,8 @@ export class AuthService {
       }
     }
     try {
-      return await this.authApi.refreshToken(refresh, scopes, access, upgrade, device);
+      if (mode === 'cookie') return await this.authApi.refreshByCookie(upgrade, device);
+      return await this.authApi.refreshToken(refresh, tokens?.scopes ?? this.scopes, tokens?.access_token, upgrade, device);
     } catch (error) {
       if (isDeviceErrorId(engineErrorId(error))) await deviceKey.clear().catch(() => undefined);
       throw error;
@@ -2171,7 +2252,11 @@ export class AuthService {
         return responseAuthenticateComplete;
       }
 
-      if (this.hostedSession || 'access_token' in responseAuthenticateComplete) {
+      if (
+        this.hostedSession ||
+        'access_token' in responseAuthenticateComplete ||
+        this.deliversByCookie(responseAuthenticateComplete)
+      ) {
         if (!(await this.processAuthResponse(responseAuthenticateComplete, payload.scopes)))
           return responseAuthenticateComplete;
         this.subscribeStore.notify(PassflowEvent.SignIn, {
@@ -2285,7 +2370,11 @@ export class AuthService {
         return responseAuthenticateComplete;
       }
 
-      if (this.hostedSession || 'access_token' in responseAuthenticateComplete) {
+      if (
+        this.hostedSession ||
+        'access_token' in responseAuthenticateComplete ||
+        this.deliversByCookie(responseAuthenticateComplete)
+      ) {
         if (!(await this.processAuthResponse(responseAuthenticateComplete, scopes))) return responseAuthenticateComplete;
         this.subscribeStore.notify(PassflowEvent.SignIn, {
           tokens: responseAuthenticateComplete,
@@ -2643,7 +2732,7 @@ export class AuthService {
         await verifyUrlTokens(this.url, this.appId, tokensData);
       }
 
-      await this.processAuthResponse(tokensData, sscopes);
+      await this.completeAuthResponse(tokensData, sscopes);
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens: tokensData,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2825,6 +2914,7 @@ export class AuthService {
    * (`pkce_enabled` true): `/oidc/authorize` with PKCE, `state` generated here, and `redirect_uri`
    * = `redirectUrl` or this page's origin and pathname. `acrValues` and `maxAge` are sent as
    * `acr_values` and `max_age` in SDK mode only; Simple mode refuses them (`STEP_UP_NEEDS_PKCE`).
+   * An app that delivers its tokens in cookies is refused (`COOKIE_DELIVERY_NOT_SUPPORTED`).
    *
    * Every failure is one `Error` with operation `auth-redirect` and a rejection; nothing navigates.
    */
@@ -2847,6 +2937,7 @@ export class AuthService {
       }
 
       const settings = await this.readAppSettings?.();
+      if (this.deliversByCookie(settings)) return hostedSignInOfCookieApp();
       if (settings?.pkce_enabled !== true) {
         if (acrValues !== undefined || maxAge !== undefined) {
           throw new PassflowOidcError(
@@ -2963,6 +3054,8 @@ export class AuthService {
     if (this.hostedSession) return this.hostedSession.state.status === 'signed-in';
     try {
       if (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) {
+        // The stored ID token can be another tab's newer session.
+        if (this.tokenDeliveryManager.isCookieMode() && this.refresh.ended) return false;
         // Cookie/BFF mode: Check for ID token presence + session validity
         const hasIdToken = !!parsedTokens?.id_token || !!this.storageManager.getIdToken();
         const sessionValid = this.tokenDeliveryManager.isSessionValid();
@@ -3041,6 +3134,19 @@ export class AuthService {
   }
 
   /**
+   * Before a call to the app's own backend in cookie mode: refreshes when the session is marked
+   * invalid or the access cookie ends within 30 s. Never rejects and never waits for a scheduled
+   * retry: after a failed refresh the cookie may still be good, and the controller has reported it.
+   */
+  async ensureCookieAccess(): Promise<void> {
+    if (!this.storageManager.getIdToken()) return;
+    const end = this.storageManager.getAccessEnd();
+    const ending = end !== undefined && end - Date.now() < PRE_REQUEST_REFRESH_WINDOW_S * 1000;
+    if (!ending && !this.tokenDeliveryManager.isSessionInvalid()) return;
+    await this.refresh.ensureFresh({ trigger: 'pre-request', allowStale: true }).catch(() => undefined);
+  }
+
+  /**
    * Get tokens and refresh if needed
    * Cookie/BFF mode: Returns ID token only (access/refresh in HttpOnly cookies)
    * JSON mode: Returns all tokens from localStorage
@@ -3049,6 +3155,7 @@ export class AuthService {
     try {
       // Cookie/BFF mode: Server manages access/refresh tokens in HttpOnly cookies
       if (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) {
+        if (this.tokenDeliveryManager.isCookieMode() && this.refresh.ended) return undefined;
         const tokens = this.storageManager.getTokens();
         // In cookie/BFF mode, we only have ID token in localStorage
         if (!tokens?.id_token) return undefined;

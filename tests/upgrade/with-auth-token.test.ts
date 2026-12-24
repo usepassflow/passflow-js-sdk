@@ -1,5 +1,5 @@
 import axios, { type AxiosAdapter, AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AuthAPI, PassflowError } from '../../lib/api';
 import { UpgradeAPI } from '../../lib/api/upgrade';
 import { Passflow } from '../../lib/passflow';
@@ -12,6 +12,15 @@ import { challengeHeader, challengeResponse } from './fetch-fixtures';
 const EXPIRED = 1_600_000_000;
 const FUTURE = 4_102_444_800;
 let issued = 0;
+let base: HTMLBaseElement;
+
+beforeAll(() => {
+  base = document.createElement('base');
+  base.href = window.location.origin + '/';
+  document.head.prepend(base);
+});
+
+afterAll(() => base.remove());
 
 const pairOf = (iat: number, fresh = true): Tokens => {
   issued += 1;
@@ -29,9 +38,9 @@ describe('withAuth(fetch) attaches the access token to allowed origins only', ()
   let answers: Response[];
   const own = () => window.location.origin;
 
-  /** What the network sees: a browser resolves a relative URL against the page. */
+  /** What the network sees: a browser resolves a relative URL against the document base. */
   const toRequest = (input: RequestInfo | URL, init?: RequestInit) =>
-    input instanceof Request ? new Request(input, init) : new Request(new URL(String(input), own()), init);
+    input instanceof Request ? new Request(input, init) : new Request(new URL(String(input), document.baseURI), init);
 
   const recordingFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = toRequest(input, init);

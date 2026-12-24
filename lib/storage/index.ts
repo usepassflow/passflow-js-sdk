@@ -89,6 +89,10 @@ export class StorageManager {
     return this.appKey(`${this.STORAGE_PREFIX}refresh_challenge`);
   }
 
+  private accessEndKey(): string {
+    return this.appKey(`${this.STORAGE_PREFIX}access_end`);
+  }
+
   private deliveryModeKey(): string {
     return this.appKey(`${this.STORAGE_PREFIX}delivery_mode`);
   }
@@ -175,12 +179,19 @@ export class StorageManager {
    * A token or scope list that `tokens` does not name stays stored, as a refresh answer needs. With
    * `replace` (a new session) it is removed instead, so nothing of the previous session is left
    * beside the new one: in JSON mode when the answer has an access token, in cookie/BFF mode the ID
-   * token. Another app's tokens always stay, and so do its scopes when only its session is stored.
+   * token, and in cookie mode the JSON tokens too. Another app's tokens always stay, and so do its
+   * scopes when only its session is stored.
    */
   saveTokens(tokens: Tokens, deliveryMode?: TokenDeliveryMode, options?: { replace?: boolean }): void {
     const { id_token, access_token, refresh_token, scopes } = tokens;
 
     if (deliveryMode === TokenDeliveryMode.Cookie || deliveryMode === TokenDeliveryMode.BFF) {
+      if (options?.replace && deliveryMode === TokenDeliveryMode.Cookie) {
+        // Before the ID token is saved: with a storage prefix and no app id both can have the same key.
+        for (const type of [TokenType.access_token, TokenType.refresh_token, TokenType.id_token]) {
+          this.removeOwnToken(this.getKeyForTokenType(type));
+        }
+      }
       // Cookie/BFF mode: ONLY save ID token (access/refresh in HttpOnly cookies)
       if (id_token) {
         this.storage.setItem(this.idTokenKey(), id_token);
@@ -280,6 +291,12 @@ export class StorageManager {
     this.clearDeliveryMode();
     this.clearCsrfToken();
     this.clearRefreshChallenge();
+    this.setAccessEnd(undefined);
+    this.clearHostedSignIn();
+  }
+
+  /** Removes the hosted sign-in record, unless another app wrote it. */
+  clearHostedSignIn(): void {
     if (!this.appId || this.getHostedSignIn() !== undefined || !this.storage.getItem(this.hostedSignInKey())) {
       this.storage.removeItem(this.hostedSignInKey());
     }
@@ -481,6 +498,25 @@ export class StorageManager {
   clearRefreshChallenge(): void {
     try {
       this.storage.removeItem(this.refreshChallengeKey());
+    } catch (_error) {
+      // Silently ignore storage errors
+    }
+  }
+
+  /** When the access cookie ends (epoch ms), if the server said so: page code cannot read the cookie itself. */
+  getAccessEnd(): number | undefined {
+    try {
+      return Number(this.storage.getItem(this.accessEndKey())) || undefined;
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  /** `undefined` removes the stored end. */
+  setAccessEnd(end: number | undefined): void {
+    try {
+      if (end === undefined) this.storage.removeItem(this.accessEndKey());
+      else this.storage.setItem(this.accessEndKey(), String(end));
     } catch (_error) {
       // Silently ignore storage errors
     }

@@ -173,14 +173,17 @@ describe('joinInvitation through Passflow', () => {
     });
   });
 
-  test('in cookie mode only the ID token is stored and the answer is cached', async () => {
+  test('in cookie mode only the ID token is stored and cached', async () => {
     const passflow = newPassflow(false);
     stubJoin(passflow, { ...JOIN_ANSWER, token_delivery: TokenDeliveryMode.Cookie });
 
     await passflow.joinInvitation(INVITE_TOKEN, SCOPES);
 
     expect(storedTokens(passflow)).toEqual({ id_token: NEW_ID });
-    expect(passflow.getCachedTokens()).toMatchObject({ id_token: NEW_ID, access_token: NEW_ACCESS });
+    const cached = passflow.getCachedTokens();
+    expect(cached).toMatchObject({ id_token: NEW_ID });
+    expect(cached?.access_token).toBeUndefined();
+    expect(cached?.refresh_token).toBeUndefined();
     expect(passflow.getMembership()?.tenants[0]?.tenant.id).toBe('t2');
   });
 

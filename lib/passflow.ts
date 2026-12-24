@@ -123,6 +123,7 @@ import {
   UpgradeSessionChangedError,
   type WithAuthOptions,
 } from './upgrade';
+import { COOKIE_SESSION } from './upgrade/attach-token';
 import { isValidJWTFormat, sanitizeErrorMessage } from './utils/validation';
 
 /** The bar an `acr` value states, or undefined when there is none. */
@@ -427,6 +428,10 @@ export class Passflow {
         onSessionChange: (listener) => this.subscribeToSessionChange(listener),
         // A refresh that fails leaves the expired token in storage; that one is never sent.
         readAccessToken: async () => {
+          if (this.getDeliveryMode() === TokenDeliveryMode.Cookie) {
+            await this.authService.ensureCookieAccess();
+            return this.isAuthenticated() ? COOKIE_SESSION : undefined;
+          }
           const token = (await this.getTokens(true))?.access_token;
           return token && !isTokenExpired(parseToken(token)) ? token : undefined;
         },
@@ -528,6 +533,10 @@ export class Passflow {
    * it has expired. Any other origin, a request with its own header, and a request with no
    * signed-in user go out as given.
    *
+   * In a cookie app the same requests go with credentials and `X-Passflow-CSRF: 1` instead of a
+   * token, unless they set their own. The session is refreshed first when the access cookie is about
+   * to end; when that fails and the session goes on, the request is sent anyway.
+   *
    * With `hostedSession: true` it adds no token: a request for the Passflow server's own origin goes
    * with the session cookie and its headers, any other goes out as given, and `origins` is not read.
    * A 401 that says the session is gone turns `hostedSession.state` to `signed-out`.
@@ -565,7 +574,8 @@ export class Passflow {
    * It also adds a request interceptor with `withAuth`'s rule: a request for the
    * page's own origin or one in `options.origins` (exact scheme, host and port,
    * `baseURL` joined as axios does) that has no `Authorization` header gets
-   * `Bearer <access token>`. The disposer removes both interceptors.
+   * `Bearer <access token>`, or credentials and `X-Passflow-CSRF: 1` in a cookie app. The disposer
+   * removes both interceptors.
    *
    * The parameter is typed structurally — duck-typed on
    * `interceptors.response.use` — so this package's axios version is not a
@@ -607,14 +617,17 @@ export class Passflow {
 
   /**
    * The assurance bar the session currently holds, read from the `acr` claim of
-   * the stored access token.
+   * the stored access token, or of the ID token in cookie mode, which keeps no access token.
    *
    * The server scores `acr` and is the only authority; this is the client-side
    * read of what it last said, and it is what lets an `insufficient` outcome
    * report a real `obtained` bar instead of the bar the ceremony was ranked for.
    */
   private readAssuranceBar(): AssuranceBar | undefined {
-    const token = this.storageManager.getToken(TokenType.access_token);
+    const token =
+      this.getDeliveryMode() === TokenDeliveryMode.Cookie
+        ? this.storageManager.getIdToken()
+        : this.storageManager.getToken(TokenType.access_token);
     if (!token) {
       return undefined;
     }
@@ -1024,7 +1037,7 @@ export class Passflow {
       this.readAppSettings()
         .catch(() => undefined)
         .then((settings) => {
-          if (settings?.pkce_enabled !== false) throw tokensInUrlNotAllowed();
+          if (settings?.pkce_enabled !== false || this.authService.deliversByCookie(settings)) throw tokensInUrlNotAllowed();
           return verifyUrlTokens(this.url, this.appId, tokens);
         })
         .then(() => {
@@ -1694,6 +1707,12 @@ export class Passflow {
    * Without the option, or without a `samlLogoutUrl`, a hosted sign-in still goes to
    * `/oidc/end_session`.
    *
+   * In a cookie app only the server can end the session, so a failed logout request rejects with one
+   * `Error`, no `SignOut`, and nothing local is cleared. A repeat is safe. After a 403
+   * `error.api.origin.not.allowed` it gets the same answer until the app's `origins` list the page.
+   * Without `followSamlLogout` the identity provider's own session stays open; the app's cookies are
+   * gone already.
+   *
    * @param options.postLogoutRedirectUri - where to return after a hosted sign-out; must match one
    * of the app's registered redirect URLs. It is also sent in the logout request, and after a SAML
    * single logout the server returns the browser there (Passflow server v0.137.1 or later; older
@@ -1717,11 +1736,19 @@ export class Passflow {
    * ```
    */
   async logOut(options: LogOutOptions = {}): Promise<LogOutResult> {
+    return await this.endSession(options);
+  }
+
+  /** `logOut()`. `requestSent`: the server has already ended the session and cleared the app's cookies. */
+  private async endSession(options: LogOutOptions, requestSent = false): Promise<LogOutResult> {
     if (this.hosted) throw unsupported('logOut');
     try {
       const endSessionUrl = this.authService.hostedEndSessionUrl(options.postLogoutRedirectUri);
       // Under the refresh lock: logs out the newest token, deletes storage, clears the cache.
-      const { userId, samlLogoutUrl } = await this.authService.logOut(options.postLogoutRedirectUri);
+      const { userId, samlLogoutUrl } = await this.authService.logOut(
+        options.postLogoutRedirectUri,
+        ...(requestSent ? [{ requestSent }] : []),
+      );
       const leaveTo = options.followSamlLogout && samlLogoutUrl ? samlLogoutUrl : endSessionUrl;
       try {
         this.twoFactorService.clearPartialAuthState();
@@ -1887,6 +1914,9 @@ export class Passflow {
 
   /**
    * Reset the SDK state by clearing all tokens and optionally throwing an error.
+   *
+   * It sends no request. In a cookie app use `logOut()`: `reset()` leaves the cookies, and a later
+   * `logOut()` then no longer clears them either.
    *
    * @param error - Optional error message to throw after reset
    * @throws {Error} If error message is provided
@@ -2357,7 +2387,8 @@ export class Passflow {
    * The tokens replace the stored session: in JSON mode a refresh token, ID token or scope list
    * that is not passed is removed from storage. Pass every token you want to keep; read the
    * current ones with `getTokens()`. In cookie and BFF modes only the ID token is stored, and the
-   * stored one stays when none is passed.
+   * stored one stays when none is passed. The tokens passed here are your own: in a cookie app too
+   * they are in the `SignIn` payload and the token cache.
    *
    * @param tokensData - Tokens object to set
    * @param tokensData.access_token - JWT access token
@@ -2658,7 +2689,7 @@ export class Passflow {
    * Ending the session this instance is signed in with signs out like `logOut()`: storage is
    * deleted, one `SignOut` event follows and, when the sign-in was hosted, the browser goes to the
    * hosted end-session page. Code after `await revokeSession()` may then not run. A failed request
-   * signs nothing out.
+   * signs nothing out. In a cookie app the answer clears the cookies, so no logout request follows.
    *
    * @param sessionId - ID of the session to end, as returned by `listSessions()`
    * @returns Promise that resolves when the session is ended
@@ -2677,7 +2708,8 @@ export class Passflow {
     } catch (error) {
       this.handleError(error, 'session.revoke', 'Revoke session');
     }
-    if (isCurrent) await this.logOut();
+    // The answer cleared a cookie app's cookies: a logout request would have no session to end.
+    if (isCurrent) await this.endSession({}, this.getDeliveryMode() === TokenDeliveryMode.Cookie);
   }
 
   /**
@@ -2935,7 +2967,8 @@ export class Passflow {
 
   // Auth redirect helpers
   /**
-   * Generate an authentication redirect URL for hosted login.
+   * Generate an authentication redirect URL for hosted login. It checks nothing: for an app that
+   * delivers its tokens in cookies the hosted login does not work, and only `authRedirect()` says so.
    *
    * @param options - Redirect URL configuration
    * @param options.url - Optional custom Passflow server URL
@@ -2969,6 +3002,10 @@ export class Passflow {
    *   pathname, so a deep link passes an explicit, registered `redirectUrl`. The app must be a
    *   public client (type SPA).
    *
+   * An app that delivers its tokens in cookies (`token_delivery: "cookie"` in its settings) is refused
+   * with `COOKIE_DELIVERY_NOT_SUPPORTED`, also with `acrValues` and `maxAge`: use the app's own
+   * sign-in form, and `passflow.upgrade` to step up.
+   *
    * Reads the app settings (one read per app id). Every failure emits one `Error` with operation
    * `auth-redirect` and rejects; nothing navigates then.
    *
@@ -2981,8 +3018,8 @@ export class Passflow {
    * @param options.acrValues - SDK mode only: sent as `acr_values` (e.g. `'2'` from a step-up challenge)
    * @param options.maxAge - SDK mode only: sent as `max_age`, a non-negative integer of seconds
    * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `CONFIDENTIAL_CLIENT`,
-   * `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`, `STEP_UP_NEEDS_PKCE`; or
-   * the error of a failed settings read
+   * `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`, `STEP_UP_NEEDS_PKCE`,
+   * `COOKIE_DELIVERY_NOT_SUPPORTED`; or the error of a failed settings read
    *
    * @example
    * ```typescript

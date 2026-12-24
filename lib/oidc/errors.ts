@@ -31,7 +31,9 @@ export type OidcErrorCode =
   /** `authRedirect()` got `acrValues` or `maxAge` for an app in Simple mode, which cannot send them. */
   | 'STEP_UP_NEEDS_PKCE'
   /** `authRedirect()` got a `maxAge` that is not a non-negative integer. */
-  | 'INVALID_MAX_AGE';
+  | 'INVALID_MAX_AGE'
+  /** `authRedirect()` for an app that delivers its tokens in cookies, which the hosted sign-in cannot set. */
+  | 'COOKIE_DELIVERY_NOT_SUPPORTED';
 
 /** An error of the hosted sign-in in SDK mode, with a code a caller can branch on. */
 export class PassflowOidcError extends Error {
@@ -49,6 +51,14 @@ export const SIGN_IN_AGAIN_MESSAGE = 'Sign in again.';
 /** The early refusal, before any redirect, of an app whose settings say it has a secret. */
 export const confidentialClientMessage = (type: string): string =>
   `This app is type ${type} and is a confidential client (it has a secret). For a browser app set its type to SPA; a server-side app redeems the code on its server with the secret.`;
+
+/** The hosted sign-in of a cookie app. Refused: its code is redeemed for tokens in the page. */
+export const hostedSignInOfCookieApp = (): never => {
+  throw new PassflowOidcError(
+    'COOKIE_DELIVERY_NOT_SUPPORTED',
+    "authRedirect() does not work for an app that delivers its tokens in cookies. Use the app's own sign-in form (password, code, passkey or security key); to step up, use passflow.upgrade.",
+  );
+};
 
 /** The token endpoint's `invalid_client`, for a server that does not report `public_client`. */
 export const INVALID_CLIENT_MESSAGE =

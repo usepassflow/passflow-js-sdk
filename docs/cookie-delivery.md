@@ -118,8 +118,7 @@ at the same time. One refresh usually serves them all, but a second tab may send
 | Refresh answer | Result |
 |---|---|
 | 200 | One `Refresh` |
-| 401 `error.api.request.token.invalid` or `error.token.access_ended` | The session ends at once, in the user's other tabs too: one `Error`, one `SessionExpired`. If another tab signed in after the request was sent, the session goes on: the waiting call rejects, and the refresh is tried again |
-| 400 `error.token.blocked` | A wait of up to 20 s for another tab's finished refresh. With none, `SessionExpired` with reason `successor_timeout` in this tab only. The stored ID token stays, for the other tabs and a reload |
+| 401 `error.api.request.token.invalid` or `error.token.access_ended`, 400 `error.token.blocked` | The session ends at once, in the user's other tabs too: one `Error`, one `SessionExpired`. If another tab signed in after the request was sent, the session goes on: the waiting call rejects, and the refresh is tried again |
 | 403 `error.api.origin.not.allowed` | One `Error` with `refresh.classification` `'setup'` and `willRetry: false`. Every waiting call rejects with this 403. No retry, no strike, no sign-out |
 | 429, 5xx, network failure | A retry on the usual schedule. The session stays |
 
@@ -158,7 +157,7 @@ await api('https://cdn.example.net/data.json');  // any other origin: sent as yo
 - `credentials` you set stay, and so does `credentials: 'omit'` on a `Request`. On axios, your `withCredentials` stays.
 - When the access cookie ends within 30 s, the session is refreshed first. If that fails and the session goes
   on, the request is sent anyway and does not wait for the retry schedule. It can wait for a refresh that is
-  already running, and up to 20 s after `error.token.blocked`.
+  already running.
 - If the session has ended in this tab, a request to the page's own origin or a listed one rejects with a
   `PassflowError`, 401 `error.api.request.token.invalid`, and is not sent, until a new sign-in there or a reload. After
   a sign-out it goes out as you wrote it, unless a user has signed in in another tab since.
@@ -278,8 +277,8 @@ picker work as before. For a cookie app that means:
 ## Other limits
 
 - An app switched from JSON to cookie delivery signs its users in once more. A tab that was open at the switch can
-  emit one `Refresh` first, while `isAuthenticated()` is already false; `SessionExpired` follows about 20 s after its next
-  refused refresh.
+  emit one `Refresh` first, while `isAuthenticated()` is already false; `SessionExpired` follows its next refused
+  refresh.
 - With no network there is no sign-out.
 - `single_host` cannot run on the hosted login's own host. Give the app an auth host of its own.
 - Safari drops the `single_host` access cookie on `http://*.localhost`. Use https or another browser for local work.

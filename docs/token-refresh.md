@@ -159,7 +159,8 @@ rejects because its pre-request refresh failed is reported once, with that call'
 | Auth failure, strikes left | `RefreshStart`, `Error{refresh, auth, willRetry:true}` | nothing |
 | Auth failure, last strike or terminal | `RefreshStart`, `Error{refresh, auth, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
 | Page origin not allowed (cookie mode) | `RefreshStart`, `Error{refresh, setup, willRetry:false}` | nothing |
-| `error.token.blocked` | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`; later `Refresh{adopted}` (successor found) or `SessionExpired{successor_timeout, this-tab}` after 20 s | nothing |
+| `error.token.blocked` | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
+| `error.token.blocked` without the refresh lock | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`; later `Refresh{adopted}` (successor found) or `SessionExpired{successor_timeout, this-tab}` after 20 s | nothing |
 | `logOut()` / `reset()` here | `SignOut{this-tab, userId}` | `SignOut{other-tab, userId}` in every tab of that user |
 | Another user's tokens appear in storage | `SessionExpired{identity_changed, this-tab}`, then `SignIn{other-tab}` with the new user's tokens | (each tab that sees it does the same) |
 | Shared storage emptied with no sign-out or end message within 2 s | `SignOut{other-tab}` | |
@@ -176,7 +177,7 @@ B: RefreshFailing{since:0, nextRetryAt:1000, other-tab}, Refresh{adopted}, Token
 
 ## What each caller gets
 
-While a retry is pending, or a successor is awaited after `error.token.blocked`, callers **join**
+While a retry is pending, or (without the refresh lock) a successor is awaited after `error.token.blocked`, callers **join**
 it: they send nothing and settle with that next attempt. Only the scheduled timer sends. The
 upgrade commit is the one exception.
 
@@ -201,7 +202,7 @@ Resolution values:
 - Rejections:
   - this tab's own request failed: the request's error, a `PassflowError`. In a browser, a
     network failure (no answer) and a gateway 502/503/504 are `error.service.unavailable` (status 0, or the
-    gateway status); a cancel or a timeout is the raw axios error. The exception is `error.token.blocked`:
+    gateway status); a cancel or a timeout is the raw axios error. The exception is `error.token.blocked` without the refresh lock:
     the callers, including this tab's own `refreshToken()`, do not see the 400. They wait up to
     20 s for the successor, then resolve with the adopted tokens or reject with
     `error.refresh.successor_timeout`;
@@ -262,14 +263,16 @@ Effects:
 - **setup** (cookie mode only): the app's setup is wrong, not the session. One `Error` with
   `willRetry: false`, no retry, no strike, no sign-out, and the session is not marked invalid. Every
   caller that waits on the refresh rejects with the same 403. The next caller sends a new request.
-- **blocked**: the token was already used (nearly always by another tab of the same user) or the
-  session was revoked; the engine uses one id for both. Never a strike, never deletes, never
-  signs out, never broadcasts an end. The tab waits up to 20 s for a successor (another tab's
-  broadcast, a storage event, the tab coming to the foreground, a storage poll every 1 s). With
-  none it ends **this tab only** with `SessionExpired{successor_timeout}` and deletes nothing. So
-  a revoked session ends tab by tab: each tab that needs a refresh sends once and ends 20 s later.
-  A refresh token issued before the server's token-format upgrade (no `scope` claim) is refused
-  with this id too and ends the same way: every user signs in again once, tab by tab.
+- **blocked**: the token was already used, the session was revoked, or the token was issued before the
+  server's token-format upgrade (no `scope` claim); the engine uses one id for all. Under the refresh
+  lock no other tab can be refreshing the same token, and newer tokens in storage are taken first, so
+  the refusal is final: the session ends at the first answer, like a terminal auth failure, in every tab,
+  and the stored tokens are deleted. In cookie and BFF modes, when another tab signed in after the request
+  was sent, it is an auth strike instead and the retry goes out with the new cookie.
+  Without the lock (`refreshCoordination: 'none'`, or no Web Locks) another tab may be refreshing the
+  same token. Then it is never a strike and deletes nothing: the tab waits up to 20 s for a successor
+  (a storage event, the tab coming to the foreground, a storage poll every 1 s). With none it ends
+  **this tab only** with `SessionExpired{successor_timeout}`.
 
 Overrides:
 

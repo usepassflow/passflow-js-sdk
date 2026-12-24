@@ -93,7 +93,7 @@ export type EventOrigin = 'this-tab' | 'other-tab';
 export type SessionExpiredReason =
   /** `refreshStrikes` auth failures (this tab, or another tab of the lineage). */
   | 'refresh_failed'
-  /** `error.token.blocked` and no successor within 20 s; this tab only. */
+  /** `error.token.blocked` without the refresh lock and no successor within 20 s; this tab only. */
   | 'successor_timeout'
   /** Storage now holds another user's tokens. */
   | 'identity_changed'

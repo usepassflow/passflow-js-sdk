@@ -114,7 +114,7 @@ describe('compare-and-set saves and forward-only refresh lineage', () => {
   );
 
   test('REQ-5 REQ-15 REQ-29 TEST-14 blocked retirement proof permits a same-second successor', async () => {
-    const w = world(() => ({ error: http('error.token.blocked', 400) }), { watchStorage: false });
+    const w = world(() => ({ error: http('error.token.blocked', 400) }), { mode: 'none', watchStorage: false });
     const initial = pair();
     w.seed(initial);
     const a = w.open('A');
@@ -127,8 +127,7 @@ describe('compare-and-set saves and forward-only refresh lineage', () => {
       expired: false,
     });
     w.seed(sameSecond);
-    w.post(tokenMessage(initial, sameSecond));
-    await w.run();
+    await w.run(1_000);
     expect(waiting).toMatchObject({ status: 'resolved', value: sameSecond });
     expect(a.sdk.getCachedTokens()).toEqual(sameSecond);
     expect(a.of(PassflowEvent.Refresh)).toEqual([expect.objectContaining({ source: 'adopted', tokens: sameSecond })]);

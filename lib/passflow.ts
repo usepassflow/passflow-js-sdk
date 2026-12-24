@@ -2412,6 +2412,8 @@ export class Passflow {
    *   scopes: ['openid', 'offline', 'email']
    * });
    * ```
+   *
+   * @throws {PassflowError} In a cookie app's tab whose session has ended, when `tokensData` has no `id_token`
    */
   setTokens(tokensData: Tokens): void {
     if (this.hosted) throw unsupported('setTokens');
@@ -2419,6 +2421,8 @@ export class Passflow {
     // saving the JSON keys there would be dropped as stale state on the next page load.
     const mode = this.getDeliveryMode();
     const opaque = mode === TokenDeliveryMode.Cookie || mode === TokenDeliveryMode.BFF;
+    // The stored ID token can be another user's in a tab whose session has ended.
+    if (mode === TokenDeliveryMode.Cookie && this.authService.refresh.ended && !tokensData.id_token) throw sessionEndedError();
     // There the stored ID token stays when none is passed, so the save does not replace.
     this.storageManager.saveTokens(tokensData, opaque ? mode : undefined, opaque ? undefined : { replace: true });
     this.tokenCacheService.setTokensCache(tokensData);

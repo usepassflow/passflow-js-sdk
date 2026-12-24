@@ -65,7 +65,9 @@ sign-in emits one `SignIn`.
 - The answer has `token_delivery`, `cookies`, `expires_in` and `id_token`, and no access or refresh token. If a
   server answer did carry one, the SDK drops it. Tokens you pass to `setTokens()` are your own: they are in
   the `SignIn` payload and the token cache.
-- `getTokens()` resolves with the ID token only.
+- `getTokens()` resolves with the ID token only. For the token use `(await passflow.getTokens())?.id_token`, for
+  its claims `passflow.getParsedTokens()?.id_token`.
+- `getToken()` answers `undefined` for all three token types, also when the user is signed in.
 - `cookies: []` means that a step is still owed, a code or a second factor. No `SignIn` follows and
   `isAuthenticated()` stays as it was.
 - Where nothing more can be owed, `cookies: []` is a failure. A second-factor completion or an approved
@@ -75,7 +77,8 @@ sign-in emits one `SignIn`.
 Once a tab's session has ended, that tab stays signed out until it signs in or loads again, also when another
 tab has signed in since: `isAuthenticated()` is false and `getTokens()` resolves with `undefined`. SDK calls that
 need a session, and requests through `withAuth()`, `attachAuth()` and `createClient()`, reject with 401
-`error.api.request.token.invalid` and are not sent. `logOut()` still works.
+`error.api.request.token.invalid` and are not sent. `logOut()` still works. `setTokens()` without an `id_token`
+throws the same error there: the stored one can be another user's.
 
 **Another user signs in in another tab.** The tabs of a browser share the cookies, so the first user's tabs end:
 one `SessionExpired` with reason `identity_changed` each, and `isAuthenticated()` is false. Show the sign-in
@@ -83,7 +86,8 @@ form there. After a reload the tab is signed in as the new user.
 
 The SDK cannot stop a plain `fetch` of your own in such a tab: the browser adds the new user's cookies to it, and
 your backend answers for that user. Send requests to your backend through `withAuth()`, `attachAuth()` or
-`createClient()`, or stop sending them, and take the first user's data off the page, on `SessionExpired`.
+`createClient()`, or stop sending them, and take the first user's data off the page, on `SessionExpired`. An API
+class that you build yourself, such as `new UserAPI(...)`, is not guarded either: use the methods of `passflow`.
 
 **A page origin that is not listed.** When the server knows the origin but this app does not list it, the call
 rejects with 403 `error.api.origin.not.allowed` and nothing is stored. An origin the server does not trust at

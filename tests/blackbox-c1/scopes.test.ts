@@ -40,7 +40,7 @@ test.each([
   { name: 'caller-supplied id', scopes: ['email', 'id', 'tenant:all'] },
   { name: 'caller-supplied oidc', scopes: ['profile', 'oidc', 'offline'] },
   { name: 'current scopes', scopes: ['profile', 'tenant:team-a', 'openid'] },
-])('REQ-2 (R2): forwards $name unchanged in the OIDC authorization URL', async ({ scopes }) => {
+])('REQ-2 (R2): forwards $name in the OIDC authorization URL, adding only openid', async ({ scopes }) => {
   const h = modeHarness(SDK_APP);
   const result = await drive(h.sdk.authRedirect({ scopes: [...scopes] }));
 
@@ -50,5 +50,5 @@ test.each([
       const url = new URL(destination);
       return { path: url.pathname, scope: url.searchParams.get('scope') };
     }),
-  ).toEqual([{ path: '/oidc/authorize', scope: scopes.join(' ') }]);
+  ).toEqual([{ path: '/oidc/authorize', scope: (scopes.includes('openid') ? scopes : ['openid', ...scopes]).join(' ') }]);
 });

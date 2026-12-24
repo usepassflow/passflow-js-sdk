@@ -1,5 +1,5 @@
 /**
- * Landing of the hosted sign-in in SDK mode: hosted sign-in returns an authorization code
+ * Landing of the hosted sign-in: hosted sign-in returns an authorization code
  * (`?code=&state=`), which this tab redeems at `{url}/oidc/token` with the proof key it kept.
  *
  * The token request is a plain `fetch` form POST, not an API client call: the OIDC endpoints

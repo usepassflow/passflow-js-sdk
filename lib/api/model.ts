@@ -851,8 +851,8 @@ export type AppSettings = {
   auth_strategies: AuthStrategies[];
   force_passwordless_login: boolean;
   /**
-   * `true`: hosted sign-in returns an authorization code (SDK mode), which `authRedirect()` redeems.
-   * `false`: hosted sign-in returns tokens in the URL (Simple mode).
+   * `true`: the app's own sign-in form uses PKCE (SDK mode). `authRedirect()` uses PKCE in either mode.
+   * `false`: that form uses none, and a federated sign-in returns tokens in the URL (Simple mode).
    */
   pkce_enabled: boolean;
   /**

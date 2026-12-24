@@ -911,7 +911,7 @@ export class Passflow {
    * passflow.handleTokensRedirect();
    * ```
    *
-   * A PKCE federated landing (`?code=&user_state=`) or a hosted sign-in landing in SDK mode
+   * A PKCE federated landing (`?code=&user_state=`) or a hosted sign-in landing
    * (`?code=&state=`) returns `undefined` and finishes in the background: `SignIn`,
    * `TwoFactorRequired` or `Error` is the signal. With `deferFederatedLanding` it is left to
    * `completeFederatedLanding()`.
@@ -925,7 +925,7 @@ export class Passflow {
 
   /**
    * Takes a landing on this page, for an instance built with `deferFederatedLanding`: a PKCE
-   * federated landing (`?code=&user_state=`), else a hosted sign-in landing in SDK mode
+   * federated landing (`?code=&user_state=`), else a hosted sign-in landing
    * (`?code=&state=`). The code is exchanged in the background, so subscribe first:
    * - federated: `SignIn` with `source: 'federated-landing'`, `TwoFactorRequired`, or `Error` with
    *   operation `federated.redirect`;
@@ -1143,7 +1143,7 @@ export class Passflow {
     return true;
   }
 
-  /** A hosted sign-in landing in SDK mode (`?code=&state=`); see `completeFederatedLanding()`. */
+  /** A hosted sign-in landing (`?code=&state=`); see `completeFederatedLanding()`. */
   private takeOidcLanding(): boolean {
     const currentUrl = this.platform.getCurrentUrl();
     return currentUrl ? this.authService.handleOidcLanding(currentUrl) : false;
@@ -1699,7 +1699,7 @@ export class Passflow {
   /**
    * Sign out the current user and clear all tokens.
    *
-   * When the session came from the hosted login (`authRedirect()`, either mode), the page then
+   * When the session came from the hosted login (`authRedirect()`), the page then
    * leaves for the server's `/oidc/end_session`, which ends the hosted login's own session and
    * sends the browser to `options.postLogoutRedirectUri`, by default the address the hosted
    * sign-in landed on. Code after `await logOut()` may then not run. A sign-in made in the app
@@ -2977,40 +2977,11 @@ export class Passflow {
 
   // Auth redirect helpers
   /**
-   * Generate an authentication redirect URL for hosted login. It checks nothing: for an app that
-   * delivers its tokens in cookies the hosted login does not work, and only `authRedirect()` says so.
-   *
-   * @param options - Redirect URL configuration
-   * @param options.url - Optional custom Passflow server URL
-   * @param options.redirectUrl - URL to redirect to after authentication
-   * @param options.scopes - Optional scopes to request
-   * @param options.appId - Optional app ID to use
-   * @returns Authentication redirect URL
-   *
-   * @example
-   * ```typescript
-   * const authUrl = passflow.authRedirectUrl({
-   *   redirectUrl: window.location.origin + '/auth/callback',
-   *   scopes: ['openid', 'email', 'offline']
-   * });
-   * console.log('Auth URL:', authUrl);
-   * // Use this URL for custom navigation logic
-   * ```
-   */
-  authRedirectUrl(options: { url?: string; redirectUrl?: string; scopes?: string[]; appId?: string } = {}): string {
-    return this.authService.authRedirectUrl(options);
-  }
-
-  /**
-   * Redirect to Passflow hosted sign-in, in the app's mode (`pkce_enabled` in its settings).
-   *
-   * - Simple mode (`pkce_enabled` false, or no app id): the `/web` URL of `authRedirectUrl()`.
-   *   Hosted sign-in returns tokens in the URL; `options.state` is echoed back with them.
-   * - SDK mode (`pkce_enabled` true): `/oidc/authorize` with PKCE. Hosted sign-in returns an
-   *   authorization code, which this SDK redeems on the landing page. `state` is generated here
-   *   (`options.state` is not sent), and the default `redirectUrl` is this page's origin and
-   *   pathname, so a deep link passes an explicit, registered `redirectUrl`. The app must be a
-   *   public client (type SPA).
+   * Redirect to Passflow hosted sign-in: `/oidc/authorize` with PKCE, whatever the app's
+   * `pkce_enabled` says (that setting is about the app's own sign-in form). Hosted sign-in returns an
+   * authorization code, which this SDK redeems on the landing page. The OAuth `state` is generated
+   * here, and the default `redirectUrl` is this page's origin and pathname, so a deep link passes an
+   * explicit, registered `redirectUrl`. The app must be a public client.
    *
    * An app that delivers its tokens in cookies (`token_delivery: "cookie"` in its settings) is refused
    * with `COOKIE_DELIVERY_NOT_SUPPORTED`, also with `acrValues` and `maxAge`: use the app's own
@@ -3022,13 +2993,13 @@ export class Passflow {
    * @param options - Redirect configuration
    * @param options.url - Must equal the instance's `url` when given (`OVERRIDE_NOT_SUPPORTED` otherwise)
    * @param options.redirectUrl - URL to return to after authentication
-   * @param options.scopes - Optional scopes to request
+   * @param options.scopes - Optional scopes to request; `openid` is always added
    * @param options.appId - Must equal the instance's `appId` when given (`OVERRIDE_NOT_SUPPORTED` otherwise)
-   * @param options.state - Simple mode only: echoed back with the tokens
-   * @param options.acrValues - SDK mode only: sent as `acr_values` (e.g. `'2'` from a step-up challenge)
-   * @param options.maxAge - SDK mode only: sent as `max_age`, a non-negative integer of seconds
-   * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `CONFIDENTIAL_CLIENT`,
-   * `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`, `STEP_UP_NEEDS_PKCE`,
+   * @param options.state - Your own value, given back as `state` on the landing's `SignIn`; it is not sent
+   * @param options.acrValues - Sent as `acr_values` (e.g. `'2'` from a step-up challenge)
+   * @param options.maxAge - Sent as `max_age`, a non-negative integer of seconds
+   * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `APP_ID_MISSING`,
+   * `CONFIDENTIAL_CLIENT`, `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`,
    * `COOKIE_DELIVERY_NOT_SUPPORTED`; or the error of a failed settings read
    *
    * @example

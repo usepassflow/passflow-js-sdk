@@ -496,23 +496,6 @@ describe('Group 5: Navigation Adapter', () => {
     });
   });
 
-  test('TC-5.2: getCurrentUrl used for URL parsing in authRedirectUrl', () => {
-    const adapter = createMockAdapter();
-    (adapter.getCurrentUrl as ReturnType<typeof vi.fn>).mockReturnValue({
-      href: 'https://example.com/dashboard',
-      origin: 'https://example.com',
-      pathname: '/dashboard',
-      search: '',
-      hash: '',
-      hostname: 'example.com',
-    });
-    const authService = buildAuthServiceWithAdapter(adapter);
-
-    const url = authService.authRedirectUrl();
-    expect(url).toContain('redirectto=');
-    expect(adapter.getCurrentUrl).toHaveBeenCalled();
-  });
-
   test('TC-5.3: navigateTo called when authRedirect is invoked', async () => {
     const adapter = createMockAdapter();
     const authService = buildAuthServiceWithAdapter(adapter);

@@ -64,18 +64,6 @@ test.each([undefined, 'json_body'])('REQ-10 hosted redirect proceeds for top-lev
 
   expect(h.wire(SETTINGS)).toHaveLength(1);
   expect(t.navigations).toHaveLength(1);
-  expect(new URL(t.navigations[0]!)).toMatchObject({ origin: HOST, pathname: '/web' });
-  expect(t.of(PassflowEvent.Error)).toEqual([]);
-});
-
-test('REQ-10 authRedirectUrl builds an address without reading app settings', () => {
-  const h = world({ settings: fault(403) });
-  const t = h.open();
-
-  const url = new URL(t.sdk.authRedirectUrl({ redirectUrl: PAGE }));
-
-  expect(url).toMatchObject({ origin: HOST, pathname: '/web' });
-  expect(h.wire(SETTINGS)).toEqual([]);
-  expect(t.navigations).toEqual([]);
+  expect(new URL(t.navigations[0]!)).toMatchObject({ origin: HOST, pathname: '/oidc/authorize' });
   expect(t.of(PassflowEvent.Error)).toEqual([]);
 });

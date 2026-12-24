@@ -25,6 +25,7 @@ import {
   type OidcSlot,
   publishKey,
   SDK_APP,
+  SIMPLE_APP,
   settle,
   startSdkSignIn,
   stubTokenEndpoint,
@@ -151,15 +152,32 @@ describe('a landing this tab started is redeemed at /oidc/token', () => {
     expect(c.of(PassflowEvent.SignIn)).toHaveLength(1);
   });
 
-  test('without openid in the scopes, an answer with no ID token signs in', async () => {
+  test('a Simple-mode app redeems its code the same way, and the state given to authRedirect() is on SignIn', async () => {
+    const h = modeHarness(SIMPLE_APP);
+    const key = await publishKey(h);
+    const starter = h.client();
+    const { slot } = await startSdkSignIn(h, starter, { state: 'app-state-7' });
+    starter.sdk.dispose();
+    const endpoint = stubTokenEndpoint({ status: 200, body: await okTokens(key, slot) });
+    h.land(landingUrl({ code: OIDC_CODE, state: slot.state }));
+    const { c } = take(h, 'handleTokensRedirect');
+    await outcome(c);
+    expect(c.of(PassflowEvent.Error)).toEqual([]);
+    expect(c.of(PassflowEvent.SignIn)).toEqual([expect.objectContaining({ source: 'oidc-landing', state: 'app-state-7' })]);
+    expect(endpoint.calls[0]!.form.get('code_verifier')).toBe(slot.verifier);
+  });
+
+  test('a caller list without openid still needs an ID token: an answer without one is refused', async () => {
     const { h, key, slot } = await started({ scopes: ['email', 'offline'] });
     const issued = await tokenResponse(key, null, 'email offline');
     stubTokenEndpoint({ status: 200, body: issued });
     h.land(landingUrl({ code: OIDC_CODE, state: slot.state }));
     const { c } = take(h, 'completeFederatedLanding');
     await outcome(c);
-    expect(c.of(PassflowEvent.Error)).toEqual([]);
-    expect(c.of(PassflowEvent.SignIn)).toEqual([expect.objectContaining({ source: 'oidc-landing' })]);
+    expect(c.of(PassflowEvent.SignIn)).toEqual([]);
+    expect(c.of(PassflowEvent.Error)).toEqual([
+      expect.objectContaining({ operation: 'oidc.redirect', code: 'ID_TOKEN_INVALID' }),
+    ]);
   });
 
   test('the landing is taken once: a second call answers false and sends nothing', async () => {

@@ -256,7 +256,6 @@ In this version `authRedirect()` does not work for a cookie app. It rejects befo
 - **On a server that does not send `token_delivery` in the app settings the refusal does not work.** The hosted
   sign-in then runs as in a JSON app and its tokens are stored in the page. Do not call `authRedirect()` in a
   cookie app there.
-- `authRedirectUrl()` only builds an address and checks nothing.
 
 ## Social and company sign-in
 

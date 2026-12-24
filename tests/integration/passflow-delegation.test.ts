@@ -142,34 +142,6 @@ describe('Passflow Delegation (Integration)', () => {
     });
   });
 
-  describe('Auth Redirect URL Generation', () => {
-    test('authRedirectUrl() generates correct URL', () => {
-      const url = passflow.authRedirectUrl({
-        redirectUrl: 'https://app.example.com/callback',
-      });
-
-      expect(url).toBeDefined();
-      expect(url).toContain('web');
-      expect(url).toContain('appId=');
-      expect(url).toContain('redirectto=https://app.example.com/callback');
-    });
-
-    test('authRedirectUrl() uses default redirect URL', () => {
-      const url = passflow.authRedirectUrl();
-
-      expect(url).toBeDefined();
-      expect(url).toContain('redirectto=');
-    });
-
-    test('authRedirectUrl() with custom scopes', () => {
-      const url = passflow.authRedirectUrl({
-        scopes: ['custom', 'scopes'],
-      });
-
-      expect(url).toContain('scopes=custom,scopes');
-    });
-  });
-
   describe('Error Property', () => {
     test('error is undefined initially', () => {
       expect(passflow.error).toBeUndefined();

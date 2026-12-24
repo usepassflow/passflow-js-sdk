@@ -160,15 +160,15 @@ export type AuthRedirectOptions = {
   redirectUrl?: string;
   scopes?: string[];
   appId?: string;
-  /** Simple mode only: echoed back with the tokens. In SDK mode the SDK generates `state` itself. */
+  /** Your own value, kept in this tab and given back as `state` on the landing's `SignIn`. It is not sent. */
   state?: string;
   /**
-   * SDK mode (PKCE on) only: sent as `acr_values`, the authentication levels the new session must
+   * Sent as `acr_values`, the authentication levels the new session must
    * reach, space-separated, e.g. `'2'` from a step-up challenge's `acrValues`. Empty means none.
    */
   acrValues?: string;
   /**
-   * SDK mode only: sent as `max_age`, the most seconds since the user last proved who they are,
+   * Sent as `max_age`, the most seconds since the user last proved who they are,
    * e.g. a challenge's `maxAge`. A non-negative integer; `0` asks for a new sign-in.
    */
   maxAge?: number;
@@ -2887,40 +2887,10 @@ export class AuthService {
     notifyError(this.subscribeStore, errorPayload);
   }
 
-  // Helper methods for authentication UI redirect
-  authRedirectUrl(options: { url?: string; redirectUrl?: string; scopes?: string[]; appId?: string } = {}): string {
-    try {
-      const { url, redirectUrl, scopes, appId } = options ?? {};
-      const externalUrl = new URL(url ?? this.url);
-      // add web to the pathname if it's not there
-      externalUrl.pathname = (externalUrl.pathname.endsWith('/') ? externalUrl.pathname : externalUrl.pathname + '/') + 'web';
-      const sscopes = scopes ?? this.scopes;
-      const params: Record<string, string> = {
-        appId: appId ?? this.appId ?? '',
-        redirectto: redirectUrl ?? this.platform.getCurrentUrl()?.href ?? '',
-        scopes: sscopes.join(','),
-      };
-
-      const queryParams = new URLSearchParams(params);
-      externalUrl.search = queryParams.toString();
-      return externalUrl.toString();
-    } catch (error) {
-      const errorPayload: OperationErrorPayload = {
-        operation: 'auth-redirect.url',
-        message: error instanceof Error ? error.message : 'Failed to create auth redirect URL',
-        originalError: error,
-      };
-      notifyError(this.subscribeStore, errorPayload);
-      throw error;
-    }
-  }
-
   /**
-   * Sends the user to hosted sign-in, in the app's mode. Simple (`pkce_enabled` false or absent,
-   * or no app id): the `/web` URL of `authRedirectUrl()`, plus `state` when given. SDK
-   * (`pkce_enabled` true): `/oidc/authorize` with PKCE, `state` generated here, and `redirect_uri`
-   * = `redirectUrl` or this page's origin and pathname. `acrValues` and `maxAge` are sent as
-   * `acr_values` and `max_age` in SDK mode only; Simple mode refuses them (`STEP_UP_NEEDS_PKCE`).
+   * Sends the user to hosted sign-in at `/oidc/authorize` with PKCE, whatever the app's
+   * `pkce_enabled` says: `state` is generated here, and `redirect_uri` = `redirectUrl` or this
+   * page's origin and pathname. `acrValues` and `maxAge` are sent as `acr_values` and `max_age`.
    * An app that delivers its tokens in cookies is refused (`COOKIE_DELIVERY_NOT_SUPPORTED`).
    *
    * Every failure is one `Error` with operation `auth-redirect` and a rejection; nothing navigates.
@@ -2943,31 +2913,24 @@ export class AuthService {
         throw new PassflowOidcError('INVALID_MAX_AGE', 'maxAge must be a non-negative integer number of seconds');
       }
 
-      const settings = await this.readAppSettings?.();
-      if (this.deliversByCookie(settings)) return hostedSignInOfCookieApp();
-      if (settings?.pkce_enabled !== true) {
-        if (acrValues !== undefined || maxAge !== undefined) {
-          throw new PassflowOidcError(
-            'STEP_UP_NEEDS_PKCE',
-            'acrValues and maxAge need an app in SDK mode (PKCE on); the Simple-mode sign-in cannot ask for them',
-          );
-        }
-        const target = this.authRedirectUrl({ redirectUrl, scopes });
-        this.platform.navigateTo(state ? `${target}&${new URLSearchParams({ state })}` : target);
-        return;
+      if (!this.appId) {
+        throw new PassflowOidcError('APP_ID_MISSING', 'authRedirect() needs an app id: set appId, or call setAppId() first');
       }
 
-      if (settings.public_client === false) {
+      const settings = await this.readAppSettings?.();
+      if (this.deliversByCookie(settings)) return hostedSignInOfCookieApp();
+      if (settings?.public_client === false) {
         throw new PassflowOidcError('CONFIDENTIAL_CLIENT', confidentialClientMessage(settings.type));
       }
       const current = this.platform.getCurrentUrl();
       const target = await startOidcAuthorization({
         url: this.url,
-        clientId: this.appId ?? '',
+        clientId: this.appId,
         redirectUri: redirectUrl ?? (current ? current.origin + current.pathname : ''),
         scopes: scopes ?? this.scopes,
         acrValues,
         maxAge,
+        appState: state,
       });
       this.platform.navigateTo(target);
     } catch (error) {
@@ -2983,7 +2946,7 @@ export class AuthService {
   }
 
   /**
-   * Takes a hosted sign-in landing in SDK mode (`?code=&state=`, or `?error=&state=`).
+   * Takes a hosted sign-in landing (`?code=&state=`, or `?error=&state=`).
    *
    * @returns false with no app id yet, or with no slot in this tab: nothing is touched and no event
    * follows. true when this tab holds a slot: the URL is cleaned now, and `SignIn` with
@@ -3023,24 +2986,26 @@ export class AuthService {
         tokens: await redeemOidcCode(this.url, code, read.slot),
         scopes: read.slot.scopes,
         returnUrl: read.slot.redirectUri,
+        state: read.slot.appState,
       };
     });
     return true;
   }
 
   private async finishOidcLanding(
-    redeem: () => Promise<{ tokens: Tokens; scopes: string[]; returnUrl: string }>,
+    redeem: () => Promise<{ tokens: Tokens; scopes: string[]; returnUrl: string; state?: string }>,
   ): Promise<void> {
     try {
       // Every outcome comes after an await, so a subscriber attached right after this call sees it.
       await Promise.resolve();
-      const { tokens, scopes, returnUrl } = await redeem();
+      const { tokens, scopes, returnUrl, state } = await redeem();
       await this.processAuthResponse(tokens, scopes);
       this.storageManager.setHostedSignIn(returnUrl);
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
         source: 'oidc-landing',
+        ...(state ? { state } : {}),
       });
       await this.submitSessionCheck();
     } catch (error) {

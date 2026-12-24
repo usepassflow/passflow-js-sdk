@@ -1,11 +1,8 @@
 /**
- * `authRedirect()` follows the app's hand-off mode, read from the app settings.
- *
- * - Simple (`pkce_enabled` false or absent, or no app id): the `/web` URL of `authRedirectUrl()`,
- *   plus `state` when given; the default `redirectto` is the page's href.
- * - SDK (`pkce_enabled` true): `/oidc/authorize` with PKCE (S256), a generated `state`, a `nonce`
- *   when the effective scopes contain `openid`, `redirect_uri` defaulting to origin + pathname, and
- *   one proof key record per tab in sessionStorage (`passflow_oidc_pkce`), kept 10 minutes.
+ * `authRedirect()` goes to `/oidc/authorize` with PKCE (S256) in both app modes, whatever
+ * `pkce_enabled` says: a generated `state`, a `nonce`, `openid` always asked,
+ * `redirect_uri` defaulting to origin + pathname, and one proof key record per tab in sessionStorage
+ * (`passflow_oidc_pkce`), kept 10 minutes.
  *
  * Every failure emits one `Error` with operation `auth-redirect`, rejects, and does not navigate.
  */
@@ -53,44 +50,43 @@ async function expectRefused(h: ModeHarness, c: ModeClient, call: Promise<void>,
 
 const scopeSet = (url: URL) => (url.searchParams.get('scope') ?? '').split(' ').filter(Boolean);
 
-describe('Simple mode', () => {
+describe('Simple mode starts at /oidc/authorize too', () => {
   test.each([
     ['pkce_enabled false', SIMPLE_APP],
+    ['pkce_enabled false, public client', { ...SIMPLE_APP, public_client: true }],
     ['pkce_enabled absent', { type: 'web' }],
-  ])('%s: goes to the authRedirectUrl() /web URL, with redirectto = the page href', async (_name, settings) => {
-    const h = modeHarness(settings, { url: `${PAGE}?deep=1#section` });
-    const c = h.client();
-    const result = await drive(c.sdk.authRedirect());
-    expect(result.ok).toBe(true);
-    expect(h.navigations).toHaveLength(1);
-    const sent = new URL(h.navigations[0]);
-    const expected = new URL(c.sdk.authRedirectUrl());
-    expect(sent.origin + sent.pathname).toBe(expected.origin + expected.pathname);
-    expect(sent.pathname).toBe('/web');
-    expect(paramsOf(sent)).toEqual(paramsOf(expected));
-    expect(sent.searchParams.get('redirectto')).toBe(`${PAGE}?deep=1#section`);
-    expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
+  ])('%s: the same request as in SDK mode', async (_name, settings) => {
+    const simple = modeHarness(settings, { url: `${PAGE}?deep=1#section` });
+    const c = simple.client();
+    const { url, slot } = await startSdkSignIn(simple, c);
+    expect(url.origin + url.pathname).toBe(AUTHORIZE_URL);
+    expect(url.searchParams.get('client_id')).toBe(TEST_CONFIG.appId);
+    expect(url.searchParams.get('redirect_uri')).toBe(PAGE);
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('code_challenge')).toBe(s256(slot.verifier));
+    expect(url.searchParams.get('state')).toBe(slot.state);
+    expect(url.searchParams.get('nonce')).toBe(slot.nonce);
     expect(c.of(PassflowEvent.Error)).toEqual([]);
   });
 
-  test('options.state is added to the /web URL', async () => {
+  test('acrValues and maxAge are sent', async () => {
     const h = modeHarness(SIMPLE_APP);
-    const c = h.client();
-    expect((await drive(c.sdk.authRedirect({ state: 'app-state-7' }))).ok).toBe(true);
-    const sent = new URL(h.navigations[0]);
-    expect(sent.searchParams.get('state')).toBe('app-state-7');
-    const withoutState = paramsOf(sent).filter(([k]) => k !== 'state');
-    expect(withoutState).toEqual(paramsOf(new URL(c.sdk.authRedirectUrl())));
+    const { url } = await startSdkSignIn(h, h.client(), { acrValues: '2', maxAge: 0 });
+    expect(url.searchParams.get('acr_values')).toBe('2');
+    expect(url.searchParams.get('max_age')).toBe('0');
   });
 
-  test('authRedirectUrl() stays synchronous and still accepts other url and appId values', () => {
-    const h = modeHarness(SIMPLE_APP);
+  test('a confidential app: CONFIDENTIAL_CLIENT, no navigation', async () => {
+    const h = modeHarness({ ...SIMPLE_APP, public_client: false });
     const c = h.client();
-    const built = c.sdk.authRedirectUrl({ url: 'https://other.example', appId: 'other-app' });
-    expect(typeof built).toBe('string');
-    expect(new URL(built).origin).toBe('https://other.example');
-    expect(h.settingsReads()).toBe(0);
+    await expectRefused(h, c, c.sdk.authRedirect(), 'CONFIDENTIAL_CLIENT');
+    expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
   });
+});
+
+test('no public function builds the old /web address', () => {
+  const sdk = modeHarness(SIMPLE_APP).client().sdk;
+  expect('authRedirectUrl' in sdk).toBe(false);
 });
 
 describe('SDK mode: authorize URL and proof key record', () => {
@@ -139,23 +135,24 @@ describe('SDK mode: authorize URL and proof key record', () => {
     expect(second.url.searchParams.get('code_challenge')).toBe(s256(second.slot.verifier));
   });
 
-  test('options.state is not sent: the SDK generates state itself', async () => {
+  test('options.state is kept in the record and not sent', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client();
     const { url, slot } = await startSdkSignIn(h, c, { state: 'caller-state' });
     expect(url.searchParams.get('state')).not.toBe('caller-state');
     expect(url.href).not.toContain('caller-state');
     expect(url.searchParams.get('state')).toBe(slot.state);
+    expect(slot.appState).toBe('caller-state');
   });
 
-  test('a list without openid is sent as given: no openid added, no nonce', async () => {
+  test('a list without openid gets it, with a nonce; nothing else is added', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client();
-    const { url, slot } = await startSdkSignIn(h, c, { scopes: ['email'] });
-    expect(scopeSet(url)).toEqual(['email']);
-    expect(url.searchParams.has('nonce')).toBe(false);
-    expect(slot.nonce).toBeUndefined();
-    expect(slot.scopes).toEqual(['email']);
+    const { url, slot } = await startSdkSignIn(h, c, { scopes: ['email', 'offline'] });
+    expect(scopeSet(url)).toEqual(['openid', 'email', 'offline']);
+    expect(slot.scopes).toEqual(['openid', 'email', 'offline']);
+    expect(slot.nonce).toEqual(expect.any(String));
+    expect(url.searchParams.get('nonce')).toBe(slot.nonce);
   });
 
   test('a list with openid is sent as given, with a nonce in the URL and the record', async () => {
@@ -166,16 +163,6 @@ describe('SDK mode: authorize URL and proof key record', () => {
     expect(slot.scopes).toEqual(['openid', 'email']);
     expect(slot.nonce).toEqual(expect.any(String));
     expect(url.searchParams.get('nonce')).toBe(slot.nonce);
-  });
-
-  test('scopes without openid send no nonce and do not add openid', async () => {
-    const h = modeHarness(SDK_APP);
-    const c = h.client();
-    const { url, slot } = await startSdkSignIn(h, c, { scopes: ['email', 'offline'] });
-    expect(new Set(scopeSet(url))).toEqual(new Set(['email', 'offline']));
-    expect(url.searchParams.has('nonce')).toBe(false);
-    expect(slot.nonce).toBeUndefined();
-    expect(slot.scopes).not.toContain('openid');
   });
 
   test('scopes that already contain openid send a nonce', async () => {
@@ -275,35 +262,6 @@ describe('SDK mode: step-up parameters', () => {
   });
 });
 
-describe('Simple mode: step-up parameters', () => {
-  test.each([
-    ['acrValues', { acrValues: '2' }],
-    ['maxAge', { maxAge: 600 }],
-    ['maxAge 0', { maxAge: 0 }],
-    ['both', { acrValues: '2', maxAge: 600 }],
-  ])('%s: STEP_UP_NEEDS_PKCE, one Error, no navigation', async (_name, options) => {
-    const h = modeHarness(SIMPLE_APP);
-    const c = h.client();
-    const { error } = await expectRefused(h, c, c.sdk.authRedirect(options), 'STEP_UP_NEEDS_PKCE');
-    expect(error.message).toContain('PKCE');
-  });
-
-  test('without an app id (Simple leg): STEP_UP_NEEDS_PKCE', async () => {
-    const h = modeHarness(SDK_APP);
-    const c = h.client({ appId: undefined });
-    await expectRefused(h, c, c.sdk.authRedirect({ acrValues: '2' }), 'STEP_UP_NEEDS_PKCE');
-  });
-
-  test('an empty acrValues alone is no step-up: the /web URL as today', async () => {
-    const h = modeHarness(SIMPLE_APP);
-    const c = h.client();
-    expect((await drive(c.sdk.authRedirect({ acrValues: '' }))).ok).toBe(true);
-    const sent = new URL(h.navigations[0]);
-    expect(sent.pathname).toBe('/web');
-    expect(paramsOf(sent)).toEqual(paramsOf(new URL(c.sdk.authRedirectUrl())));
-  });
-});
-
 describe('SDK mode: public client check', () => {
   test.each([
     ['true', { ...SDK_APP, public_client: true }],
@@ -323,6 +281,7 @@ describe('SDK mode: public client check', () => {
       expect(message).toContain('confidential client');
       expect(message).toContain('web');
       expect(message).toContain('SPA');
+      expect(message).toContain('token_endpoint_auth_method to none');
     }
     expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
   });
@@ -390,8 +349,8 @@ describe('url and appId overrides must repeat the instance values', () => {
   ])('Simple mode, %s: accepted', async (_name, options) => {
     const h = modeHarness(SIMPLE_APP);
     const c = h.client();
-    expect((await drive(c.sdk.authRedirect(options))).ok).toBe(true);
-    expect(new URL(h.navigations[0]).pathname).toBe('/web');
+    const { url } = await startSdkSignIn(h, c, options);
+    expect(url.origin + url.pathname).toBe(AUTHORIZE_URL);
   });
 
   test.each([
@@ -472,13 +431,12 @@ describe('setAppId reaches the sign-in flows', () => {
 });
 
 describe('without an app id', () => {
-  test('authRedirect takes the Simple leg', async () => {
+  test('authRedirect: APP_ID_MISSING, no navigation', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client({ appId: undefined });
-    expect((await drive(c.sdk.authRedirect())).ok).toBe(true);
-    expect(new URL(h.navigations[0]).pathname).toBe('/web');
+    await expectRefused(h, c, c.sdk.authRedirect(), 'APP_ID_MISSING');
+    expect(h.settingsReads()).toBe(0);
     expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
-    expect(c.of(PassflowEvent.Error)).toEqual([]);
   });
 
   test('a sign-in treats the app as not using PKCE', async () => {

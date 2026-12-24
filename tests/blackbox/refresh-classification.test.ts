@@ -34,12 +34,8 @@ describe('id-first classification observable on public refresh errors', () => {
       const result = observe(a.sdk.refreshToken());
       await w.run();
 
-      // A blocked answer opens a successor wait; it is an Error event now, not caller settlement.
-      if (kind === 'blocked') expect(result.status).toBe('pending');
-      else {
-        expect(result.status).toBe('rejected');
-        expect(result.error).toBe(failure);
-      }
+      expect(result.status).toBe('rejected');
+      expect(result.error).toBe(failure);
       expect(errors(a)).toHaveLength(1);
       expect(errors(a)[0]).toMatchObject({
         operation: 'refresh',
@@ -51,9 +47,9 @@ describe('id-first classification observable on public refresh errors', () => {
           maxStrikes: 2,
         },
       });
-      expect(a.sdk.getCachedTokens()).toEqual(initial);
-      expectNoEnd(a);
       if (kind === 'auth') {
+        expect(a.sdk.getCachedTokens()).toEqual(initial);
+        expectNoEnd(a);
         expect(errors(a)[0]?.refresh?.nextRetryAt).toBe(BASE + 1_000);
         await w.run(1_000);
         expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
@@ -63,14 +59,11 @@ describe('id-first classification observable on public refresh errors', () => {
         expectClearAtEnd(a);
       } else {
         expect(errors(a)[0]?.refresh?.nextRetryAt).toBeUndefined();
-        await w.run(20_000);
-        expect(result).toMatchObject({
-          status: 'rejected',
-          error: { id: 'error.refresh.successor_timeout', status: 401 },
-        });
+        expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
+        expectClearAtEnd(a);
+        expect(await w.stored()).toBeUndefined();
+        await w.run(60_000);
         expect(w.requests).toHaveLength(1);
-        expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-        expect(await w.stored()).toEqual(initial);
       }
     },
   );

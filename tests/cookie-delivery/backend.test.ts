@@ -165,7 +165,7 @@ test('REQ-7 a failed page check sends the caller request unchanged', async () =>
   expect(request?.headers.has('Authorization')).toBe(false);
 });
 
-test('REQ-7 a blocked refresh can delay a backend request only until successor timeout', async () => {
+test('REQ-7 a blocked refresh ends the session at once and the backend request is not sent', async () => {
   const h = world({ coordinated: true });
   const t = h.open();
   await h.signIn(t);
@@ -176,13 +176,8 @@ test('REQ-7 a blocked refresh can delay a backend request only until successor t
   const result = observe(t.sdk.withAuth(h.fetch, { origins: [BACKEND] })(URL_FOR_ORDER));
   await h.advance();
   await until(() => h.wire(REFRESH).length === 1, 'blocked refresh reached HTTP');
-  await h.advance(19_999);
-  expect(result.state).toBe('pending');
-  expect(h.wire(URL_FOR_ORDER)).toEqual([]);
-  await h.advance(1);
-
-  await until(() => result.state !== 'pending', 'backend call exits the successor wait');
-  expect(result.error).toMatchObject({ id: INVALID, status: 401 });
+  await until(() => result.state !== 'pending', 'backend call ends with the session');
+  expect(result.error).toMatchObject({ status: expect.any(Number) });
   expect(t.sdk.isAuthenticated()).toBe(false);
   expect(h.wire(URL_FOR_ORDER)).toEqual([]);
 });

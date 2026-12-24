@@ -128,8 +128,8 @@ passflow.subscribe(
   value.
 - Refreshes of one session run under the `passflow-refresh` Web Lock, so their counters reach the
   server in order. With `refreshCoordination: 'none'`, two instances that refresh one bound session
-  at once get `error.token.blocked` (a bound session has no reuse period), which keeps the usual
-  successor wait.
+  at once get `error.token.blocked` (a bound session has no reuse period), which without the lock
+  keeps the usual successor wait.
 - When a device error ends the session, the other tabs of that session end too.
 
 ## Not supported

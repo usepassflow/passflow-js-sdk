@@ -214,12 +214,14 @@ describe('default transport eligibility, local fallback and public teardown', ()
   test.each(['retry', 'blocked-wait', 'in-flight'] as const)(
     'REQ-23 TEST-57 dispose rejects pending %s callers and stops future requests/events',
     async (state) => {
-      const w = world(() =>
-        state === 'in-flight'
-          ? 'hold'
-          : {
-              error: state === 'retry' ? http() : http('error.token.blocked', 400),
-            },
+      const w = world(
+        () =>
+          state === 'in-flight'
+            ? 'hold'
+            : {
+                error: state === 'retry' ? http() : http('error.token.blocked', 400),
+              },
+        { mode: state === 'blocked-wait' ? 'none' : 'custom' },
       );
       const initial = pair();
       w.seed(initial);

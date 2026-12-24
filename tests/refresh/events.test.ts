@@ -265,17 +265,14 @@ describe('session ends', () => {
     for (const tab of [a, b]) expect(at(tab, E.SessionExpired)[0]?.cached).toBeUndefined();
   });
 
-  test('blocked, then a successor: Error{blocked} and later an unpaired Refresh{adopted}', async () => {
-    const w = start((r) => (r.tab === 'a' ? { error: blocked() } : 'rotate'));
+  test('blocked: Error{blocked}, then SessionExpired in every tab at once', async () => {
+    const w = start(() => ({ error: blocked() }));
     w.seed(pairOf());
     const a = w.open('a');
     const b = w.open('b');
     await w.ready();
     w.track(a.passflow.refreshToken());
-    await w.run(3_000);
-    w.track(b.passflow.refreshToken());
     await w.run();
-    const next = w.stored()?.refresh_token;
 
     expect(sequence(a)).toEqual([
       [E.RefreshStart, {}],
@@ -289,10 +286,9 @@ describe('session ends', () => {
           refresh: { classification: 'blocked', willRetry: false, strikes: 0, maxStrikes: 3 },
         },
       ],
-      [E.Refresh, { source: 'adopted', refresh_token: next, parsed: true }],
-      [E.TokenCacheExpired, { isExpired: false }],
+      [E.SessionExpired, { reason: 'refresh_failed', origin: 'this-tab' }],
     ]);
-    expect(at(a, E.Refresh)[0]?.cached?.refresh_token).toBe(next);
+    expect(sequence(b)).toEqual([[E.SessionExpired, { reason: 'refresh_failed', origin: 'other-tab' }]]);
   });
 
   test("another user's tokens in storage: SessionExpired{identity_changed} with the cache cleared, then SignIn{other-tab} with the new tokens", async () => {

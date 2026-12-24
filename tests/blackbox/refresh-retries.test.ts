@@ -305,27 +305,17 @@ describe('one browser-wide retry schedule, caller settlement and episode events'
       await w.run();
       expect(w.requests).toHaveLength(1);
       expect(errors(a)).toEqual([expect.objectContaining({ operation: 'refresh', source: trigger })]);
-      expect(a.sdk.getCachedTokens()).toEqual(initial);
-      expectNoEnd(a);
       if (failure.id === 'error.token.blocked') {
-        // Every initiating caller, not just later joiners, awaits a successor or the local end.
-        expect(result.status).toBe('pending');
-        await w.run(19_999);
-        expect(result.status).toBe('pending');
-        expectNoEnd(a);
-        await w.run(1);
         if (trigger === 'session' || trigger === 'token-check') {
           expect(result).toMatchObject({ status: 'resolved', value: undefined });
-        } else
-          expect(result).toMatchObject({
-            status: 'rejected',
-            error: { id: 'error.refresh.successor_timeout', status: 401 },
-          });
-        expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-        expect(errors(a).filter((error) => error.operation === 'refresh')).toHaveLength(1);
-        expect(w.requests).toHaveLength(1);
-        expect(await w.stored()).toEqual(initial);
-      } else if (trigger === 'session' || trigger === 'token-check') {
+        } else expect(result.error).toBe(failure);
+        expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
+        expect(await w.stored()).toBeUndefined();
+        return;
+      }
+      expect(a.sdk.getCachedTokens()).toEqual(initial);
+      expectNoEnd(a);
+      if (trigger === 'session' || trigger === 'token-check') {
         expect(result).toMatchObject({ status: 'resolved', value: initial });
       } else expect(result.error).toBe(failure);
     },

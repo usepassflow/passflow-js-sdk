@@ -134,13 +134,9 @@ describe('BFF unreadable-token refresh through fetch only', () => {
     await w.ready();
     const pending = observe(a.sdk.refreshToken());
     await w.run();
-    // Blocked reports the HTTP error immediately but settles callers only after the successor wait.
-    if (kind === 'blocked') expect(pending.status).toBe('pending');
-    else {
-      expect(pending.status).toBe('rejected');
-      expect(pending.error).toBeInstanceOf(PassflowError);
-      expect(pending.error).toMatchObject({ status, id: id ?? 'error.http.' + status });
-    }
+    expect(pending.status).toBe('rejected');
+    expect(pending.error).toBeInstanceOf(PassflowError);
+    expect(pending.error).toMatchObject({ status, id: id ?? 'error.http.' + status });
     expect(refreshes).toHaveLength(1);
     expect(errors(a)).toEqual([
       expect.objectContaining({
@@ -153,6 +149,11 @@ describe('BFF unreadable-token refresh through fetch only', () => {
         }),
       }),
     ]);
+    if (kind === 'blocked') {
+      expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
+      expect(a.sdk.getCachedTokens()).toBeUndefined();
+      return;
+    }
     expect(a.sdk.getCachedTokens()?.id_token).toBe(initial.id_token);
     expectNoEnd(a);
   });

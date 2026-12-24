@@ -242,66 +242,31 @@ describe('429 with Retry-After (§2.13 #5)', () => {
   });
 });
 
-describe('error.token.blocked never kills (§2.13 #6)', () => {
-  test("no strike, storage untouched, nothing posted; another tab's broadcast within 20 s is adopted and callers resolve", async () => {
-    const w = start((r) => (r.tab === 'a' ? { error: blocked() } : 'rotate'));
-    w.seed(pairOf());
-    const a = w.open('a');
-    const b = w.open('b');
-    await w.ready();
-    const before = w.snapshot();
-
-    const callA = w.track(a.passflow.getTokens(true));
-    await w.run(2_000);
-    expect(errorsOf(a)).toEqual([
-      expect.objectContaining({
-        operation: 'refresh',
-        refresh: expect.objectContaining({ classification: 'blocked', willRetry: false, strikes: 0 }),
-      }),
-    ]);
-    expect(w.snapshot()).toEqual(before);
-    expect(w.hub.posted.filter((m) => m.from === 'a')).toEqual([]);
-    expect(callA.status).toBe('pending');
-
-    w.track(b.passflow.refreshToken());
-    await w.run();
-    expect(callA.status).toBe('resolved');
-    expect(a.passflow.getCachedTokens()?.refresh_token).toBe(w.stored()?.refresh_token);
-    expect(a.names()).toEqual([
-      PassflowEvent.RefreshStart,
-      PassflowEvent.Error,
-      PassflowEvent.Refresh,
-      PassflowEvent.TokenCacheExpired,
-    ]);
-    expect(a.of(PassflowEvent.Refresh)[0]).toMatchObject({ source: 'adopted' });
-    await w.run(30_000);
-    noEnds(a);
-    noEnds(b);
-  });
-
-  test('with no successor within 20 s: SessionExpired{successor_timeout} in this tab only; storage and the other tab untouched', async () => {
+describe('error.token.blocked under the lock ends the session at the first answer (§2.13 #6)', () => {
+  test('both tabs end once with an empty cache, storage is emptied, and the caller gets the refusal', async () => {
     const w = start(() => ({ error: blocked() }));
     w.seed(pairOf());
     const a = w.open('a');
     const b = w.open('b');
     await w.ready();
-    const before = w.snapshot();
-    const cachedB = b.passflow.getCachedTokens();
 
     const callA = w.track(a.passflow.refreshToken());
-    await w.run(19_999);
-    expect(callA.status).toBe('pending');
-    noEnds(a);
-    await w.run(1);
+    await w.run();
 
-    expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-    expect(endsOf(a)[0]?.cached).toBeUndefined();
-    expect((callA.error as PassflowRefreshError).id).toBe(RefreshErrorId.successorTimeout);
-    expect(a.passflow.getCachedTokens()).toBeUndefined();
-    expect(b.events).toEqual([]);
-    expect(b.passflow.getCachedTokens()).toEqual(cachedB);
-    expect(w.snapshot()).toEqual(before);
-    expect(w.postedTypes()).not.toContain('session-ended');
+    expect(callA.error).toMatchObject({ id: 'error.token.blocked', status: 400 });
+    expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
+    expect(b.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'refresh_failed', origin: 'other-tab' }]);
+    for (const tab of [a, b]) {
+      expect(endsOf(tab)).toHaveLength(1);
+      expect(endsOf(tab)[0]?.cached).toBeUndefined();
+      expect(tab.passflow.getCachedTokens()).toBeUndefined();
+    }
+    expect(w.stored()).toBeUndefined();
+
+    // A page opened afterwards finds no session and sends nothing.
+    const c = w.open('c');
+    await w.run(60_000);
+    expect(c.passflow.getCachedTokens()).toBeUndefined();
     expect(w.requests).toHaveLength(1);
   });
 });
@@ -554,40 +519,6 @@ describe('upgrade commit (§2.13 #10, #11)', () => {
   });
 });
 
-describe('a revoked session ends tab by tab (§2.13 #13)', () => {
-  test('each tab that needs a refresh sends once and ends 20 s later; storage keeps the dead pair; a new tab does the same', async () => {
-    const w = start(() => ({ error: blocked() }));
-    const dead = pairOf();
-    w.seed(dead);
-    const a = w.open('a');
-    const b = w.open('b');
-    const before = w.snapshot();
-
-    w.track(a.passflow.getTokens(true));
-    await w.run(5_000);
-    w.track(b.passflow.getTokens(true));
-    await w.run(15_000);
-    expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-    noEnds(b);
-    await w.run(5_000);
-    expect(b.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-    expect(w.requests.map((r) => [r.tab, r.at])).toEqual([
-      ['a', 0],
-      ['b', 5_000],
-    ]);
-    expect(w.snapshot()).toEqual(before);
-
-    const c = w.open('c');
-    expect(c.passflow.getCachedTokens()?.refresh_token).toBe(dead.refresh_token);
-    w.track(c.passflow.getTokensWithRefresh());
-    await w.run(20_000);
-    expect(w.sentBy(c)).toHaveLength(1);
-    expect(c.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-    expect(w.snapshot()).toEqual(before);
-    for (const tab of [a, b, c]) expect(endsOf(tab)).toHaveLength(1);
-  });
-});
-
 describe('revival of an ended tab (§2.13 #14)', () => {
   test.each([
     ['the same user', 'user-1'],
@@ -797,7 +728,7 @@ describe('network failures are transient', () => {
 
 describe('classification table on a single tab (§2.13 #15)', () => {
   test.each([
-    ['row 1: error.token.blocked', () => httpError('error.token.blocked', 400), 'blocked', false, 'successor_timeout'],
+    ['row 1: error.token.blocked', () => httpError('error.token.blocked', 400), 'blocked', false, 'refresh_failed'],
     ['row 2: error.token.invalid.error 400', () => httpError('error.token.invalid.error', 400), 'auth', true, 'refresh_failed'],
     [
       'row 2: error.api.token.parse.error 400',

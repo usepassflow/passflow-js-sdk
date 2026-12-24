@@ -6,11 +6,14 @@
 
 Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).
 Breaking: every user signs in again once the server is upgraded, because the server refuses refresh
-tokens issued before it with `error.token.blocked`. The SDK treats that as a used refresh token: an
-`Error` event, a wait of up to 20 s for another tab's successor, then `SessionExpired` with reason
-`successor_timeout` in that tab only (no `SignOut`, no strikes). Send the user to sign in from
-your `SessionExpired` handler.
+tokens issued before it with `error.token.blocked`. The session ends at that first answer: one `Error`
+event, then `SessionExpired` with reason `refresh_failed` in every tab (no `SignOut`), and the stored
+tokens are deleted. Send the user to sign in from your `SessionExpired` handler.
 
+- Changed: `error.token.blocked` ends the session at once, in every tab. Before, the tab waited 20 s for
+  another tab's new tokens and then ended alone with reason `successor_timeout`. That wait remains only
+  without the refresh lock: with `refreshCoordination: 'none'`, or on a page with no Web Locks (plain http).
+  A server that answers 5xx or 429, or not at all, still signs nobody out.
 - Changed: `DEFAULT_SCOPES` is `['openid', 'offline', 'email', 'profile', 'tenant:all']` and
   `MINIMAL_DEFAULT_SCOPES` is `['openid', 'offline']`. The server refuses `id`, `access:*`, `claim:*`
   and `2fa_setup` (400 `error.api.scope.removed`, OIDC `invalid_scope`); `tenant`, `oidc` and `basic`
@@ -1815,8 +1818,8 @@ with the other tabs of the origin, so the engine's one-time refresh tokens are n
   on one shared schedule: 1, 3, 10, 30 s, then every 60 s, plus up to 20 % jitter, never sooner
   than a `Retry-After`. Authentication failures end the session after `refreshStrikes` (default
   3); a terminal one (`error.token.access_ended`, or a device-key error) ends it at once, whatever
-  the count; in a cookie app `error.api.request.token.invalid` does too. `error.token.blocked` (the
-  token was already used by another tab) never signs anyone out.
+  the count, and so does `error.token.blocked` (the token was already used or its session is over); in a
+  cookie app `error.api.request.token.invalid` does too.
 - **Events.** `RefreshFailing` once when an outage starts, `RefreshRecovered` once when it ends,
   `Refresh` with `source: 'refresh' | 'upgrade' | 'adopted'`, `SessionExpired` only for a real end,
   and exactly one `SignOut` per sign-out in every tab of the user.

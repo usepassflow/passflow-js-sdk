@@ -188,38 +188,20 @@ describe('cross-tab: one pending retry per browser during an outage', () => {
   });
 });
 
-describe('cross-tab: blocked never kills (§2.13 #6)', () => {
-  it("adopts another tab's broadcast successor within 20 s: no strike, storage untouched by the blocked tab, no broadcast", async () => {
-    const w = createWorld({ tabs: 2, answer: (r) => (r.tab === 'tab-0' ? { error: blockedError() } : 'rotate') });
-    const [a, b] = w.tabs;
-    const before = w.stored();
-    const callA = track(a.controller.refresh({ trigger: 'token-check' }));
-    await w.run(2_000);
-    expect(a.of('error')[0].refresh?.classification).toBe('blocked');
-    expect(w.stored()).toEqual(before);
-    expect(w.hub.posted.filter((m) => m.from === a.id)).toEqual([]);
-    expect(w.locks.isHeld(REFRESH_LOCK)).toBe(false);
-
-    track(b.controller.refresh({ trigger: 'refresh-token', fresh: true }));
-    await w.run();
-    expect(callA.status).toBe('resolved');
-    expect(a.cache.getTokens()?.refresh_token).toBe(w.stored()?.refresh_token);
-    expect(a.of('refresh').map((r) => r.source)).toEqual(['adopted']);
-    await w.run(30_000);
-    expect(a.of('session:expired')).toEqual([]);
-  });
-
-  it('ends only the blocked tab after 20 s with no successor; storage and the other tab are untouched', async () => {
+describe('cross-tab: a blocked answer under the lock ends every tab at once (§2.13 #6)', () => {
+  it('ends the sender and the other tab once, deletes the dead pair and sends nothing more', async () => {
     const w = createWorld({ tabs: 2, answer: () => ({ error: blockedError() }) });
     const [a, b] = w.tabs;
-    const before = w.stored();
     track(a.controller.refresh({ trigger: 'token-check' }));
-    await w.run(20_000);
-    expect(a.of('session:expired')).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
-    expect(b.names()).toEqual([]);
-    expect(b.cache.getTokens()).toEqual(before);
-    expect(w.stored()).toEqual(before);
-    expect(posted(w, 'session-ended')).toEqual([]);
+    await w.run();
+    expect(a.of('error')[0].refresh).toMatchObject({ classification: 'blocked', strikes: 0, willRetry: false });
+    expect(a.of('session:expired')).toEqual([{ reason: 'refresh_failed', origin: 'this-tab' }]);
+    expect(b.of('session:expired')).toEqual([{ reason: 'refresh_failed', origin: 'other-tab' }]);
+    expect(w.stored()).toBeUndefined();
+    expect(posted(w, 'session-ended')).toHaveLength(1);
+    expect(w.locks.isHeld(REFRESH_LOCK)).toBe(false);
+    await w.run(60_000);
+    expect(w.requests).toHaveLength(1);
   });
 });
 

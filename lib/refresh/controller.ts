@@ -8,7 +8,7 @@
  *   idle → waiting (lock queued) → refreshing (request in flight) → idle | backoff | blocked-wait
  *   backoff: the holder keeps the lock, a retry timer is armed, every caller joins the next
  *     attempt; a tab granted the lock with a shared `nextAt` in the future enters it too (handover);
- *   blocked-wait: `error.token.blocked`, the lock released, waiting ≤ 20 s for the successor;
+ *   blocked-wait: `error.token.blocked` without the refresh lock, waiting ≤ 20 s for the successor;
  *   ended: the session ended in this tab (strikes, end message, emptied storage, identity change,
  *     successor timeout, sign-out). An ended tab revives on a new-lineage pair (§2.9.12).
  *
@@ -948,7 +948,10 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       // The id or CSRF token changed since the send (another tab signed in): no token to fence here, so
       // this is an ordinary strike and the retry goes out with the new cookie.
       const endsAtOnce = failure.id === UpgradeErrorIds.tokenAccessEnded || failure.id === UpgradeErrorIds.tokenInvalid;
-      if (endsAtOnce && opaqueMarker() !== request.marker) delete failure.terminal;
+      if (opaqueMarker() !== request.marker) {
+        if (endsAtOnce) delete failure.terminal;
+        else if (failure.kind === 'blocked' && port.coordinated) failure.kind = 'auth';
+      }
     }
 
     if (heldRefused) {
@@ -963,6 +966,11 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     switch (failure.kind) {
       case 'blocked':
         emitError('refresh', request.trigger, error, errorInfo('blocked'));
+        // Under the lock no other tab can be refreshing this token, and none has reported a newer one: it is dead.
+        if (port.coordinated && !heardSince(request.sentAt)) {
+          endByStrikes(request, error);
+          return;
+        }
         enterBlockedWait(pending, request.sentAt, error, request.marker);
         return;
       case 'auth': {
@@ -1072,6 +1080,9 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     blocked.cancel = clock.setTimeout(tick, cookieFallback ? COOKIE_BLOCKED_RETRY_MS : BLOCKED_SUCCESSOR_POLL_MS);
   };
 
+  /** Cookie/BFF: another tab reported a refresh at or after `sentAt`. */
+  const heardSince = (sentAt: number): boolean => sessionRefreshedAt !== undefined && sessionRefreshedAt >= sentAt;
+
   /** True when the wait ended on a successor (adopted from cache or storage). */
   const checkSuccessor = (): boolean => {
     if (state.kind !== 'blocked-wait') return false;
@@ -1079,7 +1090,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     if (mode() === 'json') {
       if (!fence.adoptSuccessor()) return false;
     } else {
-      const heard = sessionRefreshedAt !== undefined && sessionRefreshedAt >= current.sentAt;
+      const heard = heardSince(current.sentAt);
       // Fallback (no channel): a change of the stored id token or CSRF token after the send (§2.11).
       const marker = opaqueMarker();
       const changed = !port.coordinated && marker !== undefined && marker !== current.marker;

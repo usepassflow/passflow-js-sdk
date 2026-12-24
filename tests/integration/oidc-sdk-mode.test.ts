@@ -167,6 +167,18 @@ describe('a landing this tab started is redeemed at /oidc/token', () => {
     expect(endpoint.calls[0]!.form.get('code_verifier')).toBe(slot.verifier);
   });
 
+  test("a refused sign-up lands as one Error with the server's code and message", async () => {
+    const { h, slot } = await started({ prompt: 'create' });
+    const query = { error: 'invalid_request', error_description: 'prompt=create is not available for this client' };
+    h.land(landingUrl({ ...query, state: slot.state }));
+    const { c } = take(h, 'handleTokensRedirect');
+    await outcome(c);
+    expect(c.of(PassflowEvent.SignIn)).toEqual([]);
+    expect(c.of(PassflowEvent.Error)).toEqual([
+      expect.objectContaining({ operation: 'oidc.redirect', code: 'invalid_request', message: query.error_description }),
+    ]);
+  });
+
   test('a caller list without openid still needs an ID token: an answer without one is refused', async () => {
     const { h, key, slot } = await started({ scopes: ['email', 'offline'] });
     const issued = await tokenResponse(key, null, 'email offline');

@@ -91,6 +91,8 @@ your `SessionExpired` handler.
     in the app settings. Use the app's own sign-in form, or deliver the tokens in JSON.
   - When another user signs in in another tab, the first user's tabs end with `SessionExpired` and reason
     `identity_changed`. `logOut()` in such a tab ends only that tab.
+  - A tab whose session has ended sends no signed-in call: it rejects with 401 `error.api.request.token.invalid`
+    until a new sign-in there.
   - Social and company sign-in work as before: PKCE must be on, and the `url` you give the SDK must be the
     server's public host unless the app is `human_only`.
   - `withAuth`, `attachAuth` and `createClient` send credentials and `X-Passflow-CSRF: 1` to the page's own

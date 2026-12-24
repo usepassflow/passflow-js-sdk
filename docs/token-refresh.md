@@ -98,6 +98,12 @@ Two new events, and new fields on existing ones:
   emits.
 - `SignIn` with `origin: 'other-tab'` comes from an ended tab that finds a new session in storage
   (another tab signed in). A tab's own sign-in has no `origin`.
+- A tab that was already signed out when it loaded, or whose instance is newer than the session's end, may
+  report another tab's sign-in differently, depending on the browser: as `Refresh` with source `'adopted'`
+  and no `SignIn`, or as a short `SignOut` followed by `SignIn`, both with `origin: 'other-tab'`. So
+  treat `Refresh` as signed in when `isAuthenticated()` is true. A short `SignOut` can come before the
+  `SignIn`: do not redirect inside the `SignOut` handler, but a moment later, and only if
+  `isAuthenticated()` is still false.
 
 ### `ErrorPayload`
 

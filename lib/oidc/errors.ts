@@ -56,7 +56,7 @@ export const confidentialClientMessage = (type: string): string =>
 export const hostedSignInOfCookieApp = (): never => {
   throw new PassflowOidcError(
     'COOKIE_DELIVERY_NOT_SUPPORTED',
-    "authRedirect() does not work for an app that delivers its tokens in cookies. Use the app's own sign-in form (password, code, passkey or security key); to step up, use passflow.upgrade.",
+    "authRedirect() does not work for an app that delivers its tokens in cookies. Use the app's own sign-in form (password, code, passkey or security key), or set the app's token delivery to JSON to use the hosted login. To step up, use passflow.upgrade.",
   );
 };
 

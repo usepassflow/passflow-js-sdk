@@ -19,7 +19,7 @@ test.each([
   await expect(refusal).rejects.toBeInstanceOf(PassflowOidcError);
   await expect(refusal).rejects.toMatchObject({
     code: 'COOKIE_DELIVERY_NOT_SUPPORTED',
-    message: expect.stringMatching(/sign.in form/i),
+    message: expect.stringMatching(/own sign-in form.*token delivery to JSON.*passflow\.upgrade/),
   });
   expect(t.of(PassflowEvent.Error)).toEqual([
     expect.objectContaining({ code: 'COOKIE_DELIVERY_NOT_SUPPORTED', operation: 'auth-redirect' }),

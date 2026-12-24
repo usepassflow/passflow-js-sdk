@@ -3004,7 +3004,7 @@ export class Passflow {
    *
    * An app that delivers its tokens in cookies (`token_delivery: "cookie"` in its settings) is refused
    * with `COOKIE_DELIVERY_NOT_SUPPORTED`, also with `acrValues` and `maxAge`: use the app's own
-   * sign-in form, and `passflow.upgrade` to step up.
+   * sign-in form, or deliver its tokens in JSON. To step up, use `passflow.upgrade`.
    *
    * Reads the app settings (one read per app id). Every failure emits one `Error` with operation
    * `auth-redirect` and rejects; nothing navigates then.

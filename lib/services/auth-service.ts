@@ -1579,7 +1579,8 @@ export class AuthService {
    * effort), then deletes the stored tokens, id token and CSRF token and clears the token cache.
    *
    * In cookie mode only the server can clear the cookies, so the logout request goes first: when it
-   * fails this rejects, no other tab is told and nothing local is deleted. `requestSent`: the server
+   * fails this rejects, no other tab is told and nothing local is deleted. When another user has signed in in
+   * another tab, the cookies and the stored ID token are theirs: only this tab ends, with no request. `requestSent`: the server
    * has cleared them already, so no request is sent.
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.

@@ -101,8 +101,9 @@ The SDK checks the stored session with the server:
 
 ## Refresh
 
-An SDK call answered 401 starts one refresh and is sent once more. Several tabs send one refresh between
-them. The request is `POST /auth/refresh` with the body `{}`, or `{"upgrade": …}` for a step-up. With
+An SDK call answered 401 starts one refresh and is sent once more. Tabs do not refresh
+at the same time. One refresh usually serves them all, but a second tab may send one of its own afterwards
+(see [token-refresh.md](token-refresh.md#cross-tab-protocol-coordinated-mode)). The request is `POST /auth/refresh` with the body `{}`, or `{"upgrade": …}` for a step-up. With
 `deviceKey: true` the [device proof](device-key.md) goes with it.
 
 | Refresh answer | Result |

@@ -1776,8 +1776,9 @@ Every refresh in a `Passflow` instance (`refreshToken()`, `getTokens(true)`,
 30 s, and the step-up commit) goes through one refresh controller. In a browser it coordinates
 with the other tabs of the origin, so the engine's one-time refresh tokens are never replayed:
 
-- **One refresh per browser.** One tab refreshes under the Web Lock `passflow-refresh`; the others
-  adopt its tokens through the `BroadcastChannel` `passflow-auth` and send nothing.
+- **One refresh at a time.** One tab refreshes under the Web Lock `passflow-refresh`; the others
+  adopt its result through the `BroadcastChannel` `passflow-auth`. In cookie and BFF modes a second tab
+  may still send a refresh of its own afterwards, with the new cookie.
 - **Compare-and-set save.** An answer is saved only if storage still holds the token that was
   sent; a late answer never rolls a newer token back.
 - **Failures are classified.** Network errors, timeouts, 429 and 5xx keep the tokens and retry

@@ -104,6 +104,8 @@ Two new events, and new fields on existing ones:
   treat `Refresh` as signed in when `isAuthenticated()` is true. A short `SignOut` can come before the
   `SignIn`: do not redirect inside the `SignOut` handler, but a moment later, and only if
   `isAuthenticated()` is still false.
+- In JSON mode the same goes for `SessionExpired` with reason `'identity_changed'`: when another person signed in
+  in another tab, `SignIn` for that person follows at once.
 
 ### `ErrorPayload`
 

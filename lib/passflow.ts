@@ -68,7 +68,7 @@ import {
   type UpgradeDomain,
   UserAPI,
 } from './api';
-import type { AxiosClient, AxiosUpgradeHandler } from './api/axios-client';
+import { type AxiosClient, type AxiosUpgradeHandler, sessionEndedError } from './api/axios-client';
 import { createRiskIds, type RiskIdProvider, type RiskIds } from './attack-protection/risk-ids';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
@@ -429,10 +429,15 @@ export class Passflow {
         onSessionChange: (listener) => this.subscribeToSessionChange(listener),
         // A refresh that fails leaves the expired token in storage; that one is never sent.
         readAccessToken: async () => {
-          if (this.getDeliveryMode() === TokenDeliveryMode.Cookie) {
-            await this.authService.ensureCookieAccess();
-            return this.isAuthenticated() ? COOKIE_SESSION : undefined;
+          const cookieMode = this.getDeliveryMode() === TokenDeliveryMode.Cookie;
+          if (cookieMode) await this.authService.ensureCookieAccess();
+          // In an ended tab the cookies may be another user's. After a sign-out they are only when a user
+          // signed in since, and the stored mode tells: this tab's own one is no longer cookie.
+          const { ended, signedOut } = this.authService.refresh;
+          if (ended && (cookieMode || this.storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie)) {
+            if (!signedOut || this.storageManager.getIdToken()) throw sessionEndedError();
           }
+          if (cookieMode) return this.isAuthenticated() ? COOKIE_SESSION : undefined;
           const token = (await this.getTokens(true))?.access_token;
           return token && !isTokenExpired(parseToken(token)) ? token : undefined;
         },

@@ -92,7 +92,8 @@ your `SessionExpired` handler.
   - When another user signs in in another tab, the first user's tabs end with `SessionExpired` and reason
     `identity_changed`. `logOut()` in such a tab ends only that tab.
   - A tab whose session has ended sends no signed-in call: it rejects with 401 `error.api.request.token.invalid`
-    until a new sign-in there.
+    until a new sign-in there. `withAuth`, `attachAuth` and `createClient` requests do the same. A plain `fetch`
+    of your own still goes out, with the cookies of whoever is signed in.
   - Social and company sign-in work as before: PKCE must be on, and the `url` you give the SDK must be the
     server's public host unless the app is `human_only`.
   - `withAuth`, `attachAuth` and `createClient` send credentials and `X-Passflow-CSRF: 1` to the page's own
@@ -1766,7 +1767,8 @@ await client.get("/orders"); // carries the token
 - Requires axios 1.x. On 0.27.x the interceptor cannot see a client default
   `defaults.headers.common.Authorization`, so the token replaces it.
 - In a cookie app the same requests go with credentials and `X-Passflow-CSRF: 1` instead of a token. Your
-  backend must allow both: see [docs/cookie-delivery.md](docs/cookie-delivery.md#your-own-backend).
+  backend must allow both: see [docs/cookie-delivery.md](docs/cookie-delivery.md#your-own-backend). In a tab
+  whose session has ended they reject and are not sent.
 - A BFF session holds no access token in the page, so nothing is added there.
 
 ### Token refresh across tabs

@@ -269,8 +269,10 @@ picker work as before. For a cookie app that means:
 - **`enterpriseStart` and `createEnterpriseAuthUrl` create no challenge.** For a connection you know, use
   `federatedAuthWithRedirect({ provider: 'conn_<connection_id>' })`, which does. See [enterprise-sso.md](enterprise-sso.md).
 - **Tokens in a URL are refused** with `TOKENS_IN_URL_NOT_ALLOWED`.
-- **The auth host must be the server's public host** (`general.host`), unless the app is `human_only`. On another
-  host the sign-in fails with `error.federated.no.cookie`.
+- **The auth host can be the app's own host.** The start sends the browser on to the server's public host, which sets
+  the cookie that the provider's answer needs. The server must have that public address set (`general.host`).
+- **`error.federated.no.cookie`** means that the provider's answer came without that cookie, for example in another
+  browser than the one that started. Start the sign-in again.
 - **The Google account picker** is available only when the page is on the auth host's own origin. Elsewhere
   `googleNativeAvailable()` answers `false`.
 

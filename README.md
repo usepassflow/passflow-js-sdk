@@ -94,8 +94,8 @@ your `SessionExpired` handler.
   - A tab whose session has ended sends no signed-in call: it rejects with 401 `error.api.request.token.invalid`
     until a new sign-in there. `withAuth`, `attachAuth` and `createClient` requests do the same. A plain `fetch`
     of your own still goes out, with the cookies of whoever is signed in.
-  - Social and company sign-in work as before: PKCE must be on, and the `url` you give the SDK must be the
-    server's public host unless the app is `human_only`.
+  - Social and company sign-in work as before: PKCE must be on. The `url` you give the SDK can be the app's own
+    host.
   - `withAuth`, `attachAuth` and `createClient` send credentials and `X-Passflow-CSRF: 1` to the page's own
     origin and the listed ones, so a backend on another origin must allow both in its CORS answers.
   - `passkeyAuthenticate` and `securityKeyAuthenticate` complete the sign-in: one `SignIn`, and

@@ -75,6 +75,11 @@ sign-in emits one `SignIn`.
 Once a tab's session has ended, that tab stays signed out until it signs in or loads again, also when another
 tab has signed in since: `isAuthenticated()` is false and `getTokens()` resolves with `undefined`.
 
+**Another user signs in in another tab.** The tabs of a browser share the cookies, so the first user's tabs end:
+one `SessionExpired` with reason `identity_changed` each, and `isAuthenticated()` is false. Show the sign-in
+form there. SDK calls made in such a tab before a new sign-in still go out with the new user's cookies. After a
+reload the tab is signed in as the new user.
+
 **A page origin that is not listed.** When the server knows the origin but this app does not list it, the call
 rejects with 403 `error.api.origin.not.allowed` and nothing is stored. An origin the server does not trust at
 all gets no CORS headers: the browser reports a network error, and no id can be read. Check `origins` for both.
@@ -216,6 +221,8 @@ try {
   Without it the identity provider's own session stays open. The app's cookies are gone in both cases.
 - **`logOut()`, not `reset()`.** `reset()` clears only this browser's local state and leaves the cookies. The SDK then
   no longer knows of the session, so a later `logOut()` does not clear them either.
+- **Another user's session.** When another user has signed in in another tab since, `logOut()` ends only its own
+  tab: one `SignOut`, no request, and the other user stays signed in. `reset()` leaves that user's stored ID token too.
 - **Waiting calls.** A call that waits for a refresh when `logOut()` starts rejects, also when the sign-out then
   fails. The next call refreshes again.
 - **`revokeSession()`** of the current session clears the cookies with its own answer. No logout request
@@ -230,6 +237,7 @@ In this version `authRedirect()` does not work for a cookie app. It rejects befo
 `auth-redirect`. Nothing navigates and nothing is stored.
 
 - Use the app's own sign-in form: password, code, passkey or security key.
+- To use the hosted login instead, set the app's token delivery to JSON.
 - `authRedirect({ acrValues, maxAge })` is refused too. Step up with `passflow.upgrade`.
 - When the app settings cannot be read, it rejects with the read's error.
 - **On a server that does not send `token_delivery` in the app settings the refusal does not work.** The hosted

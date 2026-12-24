@@ -362,7 +362,7 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    refresh token does end, after the same wait, when the stored one is removed.
 9. **Identity change.** If storage holds another user's tokens, a tab clears its cache, emits
    `SessionExpired{identity_changed}`, deletes nothing, then emits `SignIn{other-tab}` with the new
-   user's tokens.
+   user's tokens. In cookie mode no `SignIn` follows (see "Cookie and BFF modes").
 10. **Revival.** An ended tab that sees a new session in storage (another `sid` or `sub`) caches it
     and emits `SignIn{other-tab}`. It never revives on the token that ended it.
 
@@ -426,6 +426,9 @@ check on the answer's id token `sub`.
 - In cookie mode a tab whose session ended stays signed out until it signs in or loads again:
   `isAuthenticated()` is false, `getTokens()` resolves `undefined`, and `restoreSession()` resolves
   `false` with no request.
+- In cookie mode a tab that sees another user's ID token in storage, on a storage event or when it comes back
+  to the foreground, ends with `SessionExpired{identity_changed, this-tab}` and deletes nothing. `logOut()` and `reset()` in a tab
+  whose user is no longer the stored ID token's end only that tab: no request, no message, nothing deleted.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
   401, a 2xx without a user or with another user than the stored ID token's (cookie mode), or a 2xx
   whose body has no truthy `authenticated` (a BFF's `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It

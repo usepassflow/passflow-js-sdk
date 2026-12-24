@@ -606,6 +606,17 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     if (cause === 'identity-changed') checkRevival();
   };
 
+  /**
+   * Cookie mode: another tab signed in as another user. The stored ID token and the cookies this tab
+   * shares are that user's, so this tab may end only itself.
+   */
+  const heldByAnotherUser = (): boolean => {
+    if (mode() !== 'cookie') return false;
+    const mine = identity();
+    const stored = tokensSubject(storage.getTokens());
+    return mine !== undefined && stored !== undefined && stored !== mine;
+  };
+
   /** What checkStoredBeforeSend threw (or anything else a storage read under the lock threw). */
   const onStoredLost = (error: unknown): void => {
     if (error instanceof IdentityChanged) {
@@ -1270,6 +1281,10 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       checkRevival();
       return;
     }
+    if (heldByAnotherUser()) {
+      endSession('identity-changed');
+      return;
+    }
     if (state.kind === 'blocked-wait' && mode() !== 'json') {
       checkSuccessor();
       return;
@@ -1540,6 +1555,11 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     }
   };
 
+  const signedOutHere = (): void => {
+    if (state.kind !== 'ended') endSession('signed-out-here');
+    endedFp = undefined;
+  };
+
   const signOut = async (cleanup: (newest?: string) => Promise<void>, remote?: () => Promise<void>): Promise<void> => {
     // A disposed instance has no lock, channel or cycle left; local cleanup still runs.
     if (disposed) {
@@ -1552,6 +1572,11 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     await settledInFlight(deadline - now());
     stopForSignOut();
     if (port.coordinated && !port.holding) await want('logout', deadline - now());
+    if (heldByAnotherUser()) {
+      signedOutHere();
+      port.release();
+      return;
+    }
     if (remote) {
       // Callers that came while this waited for the lock: a failed request would leave them waiting for ever.
       stopForSignOut();
@@ -1569,8 +1594,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       postSignedOut();
       await cleanup(storage.getTokens()?.refresh_token);
     } finally {
-      if (state.kind !== 'ended') endSession('signed-out-here');
-      endedFp = undefined;
+      signedOutHere();
       port.release();
     }
   };
@@ -1578,12 +1602,12 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
   const signOutNow = (cleanup: (newest?: string) => void): void => {
     if (disposed) return cleanup(storage.getTokens()?.refresh_token);
     stopForSignOut();
+    if (heldByAnotherUser()) return signedOutHere();
     try {
       postSignedOut();
       cleanup(storage.getTokens()?.refresh_token);
     } finally {
-      if (state.kind !== 'ended') endSession('signed-out-here');
-      endedFp = undefined;
+      signedOutHere();
     }
   };
 

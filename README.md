@@ -88,7 +88,9 @@ your `SessionExpired` handler.
   - `error.api.origin.not.allowed` at refresh is no strike and is not retried. Its `Error` has the new
     `refresh.classification` `'setup'`; an exhaustive `switch` over it needs the new case.
   - `authRedirect()` is refused with `COOKIE_DELIVERY_NOT_SUPPORTED` on a server that sends `token_delivery`
-    in the app settings. Use the app's own sign-in form.
+    in the app settings. Use the app's own sign-in form, or deliver the tokens in JSON.
+  - When another user signs in in another tab, the first user's tabs end with `SessionExpired` and reason
+    `identity_changed`. `logOut()` in such a tab ends only that tab.
   - Social and company sign-in work as before: PKCE must be on, and the `url` you give the SDK must be the
     server's public host unless the app is `human_only`.
   - `withAuth`, `attachAuth` and `createClient` send credentials and `X-Passflow-CSRF: 1` to the page's own

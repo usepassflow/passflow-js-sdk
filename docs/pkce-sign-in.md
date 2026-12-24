@@ -205,8 +205,8 @@ With `hostedSession: true` only `completeFederatedLanding()` takes a landing, wh
 
 On every app, PKCE on or off, `authRedirect()` starts an authorization-code request with PKCE at
 `/oidc/authorize`, and hosted sign-in returns an authorization code (`?code=&state=`). The proof key,
-`state`, `nonce`, client id and redirect URI stay in this tab's sessionStorage (`passflow_oidc_pkce`)
-for 10 minutes; a newer start in the same tab replaces them.
+`state`, `nonce`, client id, redirect URI, scopes and your own `state` stay in this tab's sessionStorage
+(`passflow_oidc_pkce`) for 10 minutes; a newer start in the same tab replaces them.
 
 An app that delivers its tokens in cookies is refused before any redirect: `authRedirect()` rejects with
 `PassflowOidcError` `COOKIE_DELIVERY_NOT_SUPPORTED`, with or without `acrValues` and `maxAge`. Use the app's own

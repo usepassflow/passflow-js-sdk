@@ -182,6 +182,15 @@ describe('SDK mode: authorize URL and proof key record', () => {
     expect(slot.redirectUri).toBe(PAGE);
   });
 
+  test("prompt 'create' is sent as is, and without it no prompt is sent", async () => {
+    const h = modeHarness(SIMPLE_APP);
+    const c = h.client();
+    const signUp = await startSdkSignIn(h, c, { prompt: 'create' });
+    expect(signUp.url.searchParams.get('prompt')).toBe('create');
+    const signIn = await startSdkSignIn(h, c);
+    expect(signIn.url.searchParams.has('prompt')).toBe(false);
+  });
+
   test('an explicit redirectUrl is sent and recorded as given', async () => {
     const h = modeHarness(SDK_APP, { url: `${PAGE}?deep=1` });
     const c = h.client();
@@ -430,11 +439,29 @@ describe('setAppId reaches the sign-in flows', () => {
   });
 });
 
+describe('order of the refusals', () => {
+  test('a differing url comes before a bad maxAge, and a bad maxAge before a missing app id', async () => {
+    const h = modeHarness(SDK_APP);
+    const none = () => h.client({ appId: undefined });
+    const a = none();
+    await expectRefused(
+      h,
+      a,
+      a.sdk.authRedirect({ url: 'https://other.passflow.example', maxAge: -1 }),
+      'OVERRIDE_NOT_SUPPORTED',
+    );
+    const b = none();
+    await expectRefused(h, b, b.sdk.authRedirect({ maxAge: -1 }), 'INVALID_MAX_AGE');
+  });
+});
+
 describe('without an app id', () => {
   test('authRedirect: APP_ID_MISSING, no navigation', async () => {
     const h = modeHarness(SDK_APP);
     const c = h.client({ appId: undefined });
+    const read = vi.spyOn(c.sdk as unknown as { readAppSettings: () => unknown }, 'readAppSettings');
     await expectRefused(h, c, c.sdk.authRedirect(), 'APP_ID_MISSING');
+    expect(read).not.toHaveBeenCalled();
     expect(h.settingsReads()).toBe(0);
     expect(sessionStorage.getItem(OIDC_SLOT)).toBeNull();
   });

@@ -172,6 +172,11 @@ export type AuthRedirectOptions = {
    * e.g. a challenge's `maxAge`. A non-negative integer; `0` asks for a new sign-in.
    */
   maxAge?: number;
+  /**
+   * `'create'` opens the hosted login on its sign-up page. An app whose registration is closed lands with an
+   * `Error` with operation `oidc.redirect` and code `invalid_request`.
+   */
+  prompt?: 'create';
 };
 
 /** Options of `logOut()`. */
@@ -2897,7 +2902,7 @@ export class AuthService {
    */
   async authRedirect(options: AuthRedirectOptions = {}): Promise<void> {
     try {
-      const { url, appId, redirectUrl, scopes, state, maxAge } = options;
+      const { url, appId, redirectUrl, scopes, state, maxAge, prompt } = options;
       const acrValues = options.acrValues || undefined;
       if (
         (url !== undefined && normaliseUrl(url) !== normaliseUrl(this.url)) ||
@@ -2930,6 +2935,7 @@ export class AuthService {
         scopes: scopes ?? this.scopes,
         acrValues,
         maxAge,
+        prompt,
         appState: state,
       });
       this.platform.navigateTo(target);

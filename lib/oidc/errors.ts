@@ -62,7 +62,7 @@ export const hostedSignInOfCookieApp = (): never => {
 
 /** The token endpoint's `invalid_client`, for a server that does not report `public_client`. */
 export const INVALID_CLIENT_MESSAGE =
-  'This app is a confidential client. For a browser app set its type to SPA (or token_endpoint_auth_method to none); a server-side app must redeem the code on its server with the client secret.';
+  'This app is a confidential client. For a browser app, an admin must set its token_endpoint_auth_method to none, or its type to SPA with PKCE on and no other token_endpoint_auth_method; a server-side app must redeem the code on its server with the client secret.';
 
 /** Refusal of tokens received in a URL by an app that is not known to be in Simple mode. */
 export const tokensInUrlNotAllowed = (): PassflowOidcError =>

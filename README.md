@@ -61,13 +61,18 @@ your `SessionExpired` handler.
      gets `SECURE_CONTEXT_REQUIRED`. The same tab must finish the sign-in within 10 minutes, with sessionStorage.
   3. **The page must be able to call `/oidc/token`** on the Passflow server: allow it in your CSP's `connect-src`.
   4. **The redirect URL** defaults to the page's origin and path, with no query or fragment. Register it exactly,
-     or pass a registered `redirectUrl`.
+     or pass a registered `redirectUrl`. It must be on the same origin as the page that calls `authRedirect()`:
+     on another origin (`www.example.com` to `app.example.com`) nothing signs in and no `Error` comes.
   5. **The app must be a public client.** An app with a secret gets `CONFIDENTIAL_CLIENT`: an admin sets its
-     `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on.
+     `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on and no other
+     `token_endpoint_auth_method`.
   6. **The scopes** are your list plus `openid`. A refresh token needs `offline` in the list; the default list has it.
   7. **The instance needs its app id** before `authRedirect()`; without one it rejects with `APP_ID_MISSING`.
 
   The `state` you pass to `authRedirect()` still comes back as `state` on `SignIn`, now in every app.
+- Added: `authRedirect({ prompt: 'create' })` opens the hosted login on its sign-up page. It replaces a link to
+  `/web/signup` with a return address, which no longer leads back to the app: link to a page of your app that
+  calls it.
 - Added: `hostedSession: true`, only for the login page that the Passflow server itself serves. The
   session is an HttpOnly cookie and the SDK holds no app tokens. `passflow.hostedSession` has the
   `state`, `refresh()` and `fetch()`; `PassflowEvent.HostedSessionChanged` reports each change, and
@@ -1188,14 +1193,18 @@ Nothing is retried: the user signs in again.
 - `options.state` is your own value. It is kept in this tab, not sent, and comes back on the `SignIn` event as
   `payload.state`. The SDK generates the OAuth `state` itself.
 - The default `redirectUrl` is the page's origin and pathname, because the redirect URI must match a
-  registered one exactly. A deep link passes an explicit, registered `redirectUrl`.
+  registered one exactly. A deep link passes an explicit, registered `redirectUrl`. It must be on the origin of
+  the page that calls `authRedirect()`, whose sessionStorage holds the proof key.
+- `authRedirect({ prompt: 'create' })` opens the sign-up page. The new user lands signed in, as after a sign-in.
+  When the app's registration is closed or by invitation only, the landing is one `Error` with operation
+  `oidc.redirect`, code `invalid_request` and the server's message.
 - The scopes are your list plus `openid`, which is always added, so an ID token is always issued. It carries the
   profile claims the scopes release (`email`, `profile`) and, with `tenant:all`, the `tenants` claim.
   The access token carries neither unless an app or resource claim list names them. After a refresh
   the tokens have the same shape as ones from `/auth/login`.
 - The app must be a public client. An app whose settings report `public_client: false` is refused before any
   redirect with code `CONFIDENTIAL_CLIENT` and a message naming the fix: an admin sets the app's
-  `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on.
+  `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on and no other `token_endpoint_auth_method`.
 - The page must be a secure context (https or localhost) and sessionStorage must be writable;
   otherwise `authRedirect()` rejects with `SECURE_CONTEXT_REQUIRED` or `STORAGE_UNAVAILABLE`.
 - The instance needs an app id; without one `authRedirect()` rejects with `APP_ID_MISSING`.
@@ -1359,7 +1368,7 @@ the signal. A `?code=` this tab did not ask for leaves the URL alone and emits n
 
 A host that builds its instance during render, as React StrictMode may discard it, sets
 `deferFederatedLanding: true` and calls `completeFederatedLanding()` once the instance is kept. It takes
-the SDK-mode hosted sign-in landing (`?code=&state=`) the same way: `true` means this tab started that
+the hosted sign-in landing (`?code=&state=`) the same way: `true` means this tab started that
 sign-in and the outcome follows by event; `false` means nothing was touched and no event follows.
 
 The federated payload also takes `state` (echoed back on a Simple-mode landing) and

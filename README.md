@@ -73,6 +73,30 @@ your `SessionExpired` handler.
   `TwoFactorRecoveryCodesByCodeStartResponse`, `codeDigits` on `UpgradeCodeSent` at step-up. The SDK
   passes `code_digits` on unchecked: accept only a whole number from 4 to 8 and treat anything else as
   six. `codeDigits` is already checked. See [docs/two-factor-codes.md](docs/two-factor-codes.md).
+- Fixed: a refresh refused with `error.token.access_ended` ends the session on the first answer, in every
+  mode. Before, it counted as one of the `refreshStrikes`.
+- Added: cookie delivery, for an app whose tokens the server keeps in HttpOnly cookies. See
+  [docs/cookie-delivery.md](docs/cookie-delivery.md) for the setup, your backend's duties and the limits.
+  JSON and BFF apps send the same requests as before, except that the password-reset completion now goes
+  with credentials. New types: `AppSettings.token_delivery`, `PassflowAuthorizationResponse.expires_in` and
+  the `OidcErrorCode` `COOKIE_DELIVERY_NOT_SUPPORTED`. What changes for a cookie app:
+  - Session calls send `X-Passflow-CSRF: 1` instead of `X-CSRF-Token`.
+  - `logOut()` calls `POST /auth/logout` and rejects when that fails: no `SignOut`, nothing local cleared,
+    and a repeat is safe. Before, it signed out locally whatever the server answered. Call `logOut()`, not
+    `reset()`, which leaves the cookies.
+  - A refresh answered `error.api.request.token.invalid` ends the session at once.
+  - `error.api.origin.not.allowed` at refresh is no strike and is not retried. Its `Error` has the new
+    `refresh.classification` `'setup'`; an exhaustive `switch` over it needs the new case.
+  - `authRedirect()` is refused with `COOKIE_DELIVERY_NOT_SUPPORTED` on a server that sends `token_delivery`
+    in the app settings. Use the app's own sign-in form.
+  - Social and company sign-in work as before: PKCE must be on, and the `url` you give the SDK must be the
+    server's public host unless the app is `human_only`.
+  - `withAuth`, `attachAuth` and `createClient` send credentials and `X-Passflow-CSRF: 1` to the page's own
+    origin and the listed ones, so a backend on another origin must allow both in its CORS answers.
+  - `passkeyAuthenticate` and `securityKeyAuthenticate` complete the sign-in: one `SignIn`, and
+    `isAuthenticated()` is true.
+- Changed: `withAuth`, `attachAuth` and `createClient` resolve a relative address against `<base href>`, as the
+  browser does.
 - Changed: the publish workflow puts `X.Y.Z-rc.N` on the npm dist-tag `rc` and marks its release page
   as a prerelease; `X.Y.Z` goes to `latest`.
 
@@ -1153,6 +1177,10 @@ if (!passflow.isAuthenticated()) {
   - The page must be a secure context (https or localhost) and sessionStorage must be writable;
     otherwise `authRedirect()` rejects with `SECURE_CONTEXT_REQUIRED` or `STORAGE_UNAVAILABLE`.
 
+An app that delivers its tokens in cookies cannot use the hosted sign-in in this version: `authRedirect()` rejects
+with `COOKIE_DELIVERY_NOT_SUPPORTED` before any redirect. See
+[docs/cookie-delivery.md](docs/cookie-delivery.md#hosted-sign-in-is-refused).
+
 `options.url` and `options.appId` may only repeat the instance's own values (compared without case,
 default port or trailing slash); a different value rejects with `OVERRIDE_NOT_SUPPORTED`. Create a
 second `Passflow` instance for another server or app. Every failure, including a failed settings read,
@@ -1215,6 +1243,9 @@ const signOut = async () => {
   }
 };
 ```
+
+In a cookie app `logOut()` rejects when its request fails, and nothing local is cleared: ask the user to
+try again later. See [docs/cookie-delivery.md](docs/cookie-delivery.md#sign-out).
 
 ### Passwordless Authentication
 
@@ -1714,8 +1745,8 @@ await client.get("/orders"); // carries the token
 - The token goes only to the page's own origin (`location.origin`) and to the origins in
   `options.origins`. Origins are compared exactly, scheme, host and port: `https://api.example.com`
   does not cover `http://api.example.com`, `https://api.example.com:8443` or
-  `https://api.example.com.evil.com`. A relative URL resolves against the page. On axios the check
-  uses the URL axios sends: a relative URL is joined to `baseURL`, an absolute one is judged by its own
+  `https://api.example.com.evil.com`. A relative URL resolves as the browser does it, `<base href>`
+  included. On axios the check uses the URL axios sends: a relative URL is joined to `baseURL`, an absolute one is judged by its own
   origin, and with `allowAbsoluteUrls: false` an absolute one is joined to `baseURL` too. Outside a
   browser page (SSR, React Native) only the listed origins get it. List http(s) origins only: an
   `origins` entry that is not a URL, or has no origin to match (`capacitor://localhost`, `file:`, a
@@ -1730,7 +1761,9 @@ await client.get("/orders"); // carries the token
   Add such interceptors after `attachAuth`, or set the header in them yourself.
 - Requires axios 1.x. On 0.27.x the interceptor cannot see a client default
   `defaults.headers.common.Authorization`, so the token replaces it.
-- A cookie or BFF session holds no access token in the page, so nothing is added there.
+- In a cookie app the same requests go with credentials and `X-Passflow-CSRF: 1` instead of a token. Your
+  backend must allow both: see [docs/cookie-delivery.md](docs/cookie-delivery.md#your-own-backend).
+- A BFF session holds no access token in the page, so nothing is added there.
 
 ### Token refresh across tabs
 
@@ -1747,7 +1780,8 @@ with the other tabs of the origin, so the engine's one-time refresh tokens are n
   on one shared schedule: 1, 3, 10, 30 s, then every 60 s, plus up to 20 % jitter, never sooner
   than a `Retry-After`. Authentication failures end the session after `refreshStrikes` (default
   3); a terminal one (`error.token.access_ended`, or a device-key error) ends it at once, whatever
-  the count. `error.token.blocked` (the token was already used by another tab) never signs anyone out.
+  the count; in a cookie app `error.api.request.token.invalid` does too. `error.token.blocked` (the
+  token was already used by another tab) never signs anyone out.
 - **Events.** `RefreshFailing` once when an outage starts, `RefreshRecovered` once when it ends,
   `Refresh` with `source: 'refresh' | 'upgrade' | 'adopted'`, `SessionExpired` only for a real end,
   and exactly one `SignOut` per sign-out in every tab of the user.

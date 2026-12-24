@@ -31,7 +31,7 @@ import type { StorageManager } from '../storage';
 import type { Tokens } from '../types';
 import { UpgradeErrorIds } from '../upgrade/errors';
 import type { UpgradeSessionPin } from '../upgrade/session';
-import { classifyRefreshFailure, type RefreshFailureClass, retryDelay } from './classify';
+import { classifyRefreshFailure, ORIGIN_NOT_ALLOWED_ID, type RefreshFailureClass, retryDelay } from './classify';
 import {
   BLOCKED_SUCCESSOR_POLL_MS,
   BLOCKED_SUCCESSOR_WAIT_MS,
@@ -97,8 +97,11 @@ export interface RefreshTransport {
   send(job: { tokens?: Tokens; upgrade?: UpgradeRefreshField }): Promise<PassflowAuthorizationResponse>;
   /** Cookie/BFF success side effects: session valid, id token, CSRF. */
   applyOpaque(response: PassflowAuthorizationResponse): Promise<void>;
-  /** Cookie/BFF session end (§2.11): the session is marked invalid, and the local id token and CSRF token are cleared. */
-  invalidate(): void;
+  /**
+   * Cookie/BFF session end (§2.11): the session is marked invalid, and the local id token and CSRF token
+   * are cleared. With `keepShared` the two stay, for the other tabs.
+   */
+  invalidate(keepShared: boolean): void;
   /** Upgrade commit: throws UpgradeSessionChangedError when the session's identity changed meanwhile. */
   assertPin(pin: UpgradeSessionPin | undefined): void;
   /**
@@ -145,9 +148,10 @@ export interface RefreshController {
    * logOut (§2.8): rejects plain callers, stops the timers, waits for this tab's request in
    * flight, takes the lock (≤ 5 s), posts signed-out naming the newest stored token, runs
    * `cleanup(newestRefreshToken)`, ends the session here and releases. Emits nothing: the caller
-   * emits its one SignOut.
+   * emits its one SignOut. `remote` runs first under the lock; when it rejects, so does this, with
+   * nothing posted, deleted or ended.
    */
-  signOut(cleanup: (newest?: string) => Promise<void>): Promise<void>;
+  signOut(cleanup: (newest?: string) => Promise<void>, remote?: () => Promise<void>): Promise<void>;
   /** reset() (A2): the same without the lock or an API call, synchronously. */
   signOutNow(cleanup: (newest?: string) => void): void;
   /** A new session in this tab (sign-in, register, setTokens): new generation, counters reset. */
@@ -327,6 +331,8 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
   let wanting: { purpose: 'commit' | 'logout'; granted: () => void } | undefined;
   // The upgrade commit running under the lock.
   let committing = false;
+  // The logout request of a cookie app is under way: no refresh may start, or its cookies could land last.
+  let signingOut = false;
 
   const now = (): number => clock.now();
   const mode = (): 'json' | 'cookie' | 'bff' => transport.mode();
@@ -530,7 +536,9 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     if (!committing) port.release();
     endedSession = { ...lineage, cause };
     if (cause !== 'disposed') fence.dropSession();
-    if ((cause === 'strikes' || cause === 'successor-timeout') && mode() !== 'json') transport.invalidate();
+    if ((cause === 'strikes' || cause === 'successor-timeout') && mode() !== 'json') {
+      transport.invalidate(cause === 'successor-timeout' && mode() === 'cookie');
+    }
     state = { kind: 'ended', cause };
     rejectAll(pending, error ?? new PassflowRefreshError(END_ERROR[cause]));
     switch (cause) {
@@ -916,9 +924,18 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       }
     } else {
       failure = classifyRefreshFailure(error, now());
+      if (mode() === 'cookie') {
+        // No refresh cookie the server can use: it stays so until a new sign-in.
+        if (failure.id === UpgradeErrorIds.tokenInvalid) {
+          failure.kind = 'auth';
+          failure.terminal = true;
+        }
+        if (failure.id === ORIGIN_NOT_ALLOWED_ID) failure.kind = 'setup';
+      }
       // The id or CSRF token changed since the send (another tab signed in): no token to fence here, so
       // this is an ordinary strike and the retry goes out with the new cookie.
-      if (failure.id === UpgradeErrorIds.tokenAccessEnded && opaqueMarker() !== request.marker) delete failure.terminal;
+      const endsAtOnce = failure.id === UpgradeErrorIds.tokenAccessEnded || failure.id === UpgradeErrorIds.tokenInvalid;
+      if (endsAtOnce && opaqueMarker() !== request.marker) delete failure.terminal;
     }
 
     if (heldRefused) {
@@ -949,6 +966,14 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       case 'transient':
         attempts += 1;
         scheduleRetry(request, pending, error, failure);
+        return;
+      case 'setup':
+        schedule = undefined;
+        port.setRetryInfo(undefined);
+        emitError('refresh', request.trigger, error, errorInfo('setup'));
+        toIdle();
+        // Every caller, late ones too: a second request would get the same answer.
+        rejectAll(pending, error);
         return;
       default:
         assertNever(failure.kind);
@@ -1269,6 +1294,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
   /** Starts a cycle or joins the current one. */
   const dispatch = (trigger: RefreshTrigger, callTime: number | undefined): Promise<PassflowAuthorizationResponse> => {
     if (disposed) return Promise.reject(new PassflowRefreshError(RefreshErrorId.disposed));
+    if (signingOut) return Promise.reject(new PassflowRefreshError(RefreshErrorId.signedOut));
     switch (state.kind) {
       case 'ended':
         return Promise.reject(new PassflowRefreshError(RefreshErrorId.sessionEnded));
@@ -1401,6 +1427,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
         throw error;
       }
     }
+    if (signingOut) throw new PassflowRefreshError(RefreshErrorId.signedOut);
     committing = true;
     try {
       return await sendUpgrade(upgrade, pin);
@@ -1504,21 +1531,40 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
   const stopForSignOut = (): void => {
     const pending = pendingOf(state);
     rejectAll(pending, new PassflowRefreshError(RefreshErrorId.signedOut));
+    // A sign-out that fails must not hold the next refresh back until the scheduled retry.
+    schedule = undefined;
+    port.setRetryInfo(undefined);
     if (state.kind === 'backoff' || state.kind === 'blocked-wait' || state.kind === 'waiting') {
       cancelTimers(state);
       state = { kind: 'idle' };
     }
   };
 
-  const signOut = async (cleanup: (newest?: string) => Promise<void>): Promise<void> => {
+  const signOut = async (cleanup: (newest?: string) => Promise<void>, remote?: () => Promise<void>): Promise<void> => {
     // A disposed instance has no lock, channel or cycle left; local cleanup still runs.
-    if (disposed) return cleanup(storage.getTokens()?.refresh_token);
+    if (disposed) {
+      await remote?.();
+      return cleanup(storage.getTokens()?.refresh_token);
+    }
     const deadline = now() + LOGOUT_LOCK_WAIT_MS;
     stopForSignOut();
     // A request already in flight is not abandoned: its answer lands before the logout.
     await settledInFlight(deadline - now());
     stopForSignOut();
     if (port.coordinated && !port.holding) await want('logout', deadline - now());
+    if (remote) {
+      // Callers that came while this waited for the lock: a failed request would leave them waiting for ever.
+      stopForSignOut();
+      signingOut = true;
+      try {
+        await remote();
+      } catch (error) {
+        port.release();
+        throw error;
+      } finally {
+        signingOut = false;
+      }
+    }
     try {
       postSignedOut();
       await cleanup(storage.getTokens()?.refresh_token);

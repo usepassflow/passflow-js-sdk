@@ -27,6 +27,10 @@ function applicationFixture(initial = tokensFor('A', 'session-A')) {
   let login = initial;
   const reply = deferred<AuthResponse>();
   const entered = deferred<void>();
+  const refresh = () => {
+    entered.resolve();
+    return reply.promise;
+  };
   const events: { event: unknown; data: unknown }[] = [];
   const warnings: unknown[][] = [];
   vi.spyOn(console, 'warn').mockImplementation((...args) => {
@@ -36,9 +40,9 @@ function applicationFixture(initial = tokensFor('A', 'session-A')) {
     if (!cached) return undefined;
     const decode = (token: string) => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
     return {
-      access_token: decode(cached.access_token),
-      id_token: decode(cached.id_token),
-      refresh_token: decode(cached.refresh_token),
+      access_token: cached.access_token ? decode(cached.access_token) : undefined,
+      id_token: cached.id_token ? decode(cached.id_token) : undefined,
+      refresh_token: cached.refresh_token ? decode(cached.refresh_token) : undefined,
       scopes: cached.scopes,
     };
   };
@@ -59,10 +63,8 @@ function applicationFixture(initial = tokensFor('A', 'session-A')) {
     {
       signIn: async () => login,
       logOut: async () => ({ status: 'ok' }),
-      refreshToken: async () => {
-        entered.resolve();
-        return reply.promise;
-      },
+      refreshToken: refresh,
+      refreshByCookie: refresh,
     } as unknown as AuthArgs[0],
     { getDeviceId: () => 'qa-device' } as unknown as AuthArgs[1],
     storage,
@@ -94,7 +96,12 @@ function applicationFixture(initial = tokensFor('A', 'session-A')) {
       return { ...storage.getTokens()! };
     },
     async signInWithCookieDelivery() {
-      login = { ...tokensFor('A', 'session-A'), token_delivery: 'cookie' } as typeof initial;
+      login = {
+        ...tokensFor('A', 'session-A'),
+        token_delivery: 'cookie',
+        cookies: ['access', 'refresh'],
+        expires_in: 900,
+      } as typeof initial;
       await service.logOut();
       await service.signIn({ email: 'a@example.com', password: 'qa-password' });
     },

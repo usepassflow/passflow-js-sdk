@@ -208,6 +208,11 @@ On an app with PKCE on, `authRedirect()` starts an authorization-code request wi
 `state`, `nonce`, client id and redirect URI stay in this tab's sessionStorage (`passflow_oidc_pkce`)
 for 10 minutes; a newer start in the same tab replaces them.
 
+An app that delivers its tokens in cookies is refused before any redirect: `authRedirect()` rejects with
+`PassflowOidcError` `COOKIE_DELIVERY_NOT_SUPPORTED`, with or without `acrValues` and `maxAge`. Use the app's own
+sign-in form, and `passflow.upgrade` to step up. The refusal needs a server that sends
+`token_delivery` in the app settings: see [cookie-delivery.md](cookie-delivery.md#hosted-sign-in-is-refused).
+
 The landing is taken where the federated landing is: by the constructor under `parseQueryParams`, by
 `handleTokensRedirect()`, or, with `deferFederatedLanding`, by `completeFederatedLanding()`, which tries
 the federated landing first. The code is redeemed with a plain form POST to `/oidc/token`, with no
@@ -255,6 +260,7 @@ app repeats the refused action itself (keep a marker in sessionStorage if it wan
 |---|---|
 | SDK mode, either or both given | sent as `acr_values` / `max_age` |
 | `maxAge` not a non-negative integer (`-1`, `1.5`, `NaN`) | rejects `PassflowOidcError` `INVALID_MAX_AGE`, before the settings read |
+| The app delivers its tokens in cookies | rejects `PassflowOidcError` `COOKIE_DELIVERY_NOT_SUPPORTED`; step up with `passflow.upgrade` |
 | Simple mode (PKCE off, or no app id), a non-empty `acrValues` or any `maxAge` | rejects `PassflowOidcError` `STEP_UP_NEEDS_PKCE`: the `/web` sign-in cannot carry them |
 | Neither given | as before |
 | A user with no factor that reaches the level | the landing emits `Error` with operation `oidc.redirect` and code `unmet_authentication_requirements` (or the hosted login offers nothing) |

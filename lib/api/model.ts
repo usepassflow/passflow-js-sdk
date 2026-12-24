@@ -39,6 +39,7 @@ export enum PassflowEndpointPaths {
   passwordlessApprovalInfo = '/auth/passwordless/approval/info',
   passwordlessApprovalDecide = '/auth/passwordless/approval/decide',
   logout = '/user/logout',
+  cookieLogout = '/auth/logout',
   refresh = '/auth/refresh',
   validateSession = '/user/me',
   sendPasswordResetEmail = '/auth/password/reset',
@@ -355,7 +356,10 @@ export type PassflowAuthorizationResponse = Tokens &
     challenge_id?: string;
     tfa_token?: string;
     token_delivery?: 'json_body' | 'cookie' | 'mobile';
+    /** With cookie delivery, the names of the cookies the answer set. Empty: the sign-in still owes a step. */
     cookies?: string[];
+    /** Seconds until the access token ends. */
+    expires_in?: number;
     csrf_token?: string;
     /** `true` when the server needs the email proven before this sign-in finishes. No tokens come with it. */
     email_verification_required?: boolean;
@@ -830,7 +834,7 @@ export type AppSettingsConnection = {
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * `connections`, `defaults`, `google` and `security_keys` when the server has them; the rest come
+ * `connections`, `defaults`, `google`, `security_keys` and `token_delivery` when the server has them; the rest come
  * with admin reads.
  */
 export type AppSettings = {
@@ -882,7 +886,10 @@ export type AppSettings = {
   defaults?: DefaultAppSettings;
   login_app_theme: LoginWebAppTheme;
   login_app_settings?: unknown;
+  /** The stored setting. An app type that cannot deliver by cookie may store `cookie` too: read `token_delivery`. */
   token_delivery_method?: TokenDeliveryMethod;
+  /** How the server delivers this app's tokens. Absent on servers that do not report it. */
+  token_delivery?: 'cookie' | 'json_body';
   /** Absent on servers that do not report it, which means `bot_friendly`. */
   bot_mode?: BotMode;
   /** Only when `human_only`. Absent on a `human_only` app means the built-in check. */

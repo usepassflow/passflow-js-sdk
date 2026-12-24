@@ -87,8 +87,8 @@ describe('storage manager', () => {
       expect(getSpy).toHaveBeenCalledTimes(6);
       expect(setSpy).toHaveBeenCalledTimes(3);
       // deleteTokens clears: 3 JSON tokens + scopes + cookie ID token + delivery mode + CSRF token
-      // + the hosted sign-in record + the refresh challenge = 9 removals
-      expect(removeSpy).toHaveBeenCalledTimes(9);
+      // + the hosted sign-in record + the refresh challenge + the access-cookie expiry = 10 removals
+      expect(removeSpy).toHaveBeenCalledTimes(10);
     });
 
     test('delete one tokens', () => {

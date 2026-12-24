@@ -13,6 +13,7 @@ import {
   ANTI_BOT_HEADER_KEY,
   APP_ID_HEADER_KEY,
   AUTHORIZATION_HEADER_KEY,
+  CSRF_HEADER_KEY,
   DEVICE_ID_HEADER_KEY,
   DEVICE_TYPE_HEADER_KEY,
   PASSFLOW_CLOUD_URL,
@@ -24,6 +25,7 @@ import { addHostedHeaders } from '../hosted-session/requests';
 import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore } from '../hosted-session/types';
 import type { PlatformAdapter } from '../platform';
 import { webAdapter } from '../platform';
+import { engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '../refresh/classify';
 import { StorageManager } from '../storage';
 import { isTokenExpired, parseToken, TokenService } from '../token';
 import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
@@ -392,7 +394,7 @@ export class AxiosClient {
    * `'upgrade'` is here because `/auth/upgrade/start` is access-token-gated.
    * Without it the path matches `isNonAuthEndpoint()` and the request
    * interceptor returns before either the cookie-mode branch or the JSON-mode
-   * token branch runs: no `Authorization`, no `withCredentials`, no CSRF token,
+   * token branch runs: no `Authorization`, no `withCredentials`, no CSRF header,
    * and a prepare round that 401s in every delivery mode.
    */
   private readonly protectedEndpoints = ['logout', 'refresh', 'upgrade'];
@@ -499,11 +501,7 @@ export class AxiosClient {
         // Do NOT add Authorization header
         axiosConfig.withCredentials = true;
 
-        // Add CSRF token if available
-        const csrfToken = this.storageManager.getCsrfToken();
-        if (csrfToken) {
-          axiosConfig.headers['X-CSRF-Token'] = csrfToken;
-        }
+        if (!axiosConfig.headers.has(CSRF_HEADER_KEY)) axiosConfig.headers.set(CSRF_HEADER_KEY, '1');
 
         return axiosConfig;
       }
@@ -761,7 +759,7 @@ export class AxiosClient {
    * After a 401 in cookie or BFF mode: one refresh through the handler, at most once per request.
    * True when the session was refreshed and the request is to be sent again. False for a request
    * that does not carry the session, a second 401 of the same request, a failed refresh and an
-   * ended session: the 401 then stands.
+   * ended session: the 401 then stands. In cookie mode a refresh refused for the page's origin rejects.
    */
   private async refreshedAfterUnauthorized(config: InternalAxiosRequestConfig): Promise<boolean> {
     const marked = config as InternalAxiosRequestConfig & { [REFRESHED_AFTER_401_MARKER]?: boolean };
@@ -780,7 +778,9 @@ export class AxiosClient {
     try {
       // The controller runs one refresh for every call that asks while it is pending.
       return (await this.refreshHandler({ trigger: 'pre-request', allowStale: false })) !== undefined;
-    } catch {
+    } catch (error) {
+      // The app's setup is wrong, not its session: the call rejects with this refusal instead of its 401.
+      if (mode === TokenDeliveryMode.Cookie && engineErrorId(error) === ORIGIN_NOT_ALLOWED_ID) throw error;
       return false;
     }
   }

@@ -1,13 +1,10 @@
-import { APP_ID_HEADER_KEY, DEVICE_ID_HEADER_KEY } from '../constants';
+import { APP_ID_HEADER_KEY, CSRF_HEADER_KEY, DEVICE_ID_HEADER_KEY } from '../constants';
 import { type AxiosRequestLike, axiosUrl, isRequest, outgoingHeaders } from '../upgrade/attach-token';
 import type { ResponseInterceptorHost } from '../upgrade/axios-adapter';
 import { markSentBy } from '../upgrade/markers';
 import type { FetchLike } from '../upgrade/replay';
 import { normaliseUrl } from '../upgrade/snapshot';
 import type { HostedSessionCore } from './types';
-
-/** The server refuses a cookie request without proof of the same origin; only its presence is read. */
-const CSRF_HEADER_KEY = 'X-Passflow-CSRF';
 
 type HeaderBag = { has(name: string): boolean; set(name: string, value: string): unknown };
 type HeaderValues = { deviceId: string; appId?: string };

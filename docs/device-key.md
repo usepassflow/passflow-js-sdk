@@ -40,7 +40,7 @@ transaction and stored before the proof is signed.
 | `POST /auth/login` (`signIn`) | When the key is enrolled: `POST /auth/device/challenge` first, then the login with a `use: "sign_in"` proof over that challenge. If the challenge or the signature fails, the login goes without a proof. |
 | `POST /auth/passkey/authenticate/complete` (`passkeyAuthenticate`) | The same, after the passkey ceremony. |
 | `POST /auth/webauthn/authenticate/complete` (`securityKeyAuthenticate`) | The same, after the security-key ceremony. |
-| `POST /auth/refresh` | Always `withCredentials: true`. When the key is enrolled, a `use: "refresh"` proof over the refresh challenge of the token presented: in JSON mode the SDK hashes the refresh token it sends; in cookie mode it uses the stored `refresh_challenge`. Every attempt, retries and the step-up commit included, signs a new counter value. |
+| `POST /auth/refresh` | Always `withCredentials: true`. When the key is enrolled, a `use: "refresh"` proof over the refresh challenge of the token presented: in JSON mode the SDK hashes the refresh token it sends; in cookie mode it uses the stored `refresh_challenge`, and the body is `{}`, or `{"upgrade": …}` for a step-up. Every attempt, retries and the step-up commit included, signs a new counter value. |
 | `POST /user/device/key` (enrolment) | A `use: "enrol"` proof over a new challenge, body `{"proof","key_storage":"software"}`. |
 
 The refresh challenge is base64url (no padding) of SHA-256 of the refresh token. Every token

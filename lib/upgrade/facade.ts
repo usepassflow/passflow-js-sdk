@@ -120,9 +120,10 @@ export type UpgradeFacadeDeps = UpgradeTransportDeps & {
   /**
    * The current access token, refreshed first when it has expired, or `undefined` with no
    * signed-in user. With it, `withAuth` adds `Authorization: Bearer <token>` to requests for the
-   * page's own origin and the listed ones; without it (the hosted cookie session) it adds nothing.
+   * page's own origin and the listed ones, or credentials and the CSRF header for `COOKIE_SESSION`;
+   * for `undefined` it adds nothing. The hosted cookie session has `hostedRequests` instead.
    */
-  readAccessToken?: () => Promise<string | undefined>;
+  readAccessToken?: AccessTokenReader;
   /**
    * The hosted cookie session, in place of `readAccessToken`: `withAuth` and `attachAuth` add its
    * headers to requests for the Passflow server's origin and apply its 401 rule to the answers.

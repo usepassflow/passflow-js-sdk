@@ -4,8 +4,8 @@
  *
  * Every tab is a `Passflow` over one shared storage, coordinated through the fake Web Locks and
  * BroadcastChannel on one virtual clock (tests/refresh/fakes.ts), with `clock.random = () => 0` so
- * the retry schedule is exact. Only HTTP is stubbed: `AuthAPI.prototype.refreshToken` (§2.8a),
- * which records who sent what and when, and answers through the test's `answer` function.
+ * the retry schedule is exact. The refresh API stubs record who sent what and when,
+ * and answer through the test's `answer` function.
  */
 import { vi } from 'vitest';
 import { AuthAPI } from '../../lib/api';
@@ -178,16 +178,10 @@ export function createSdkWorld(answer: (request: SentRequest) => Answer = () => 
   const tabOfApi = new WeakMap<object, string>();
   const reader = new StorageManager({ storage: shared.view('reader') });
 
-  vi.spyOn(AuthAPI.prototype, 'refreshToken').mockImplementation(function (
-    this: AuthAPI,
-    refreshToken: string,
-    _scopes: string[],
-    _accessToken?: string,
-    upgrade?: unknown,
-  ) {
+  function sendRefresh(api: AuthAPI, refreshToken: string, upgrade?: unknown) {
     return new Promise((resolve, reject) => {
       const request: SentRequest = {
-        tab: tabOfApi.get(this) ?? 'unknown',
+        tab: tabOfApi.get(api) ?? 'unknown',
         at: clock.now(),
         refreshToken,
         ...(upgrade !== undefined ? { upgrade } : {}),
@@ -201,6 +195,13 @@ export function createSdkWorld(answer: (request: SentRequest) => Answer = () => 
       else if ('error' in decision) request.reject(decision.error);
       else request.resolve(decision.tokens);
     }) as never;
+  }
+
+  vi.spyOn(AuthAPI.prototype, 'refreshToken').mockImplementation(function (this: AuthAPI, token, _scopes, _access, upgrade) {
+    return sendRefresh(this, token, upgrade);
+  });
+  vi.spyOn(AuthAPI.prototype, 'refreshByCookie').mockImplementation(function (this: AuthAPI, upgrade) {
+    return sendRefresh(this, '', upgrade);
   });
 
   const run = async (ms = 0): Promise<void> => {

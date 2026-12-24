@@ -35,6 +35,9 @@ import type { RefreshFailureKind } from './types';
 /** §2.6 row 1: the token was already used (nearly always by another tab), or the session was revoked. */
 export const BLOCKED_REFRESH_TOKEN_ID = 'error.token.blocked';
 
+/** The page's origin is not in the app's `origins`. In cookie mode the controller reads it as `setup`. */
+export const ORIGIN_NOT_ALLOWED_ID = 'error.api.origin.not.allowed';
+
 /** §2.6 row 2: the session cannot be refreshed, whatever the status. */
 export const REFRESH_AUTH_FAILURE_IDS: readonly string[] = Object.freeze([
   'error.token.invalid.error',

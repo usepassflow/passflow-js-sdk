@@ -67,8 +67,11 @@ export type RefreshTrigger =
   /** The held-tab send */
   | 'held';
 
-/** How a failed `/auth/refresh` is read (architecture §2.6). */
-export type RefreshFailureKind = 'transient' | 'blocked' | 'auth';
+/**
+ * How a failed `/auth/refresh` is read (architecture §2.6). `setup`, in cookie mode only: the app
+ * does not list the page's origin, which says nothing about the session and no retry can mend.
+ */
+export type RefreshFailureKind = 'transient' | 'blocked' | 'auth' | 'setup';
 
 /** Refresh details on `ErrorPayload` for operations `refresh` and `upgrade.commit`. */
 export interface RefreshErrorInfo {

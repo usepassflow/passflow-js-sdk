@@ -127,7 +127,7 @@ otherwise. Only an http or https address is returned.
 Nothing navigates by default. `logOut({ followSamlLogout: true })` sends the browser there, so the
 identity provider ends its session too; code after `await logOut()` may then not run. After a
 hosted sign-in the browser goes there instead of `/oidc/end_session`. The session already ended at
-`POST /user/logout`, so `/oidc/end_session` could no longer send the identity provider a
+`POST /user/logout` (`POST /auth/logout` in a [cookie app](cookie-delivery.md#sign-out)), so `/oidc/end_session` could no longer send the identity provider a
 LogoutRequest. Without the option, or when the answer has no `saml_logout_url`, a hosted sign-in
 still goes to `/oidc/end_session`.
 

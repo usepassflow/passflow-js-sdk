@@ -4,7 +4,7 @@ How `@passflow/core` refreshes tokens, from 0.21.0 on: one refresh per browser a
 compare-and-set save, failure classification, one shared retry schedule, and a fixed event
 sequence per tab.
 
-Every refresh in a `Passflow` instance goes through one refresh controller. Four callers use it:
+Every refresh in a `Passflow` instance goes through one refresh controller. These callers use it:
 
 | Caller | Trigger (`Error.source`) |
 |---|---|
@@ -13,6 +13,7 @@ Every refresh in a `Passflow` instance goes through one refresh controller. Four
 | `passflow.getTokensWithRefresh()` | `token-check` |
 | An SDK API call whose access token expires within 30 s (JSON mode) | `pre-request` |
 | An SDK API call answered 401 (cookie and BFF modes) | `pre-request` |
+| A `withAuth`, `attachAuth` or `createClient` request whose access cookie ends within 30 s (cookie mode) | `pre-request` |
 | The step-up (upgrade) commit | `upgrade` |
 | The scheduled retry, when no new caller asked | `retry` |
 | The held-tab send (see "Held tab") | `held` |
@@ -59,8 +60,8 @@ own coordinator behave as several tabs, which is how the SDK's own multi-tab tes
 
 Authentication failures of the refresh request (kind `auth` below), counted since the last
 successful refresh or adoption, after which the session ends. Transient failures in between
-neither add a strike nor reset the count: auth, 503, auth counts 2 strikes. A terminal failure (row 0
-under "Classification") ends the session at once, whatever this option says. Default 3. A
+neither add a strike nor reset the count: auth, 503, auth counts 2 strikes. A terminal failure (see
+"Classification") ends the session at once, whatever this option says. Default 3. A
 non-integer is floored. A value below 1, or one that is not a finite number, uses the default.
 
 ### `Passflow.dispose()`
@@ -109,7 +110,7 @@ interface ErrorPayload {
   operation?: PassflowOperation;  // always set by the SDK: 'refresh', 'upgrade.commit', 'sign-in', '2fa.verify', ...
   source?: RefreshTrigger;        // for 'refresh' and 'upgrade.commit'
   refresh?: {                     // for 'refresh'
-    classification: 'transient' | 'blocked' | 'auth';
+    classification: 'transient' | 'blocked' | 'auth' | 'setup'; // 'setup': cookie mode only
     willRetry: boolean;           // a retry is scheduled
     nextRetryAt?: number;         // epoch ms, when willRetry
     strikes: number;              // auth failures since the last success, this one included
@@ -157,6 +158,7 @@ rejects because its pre-request refresh failed is reported once, with that call'
 | Transient failure | `RefreshStart`, `Error{refresh, transient, willRetry:true}`, `RefreshFailing{this-tab}` once per episode | `RefreshFailing{other-tab}` once per episode, idle tabs included |
 | Auth failure, strikes left | `RefreshStart`, `Error{refresh, auth, willRetry:true}` | nothing |
 | Auth failure, last strike or terminal | `RefreshStart`, `Error{refresh, auth, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
+| Page origin not allowed (cookie mode) | `RefreshStart`, `Error{refresh, setup, willRetry:false}` | nothing |
 | `error.token.blocked` | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`; later `Refresh{adopted}` (successor found) or `SessionExpired{successor_timeout, this-tab}` after 20 s | nothing |
 | `logOut()` / `reset()` here | `SignOut{this-tab, userId}` | `SignOut{other-tab, userId}` in every tab of that user |
 | Another user's tokens appear in storage | `SessionExpired{identity_changed, this-tab}`, then `SignIn{other-tab}` with the new user's tokens | (each tab that sees it does the same) |
@@ -234,22 +236,32 @@ or 403, and `PassflowError` defaults a missing status to 500.
 | 5 | status ≥ 500 | **transient** |
 | 6 | status 400-499 | **auth** |
 
+In cookie mode two ids are read differently. JSON and BFF modes keep the table above for them (**auth**, row 6):
+
+| Id, in cookie mode | Kind |
+|---|---|
+| `error.api.request.token.invalid`: there is no refresh cookie the server can use | **auth**, terminal |
+| `error.api.origin.not.allowed`: the app's `origins` do not list the page's origin | **setup** |
+
 `REFRESH_AUTH_FAILURE_IDS` is exported. A status outside 100-599 counts as no status; 1xx-3xx
 count as transient.
 
 Effects:
 
 - **transient**: no strike, tokens kept, retry on the schedule below, no give-up.
-- **auth, terminal** (row 0): the session ends at once, as at the last strike, whatever the strike
-  count: one request, no retry. After a device-key failure the device key is already deleted. After
+- **auth, terminal** (row 0, and `error.api.request.token.invalid` in cookie mode): the
+  session ends at once, as at the last strike, whatever the strike count: one request, no retry. After a device-key failure the device key is already deleted. After
   `error.token.access_ended` an administrator ended the user's access: the refresh token can never
-  work again, and the user has to sign in again. In cookie and BFF modes `error.token.access_ended` is
-  an ordinary strike when the stored id token or CSRF token changed since the request was sent:
-  another tab signed in meanwhile, and the retry goes out with its cookie.
+  work again, and the user has to sign in again. In cookie and BFF modes `error.token.access_ended`, and
+  in cookie mode `error.api.request.token.invalid`, is an ordinary strike when the stored id
+  token or CSRF token changed since the request was sent: another tab signed in meanwhile, and the retry goes out with its cookie.
 - **auth**: one strike, retry on the schedule while `strikes < refreshStrikes`. At the last strike
   the session ends in every tab of that session (`SessionExpired{refresh_failed}`), and the
   stored tokens are deleted only if storage still holds the dead token or an older one of its
   session.
+- **setup** (cookie mode only): the app's setup is wrong, not the session. One `Error` with
+  `willRetry: false`, no retry, no strike, no sign-out, and the session is not marked invalid. Every
+  caller that waits on the refresh rejects with the same 403. The next caller sends a new request.
 - **blocked**: the token was already used (nearly always by another tab of the same user) or the
   session was revoked; the engine uses one id for both. Never a strike, never deletes, never
   signs out, never broadcasts an end. The tab waits up to 20 s for a successor (another tab's
@@ -341,6 +353,8 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    posts `signed-out` naming the newest token, calls the logout API with the newest refresh
    token, clears storage and the cache, and emits one `SignOut{this-tab}`. Every tab of that user
    emits `SignOut{other-tab}`. `reset()` does the same synchronously, with no API call and no lock.
+   In cookie mode the logout request goes first, under the lock: when it fails, nothing is posted or
+   cleared (see "Cookie and BFF modes").
 8. **Emptied storage.** A tab that sees the shared storage emptied before any explaining message
    waits up to 2 s for `session-ended` or `signed-out`, then ends with `SignOut{other-tab}`. A tab
    whose session has no refresh token does not wait: it ends as soon as its access token is gone
@@ -397,6 +411,8 @@ foreground.
 
 ## Cookie and BFF modes
 
+What cookie delivery means for the app and its backend is in [cookie-delivery.md](cookie-delivery.md).
+
 No refresh token is readable in these modes, so the token checks (lineage, held tab, fingerprint
 compare-and-set, emptied-storage judgement) do not apply. What applies: single flight, the lock,
 `session-refreshed` adoption (other tabs re-read the id token from storage), the classification,
@@ -405,12 +421,20 @@ check on the answer's id token `sub`.
 
 - A transient failure no longer marks the session invalid. Only the end does (the last strike, a
   terminal failure, or the successor timeout): then the session is marked invalid, the local id
-  token and CSRF token are cleared, and `SessionExpired` follows.
+  token and CSRF token are cleared, and `SessionExpired` follows. In cookie mode a successor timeout
+  leaves both stored, because it ends this tab only and the other tabs and a reload still use them.
+- In cookie mode a tab whose session ended stays signed out until it signs in or loads again:
+  `isAuthenticated()` is false, `getTokens()` resolves `undefined`, and `restoreSession()` resolves
+  `false` with no request.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
-  401, a 2xx without a user (cookie mode), or a 2xx whose body has no truthy `authenticated` (a BFF's
-  `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It
+  401, a 2xx without a user or with another user than the stored ID token's (cookie mode), or a 2xx
+  whose body has no truthy `authenticated` (a BFF's `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It
   emits nothing when no claims were cached: nobody was signed in, or the end was reported already. The
-  stored ID token stays, for the refresh that `getTokens(true)` tries.
+  stored ID token stays, for the refresh that `getTokens(true)` tries, except when the answer names
+  another user: then it is removed.
+- In cookie mode a check refused with 403 `error.api.origin.not.allowed` emits one `Error` with that id
+  as `code`, operation `session.check`, or `refresh` when the refresh after a 401 got the refusal.
+  `restoreSession()` resolves `false`, `isAuthenticated()` keeps its answer, and no other event follows.
 - Any other outcome of the check (a network failure, a 429, a 5xx, any other status) says nothing about
   the session: no event, and the claims stay. `restoreSession()` resolves `false` and
   `isAuthenticated()` answers `false` until a check or a refresh succeeds. A later definite answer still
@@ -429,16 +453,28 @@ check on the answer's id token `sub`.
   refresh that ends the session emits it (`refresh_failed`), so an ended session reports one. A
   refresh that succeeds makes the session valid again and puts the claims back with `Refresh`. While
   `/auth/refresh` keeps answering 5xx, the app sees `RefreshFailing` and no `SessionExpired`.
-- The access cookie cannot be read, so there is no refresh before a call. Its expiry shows as a
+- The access cookie cannot be read, so there is no refresh before an SDK call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
   more. Calls answered 401 while that refresh is pending share it. When the refresh fails or the
   session has ended, or the second send is also answered 401, the call rejects with the 401 and the
-  session is marked invalid. This does not apply to `/auth/refresh`, logout, the sign-in calls
+  session is marked invalid. In cookie mode there is one exception: when the refresh is refused with
+  `error.api.origin.not.allowed`, the call rejects with that 403 and the session is not marked invalid.
+  The one refresh does not apply to `/auth/refresh`, logout, the sign-in calls
   under `/auth/`, the hosted session's calls, a call made with its own bearer, or a 401 that
   belongs to a step-up.
-- Cookie mode sends `AuthAPI.refreshToken('', scopes)`; the server reads the HttpOnly cookie.
-- The refresh body's `scopes` is the stored list, which is the sign-in's (a tenant join keeps it).
-  The server ignores it: a refresh keeps the scopes the session was granted at sign-in.
+- A `withAuth`, `attachAuth` or `createClient` request in cookie mode is different: the SDK keeps the end
+  that `expires_in` gave, and refreshes first when it is less than 30 s away or the session is marked
+  invalid. While a retry or a successor is pending it does not wait. A failed refresh does not reject
+  the request.
+- Cookie mode sends `POST /auth/refresh` with the body `{}`, or `{ upgrade }` for a step-up commit, with
+  credentials and `X-Passflow-CSRF: 1`, and no `Authorization`. The server reads the HttpOnly cookie.
+- In JSON mode the refresh body's `scopes` is the stored list, which is the sign-in's (a tenant join
+  keeps it). The server ignores it: in every mode a refresh keeps the scopes the session was granted at
+  sign-in.
+- Cookie mode's `logOut()` takes the lock and sends `POST /auth/logout` before anything else. When the
+  request fails, `logOut()` rejects with one `Error`, no other tab is told, nothing local is cleared and
+  no `SignOut` follows. Callers that waited for a refresh have rejected by then
+  (`error.refresh.signed_out`), and a pending retry is dropped, so the next call refreshes at once.
 - BFF mode (`tokenExchange.refreshUrl`) sends `POST refreshUrl` with `credentials: 'include'`. A
   non-OK answer becomes a `PassflowError` with the HTTP status and the body's `error.id` (or
   `error.http.<status>`), and is classified like any other answer. BFF without a `refreshUrl`
@@ -509,6 +545,9 @@ check on the answer's id token `sub`.
     code that factor answers with is exchanged for a new token pair. It used to fail with
     `PKCE_VERIFIER_MISSING`. Under an OIDC parent it also ends on a `form_post` answer, with
     `{ status: 'signed-in', tokens: { form_post } }`. It used to poll until the challenge expired.
+19. (0.56.0) In cookie mode `error.api.request.token.invalid` at refresh ends the session on the first
+    answer, `error.api.origin.not.allowed` neither strikes nor retries, and a failed `logOut()` rejects.
+    `refresh.classification` gains `'setup'`: an exhaustive `switch` over it needs the new case.
 
 **New**: `refreshCoordination`, `refreshStrikes`, `Passflow.dispose()`, the `RefreshFailing` and
 `RefreshRecovered` events, `PassflowRefreshError`, `RefreshErrorId`, `REFRESH_AUTH_FAILURE_IDS`,

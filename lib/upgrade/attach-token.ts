@@ -3,14 +3,19 @@
  * (fetch) and for `attachAuth` / `createClient` (axios). One rule for all of them:
  *
  * - Allowed means the page's own origin (`location.origin`) or one the developer listed, compared
- *   exactly as scheme, host and port: no prefix or substring match. A relative URL resolves against
- *   the page.
+ *   exactly as scheme, host and port: no prefix or substring match. A relative URL resolves as the
+ *   browser does it, `<base href>` included.
+ * - A cookie session has no access token in the page: the request goes with credentials and
+ *   `X-Passflow-CSRF: 1` instead. The caller's own `credentials` and header stay.
  * - A request that already carries an `Authorization` header goes out untouched, and so does one to
- *   any other origin, or one sent with no access token (signed out, a failed refresh, or a cookie or
- *   BFF session, which keeps no access token in the page).
+ *   any other origin, or one sent with no session to add: signed out, a JSON session whose refresh
+ *   failed, or a BFF session, which keeps no access token in the page. A cookie session goes on
+ *   after a failed refresh unless that ended it.
  */
 
+import { CSRF_HEADER_KEY } from '../constants';
 import type { FetchLike } from './replay';
+import { normaliseUrl } from './snapshot';
 
 /** What `withAuth`, `attachAuth` and `createClient` accept. */
 export type WithAuthOptions = {
@@ -22,8 +27,13 @@ export type WithAuthOptions = {
   origins?: readonly string[];
 };
 
-/** Reads the access token, refreshed first when it has expired, or `undefined`. */
-export type AccessTokenReader = () => Promise<string | undefined>;
+/** What the reader answers for a signed-in cookie session, in place of a token. */
+export const COOKIE_SESSION = Symbol('cookie session');
+
+type SessionCredential = string | typeof COOKIE_SESSION | undefined;
+
+/** Reads the access token, refreshed first when it has expired, `COOKIE_SESSION`, or `undefined`. */
+export type AccessTokenReader = () => Promise<SessionCredential>;
 
 /** The page's origin, or `undefined` outside a browser page (SSR, React Native, an opaque origin). */
 const pageOrigin = (): string | undefined => {
@@ -44,22 +54,16 @@ const listedOrigin = (entry: string): string => {
 };
 
 /**
- * The token to send with a request to `url` that has, or has not, its own `Authorization` header:
+ * The token or cookie session to send with a request to `url` that has, or has not, its own `Authorization` header:
  * the shared decision behind every surface.
  */
 export const createTokenDecision = (readAccessToken: AccessTokenReader, options?: WithAuthOptions) => {
   const listed = (options?.origins ?? []).map(listedOrigin);
 
-  return (url: string, hasAuthorization: boolean): Promise<string | undefined> => {
+  return (url: string, hasAuthorization: boolean): Promise<SessionCredential> => {
     if (hasAuthorization) return Promise.resolve(undefined);
-    const page = pageOrigin();
-    let origin: string;
-    try {
-      origin = new URL(url, page).origin;
-    } catch {
-      return Promise.resolve(undefined);
-    }
-    if (origin !== page && !listed.includes(origin)) return Promise.resolve(undefined);
+    const { origin } = normaliseUrl(url);
+    if (origin === undefined || (origin !== pageOrigin() && !listed.includes(origin))) return Promise.resolve(undefined);
     return readAccessToken();
   };
 };
@@ -83,13 +87,26 @@ export const withAccessToken = (next: FetchLike, readAccessToken: AccessTokenRea
     const token = await decide(url, headers.has('authorization'));
     if (!token) return next(input, init);
 
+    if (token === COOKIE_SESSION) {
+      if (!headers.has(CSRF_HEADER_KEY)) headers.set(CSRF_HEADER_KEY, '1');
+      // A `Request` always has a value, and only `omit` cannot be its default.
+      const credentials = init?.credentials ?? (isRequest(input) && input.credentials === 'omit' ? 'omit' : 'include');
+      return next(input, { ...init, headers, credentials });
+    }
+
     headers.set('authorization', `Bearer ${token}`);
     return next(input, { ...init, headers });
   };
 };
 
 /** The subset of an axios request config the request interceptor reads and writes. */
-export type AxiosRequestLike = { url?: string; baseURL?: string; allowAbsoluteUrls?: boolean; headers?: unknown };
+export type AxiosRequestLike = {
+  url?: string;
+  baseURL?: string;
+  allowAbsoluteUrls?: boolean;
+  headers?: unknown;
+  withCredentials?: boolean;
+};
 
 type HeaderBag = {
   has?: (name: string) => boolean;
@@ -108,10 +125,19 @@ export const axiosUrl = (config: AxiosRequestLike): string => {
   return url ? `${config.baseURL.replace(/\/?\/$/, '')}/${url.replace(/^\/+/, '')}` : config.baseURL;
 };
 
-const hasAuthorizationHeader = (headers: HeaderBag | undefined): boolean => {
+const hasHeader = (headers: HeaderBag | undefined, name: string): boolean => {
   if (!headers) return false;
-  if (typeof headers.has === 'function') return headers.has('Authorization');
-  return Object.keys(headers).some((name) => name.toLowerCase() === 'authorization' && headers[name] != null);
+  if (typeof headers.has === 'function') return headers.has(name);
+  return Object.keys(headers).some((key) => key.toLowerCase() === name.toLowerCase() && headers[key] != null);
+};
+
+const setHeader = (config: AxiosRequestLike, name: string, value: string): void => {
+  const headers = config.headers as HeaderBag | undefined;
+  if (headers && typeof headers.set === 'function') {
+    headers.set(name, value);
+  } else {
+    config.headers = { ...(headers ?? {}), [name]: value };
+  }
 };
 
 /** An axios request interceptor that adds the access token under the same rule as `withAccessToken`. */
@@ -120,14 +146,14 @@ export const axiosAccessTokenInterceptor = (readAccessToken: AccessTokenReader, 
 
   return async <T extends AxiosRequestLike>(config: T): Promise<T> => {
     const headers = config.headers as HeaderBag | undefined;
-    const token = await decide(axiosUrl(config), hasAuthorizationHeader(headers));
+    const token = await decide(axiosUrl(config), hasHeader(headers, 'Authorization'));
     if (!token) return config;
 
-    const value = `Bearer ${token}`;
-    if (headers && typeof headers.set === 'function') {
-      headers.set('Authorization', value);
+    if (token === COOKIE_SESSION) {
+      if (!hasHeader(headers, CSRF_HEADER_KEY)) setHeader(config, CSRF_HEADER_KEY, '1');
+      config.withCredentials ??= true;
     } else {
-      config.headers = { ...(headers ?? {}), Authorization: value };
+      setHeader(config, 'Authorization', `Bearer ${token}`);
     }
     return config;
   };

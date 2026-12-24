@@ -204,8 +204,8 @@ describe('Passflow in cookie mode', () => {
     seeded.setCsrfToken('csrf-1');
     vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
     const refreshToken = vi
-      .spyOn(AuthAPI.prototype, 'refreshToken')
-      .mockResolvedValue({ id_token: idToken(), csrf_token: 'csrf-2', token_delivery: 'cookie' } as never);
+      .spyOn(AuthAPI.prototype, 'refreshByCookie')
+      .mockResolvedValue({ id_token: idToken(), token_delivery: 'cookie', cookies: ['access', 'refresh'], expires_in: 900 });
     const instance = new Passflow({ ...TEST_CONFIG, refreshCoordination: 'none' });
     passflow = instance;
 
@@ -223,11 +223,12 @@ describe('Passflow in cookie mode', () => {
 
     expect(refreshToken).toHaveBeenCalledTimes(1);
     expect(sent).toHaveLength(4);
-    expect(sent.slice(2).map((config) => config.headers['X-CSRF-Token'])).toEqual(['csrf-2', 'csrf-2']);
+    expect(sent.slice(2).map((config) => config.headers.get('X-Passflow-CSRF'))).toEqual(['1', '1']);
+    expect(sent.slice(2).map((config) => config.headers.get('X-CSRF-Token'))).toEqual([undefined, undefined]);
     expect(instance.isAuthenticated()).toBe(true);
   });
 
-  test('a cookie-mode sign-in on a page built in JSON mode: the next call carries credentials and the CSRF token', async () => {
+  test('a cookie-mode sign-in on a page built in JSON mode: the next call carries credentials and the new CSRF header', async () => {
     localStorage.clear();
     vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
     vi.spyOn(AuthAPI.prototype, 'signIn').mockResolvedValue({
@@ -251,7 +252,8 @@ describe('Passflow in cookie mode', () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0]?.withCredentials).toBe(true);
-    expect(sent[0]?.headers['X-CSRF-Token']).toBe('csrf-1');
+    expect(sent[0]?.headers.get('X-Passflow-CSRF')).toBe('1');
+    expect(sent[0]?.headers.get('X-CSRF-Token')).toBeUndefined();
     expect(sent[0]?.headers.Authorization).toBeUndefined();
   });
 });

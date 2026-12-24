@@ -2,7 +2,13 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import type { AxiosRequestConfig } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
-import { AGENT_TOOL_HEADER_KEY, APP_ID_HEADER_KEY, AUTHORIZATION_HEADER_KEY, DEVICE_PROOF_HEADER_KEY } from '../constants';
+import {
+  AGENT_TOOL_HEADER_KEY,
+  APP_ID_HEADER_KEY,
+  AUTHORIZATION_HEADER_KEY,
+  CSRF_HEADER_KEY,
+  DEVICE_PROOF_HEADER_KEY,
+} from '../constants';
 import { DeviceService } from '../device';
 import type { HostedSessionInfoWire } from '../hosted-session/types';
 import { StorageManager } from '../storage';
@@ -70,16 +76,16 @@ import {
  *
  * They go with credentials so the browser sends the trusted-device cookie
  * (`passflow_trusted_device_<appID>`) the server reads to skip the second
- * factor, and so a cross-origin response can set it. Only the per-request
+ * factor, and so a cross-origin response can set it and a cookie app's session cookies. Only the per-request
  * flag: the Authorization and CSRF handling stay as the interceptor has them.
  */
 const SIGN_IN_REQUEST_CONFIG: AxiosRequestConfig = { withCredentials: true };
 
+/** For the calls that must reach a cookie app's cookies whatever delivery mode is stored: refresh and sign-out. */
+const COOKIE_SESSION_REQUEST_CONFIG: AxiosRequestConfig = { withCredentials: true, headers: { [CSRF_HEADER_KEY]: '1' } };
+
 /** One status poll may take this long, so a stalled request cannot hold up the next one. */
 const PASSWORDLESS_STATUS_TIMEOUT_MS = 15000;
-
-/** The device verification page's CSRF header, required by every `/oidc/device/*` POST. */
-const DEVICE_CSRF_HEADER_KEY = 'X-Passflow-CSRF';
 
 const SIGN_IN_FAILED_MESSAGE = 'Sign-in failed. Start again.';
 const TRY_AGAIN_LATER_MESSAGE = 'Something went wrong. Try again later.';
@@ -123,7 +129,10 @@ const callConfig = (
 };
 
 /** `config` with the device-proof header added; `config` itself when there is no proof. */
-const withDeviceProof = (config: AxiosRequestConfig | undefined, proof: string | undefined): AxiosRequestConfig | undefined =>
+const withDeviceProof = <C extends AxiosRequestConfig | undefined>(
+  config: C,
+  proof: string | undefined,
+): C | AxiosRequestConfig =>
   proof ? { ...config, headers: { ...config?.headers, [DEVICE_PROOF_HEADER_KEY]: proof } } : config;
 
 /** The identifier a security-key start sets the anti-bot difficulty by; none for a user-id sign-in. */
@@ -206,7 +215,7 @@ export class AuthAPI {
       return await this.axiosClient.post<AntiBotChallenge, { user_code: string; identifier?: string }>(
         PassflowEndpointPaths.deviceAntiBotChallenge,
         payload,
-        { headers: { [DEVICE_CSRF_HEADER_KEY]: csrfToken } },
+        { headers: { [CSRF_HEADER_KEY]: csrfToken } },
       );
     } catch (error) {
       throw toPlainError(
@@ -350,6 +359,17 @@ export class AuthAPI {
           },
         };
 
+    return this.axiosClient.post<PassflowAuthorizationResponse, typeof payload>(
+      PassflowEndpointPaths.refresh,
+      payload,
+      upgrade ? markUpgradeTransaction(config) : config,
+    );
+  }
+
+  /** The refresh of a cookie app: the browser sends the refresh cookie. `upgrade` and `device` as in `refreshToken`. */
+  refreshByCookie(upgrade?: UpgradeRefreshField, device?: RefreshDeviceArg): Promise<PassflowAuthorizationResponse> {
+    const payload = upgrade ? { upgrade } : {};
+    const config = withDeviceProof(COOKIE_SESSION_REQUEST_CONFIG, device?.proof);
     return this.axiosClient.post<PassflowAuthorizationResponse, typeof payload>(
       PassflowEndpointPaths.refresh,
       payload,
@@ -567,6 +587,16 @@ export class AuthAPI {
     return this.axiosClient.post<PassflowLogoutResponse, typeof payload>(endpoint, payload);
   }
 
+  /** Ends a cookie app's session and clears its cookies. The answer is empty unless a SAML provider has a session too. */
+  cookieLogOut(postLogoutRedirectUri?: string): Promise<Partial<PassflowLogoutResponse> | undefined> {
+    const payload = postLogoutRedirectUri ? { post_logout_redirect_uri: postLogoutRedirectUri } : {};
+    return this.axiosClient.post<Partial<PassflowLogoutResponse> | undefined, typeof payload>(
+      PassflowEndpointPaths.cookieLogout,
+      payload,
+      COOKIE_SESSION_REQUEST_CONFIG,
+    );
+  }
+
   /** Reads the signed-in user. An invalid session rejects. */
   validateSession(): Promise<PassflowSessionUser> {
     return this.axiosClient.get<PassflowSessionUser>(PassflowEndpointPaths.validateSession);
@@ -596,6 +626,7 @@ export class AuthAPI {
     };
 
     return this.axiosClient.post<PassflowAuthorizationResponse, typeof payload>(PassflowEndpointPaths.resetPassword, payload, {
+      ...SIGN_IN_REQUEST_CONFIG,
       headers: {
         [AUTHORIZATION_HEADER_KEY]: `Bearer ${resetToken}`,
         [APP_ID_HEADER_KEY]: undefined,

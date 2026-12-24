@@ -161,6 +161,7 @@ describe('the delivery mode, CSRF token and cookie-mode id token of two apps on 
   });
 
   test("two cookie-mode apps: A's sign-out removes A's keys and leaves B's", async () => {
+    vi.spyOn(AuthAPI.prototype, 'cookieLogOut').mockResolvedValue(undefined);
     storeCookieSession('app-a');
     const stored = storeCookieSession('app-b');
     const a = new Passflow({ ...TEST_CONFIG, appId: 'app-a' });

@@ -52,7 +52,7 @@ The refresh cookie goes only to the auth host, under `/auth`, in every layout.
 |---|---|---|---|
 | A call on the session, reads included | yes | yes | none |
 | Refresh and sign-out | yes | yes | none |
-| A call that can set the cookies: sign-in, registration, emailed code, password reset, second factor, passkey, security key, code exchange | yes, also before the SDK knows the mode | no | only the call's own (reset token, second-factor token) |
+| A call that can set the cookies: sign-in, registration, passwordless (emailed code or link), password reset, second factor, passkey, security key, Google account picker, code exchange | yes, also before the SDK knows the mode | no | only the call's own (reset token, second-factor token) |
 | A call with its own bearer token | as before | no | the call's own |
 
 A value you set for `X-Passflow-CSRF` stays. The SDK no longer sends `X-CSRF-Token`.
@@ -114,7 +114,9 @@ Do not sign the user out on `'setup'`: the app's `origins` are wrong, not the se
 passflow.subscribe({
   onAuthChange: (event, payload) => {
     if (event === PassflowEvent.SessionExpired) goToSignIn();
-    if (event === PassflowEvent.Error && payload.refresh?.classification === 'setup') reportSetupError(payload.message);
+    if (event !== PassflowEvent.Error) return;
+    const error = payload as ErrorPayload;
+    if (error.refresh?.classification === 'setup') reportSetupError(error.message);
   },
 });
 ```
@@ -157,6 +159,7 @@ A backend on another origin than the page must:
 - send the page's exact origin in `Access-Control-Allow-Origin`, never `*`;
 - send `Access-Control-Allow-Credentials: true`;
 - name `X-Passflow-CSRF` in `Access-Control-Allow-Headers`: `*` does not work with credentials;
+- send `Access-Control-Expose-Headers: WWW-Authenticate` if it asks for a step-up with that header alone;
 - refuse a cookie request whose `Origin` it does not know, or that comes from another origin without
   `X-Passflow-CSRF`.
 
@@ -172,6 +175,7 @@ function corsHeaders(origin: string): Record<string, string> {
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Allow-Headers': 'Content-Type, X-Passflow-CSRF',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate',
     Vary: 'Origin',
   };
 }
@@ -251,7 +255,9 @@ picker work as before. For a cookie app that means:
 
 ## Other limits
 
-- An app switched from JSON to cookie delivery signs its users in once more.
+- An app switched from JSON to cookie delivery signs its users in once more. A tab that was open at the switch can
+  emit one `Refresh` first, while `isAuthenticated()` is already false; `SessionExpired` follows about 20 s after its next
+  refused refresh.
 - With no network there is no sign-out.
 - `single_host` cannot run on the hosted login's own host. Give the app an auth host of its own.
 - Safari drops the `single_host` access cookie on `http://*.localhost`. Use https or another browser for local work.

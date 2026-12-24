@@ -1427,6 +1427,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
         throw error;
       }
     }
+    if (signingOut) throw new PassflowRefreshError(RefreshErrorId.signedOut);
     committing = true;
     try {
       return await sendUpgrade(upgrade, pin);
@@ -1552,6 +1553,8 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     stopForSignOut();
     if (port.coordinated && !port.holding) await want('logout', deadline - now());
     if (remote) {
+      // Callers that came while this waited for the lock: a failed request would leave them waiting for ever.
+      stopForSignOut();
       signingOut = true;
       try {
         await remote();

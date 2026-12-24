@@ -494,6 +494,12 @@ export class AuthService {
     }
     // A tab whose session ended stays signed out until a new sign-in, whoever the cookies belong to now.
     if (this.refresh.ended) return false;
+    // Read before the request: a 401 on it starts a refresh, which stores the ID token of whoever the cookies belong to.
+    const idToken = this.storageManager.getIdToken();
+    if (!idToken) {
+      this.failRestoredSession(true);
+      return false;
+    }
 
     try {
       // The HttpOnly cookies go with the request. A valid session answers with the user; a 2xx
@@ -504,10 +510,10 @@ export class AuthService {
         this.failRestoredSession(true);
         return false;
       }
-      const idToken = this.storageManager.getIdToken();
-      // Not the stored user's session, or no stored user to compare with: the stored one is over.
-      if (!idToken || parseToken(idToken).sub !== user.id) {
-        this.storageManager.clearIdToken();
+      // The cookies hold another user's session now: the stored one is over.
+      if (parseToken(idToken).sub !== user.id) {
+        // Another tab may have signed that user in meanwhile: its new token stays.
+        if (this.storageManager.getIdToken() === idToken) this.storageManager.clearIdToken();
         this.failRestoredSession(true);
         return false;
       }

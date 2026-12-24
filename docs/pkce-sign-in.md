@@ -201,9 +201,9 @@ With `hostedSession: true` only `completeFederatedLanding()` takes a landing, wh
 `deferFederatedLanding` says, and it takes more kinds of them: see
 [hosted-session.md](hosted-session.md#landings).
 
-## Hosted sign-in on PKCE apps (SDK mode)
+## Hosted sign-in
 
-On an app with PKCE on, `authRedirect()` starts an authorization-code request with PKCE at
+On every app, PKCE on or off, `authRedirect()` starts an authorization-code request with PKCE at
 `/oidc/authorize`, and hosted sign-in returns an authorization code (`?code=&state=`). The proof key,
 `state`, `nonce`, client id and redirect URI stay in this tab's sessionStorage (`passflow_oidc_pkce`)
 for 10 minutes; a newer start in the same tab replaces them.
@@ -258,16 +258,13 @@ app repeats the refused action itself (keep a marker in sessionStorage if it wan
 
 | Case | Result |
 |---|---|
-| SDK mode, either or both given | sent as `acr_values` / `max_age` |
+| Either or both given | sent as `acr_values` / `max_age` |
 | `maxAge` not a non-negative integer (`-1`, `1.5`, `NaN`) | rejects `PassflowOidcError` `INVALID_MAX_AGE`, before the settings read |
 | The app delivers its tokens in cookies | rejects `PassflowOidcError` `COOKIE_DELIVERY_NOT_SUPPORTED`; step up with `passflow.upgrade` |
-| Simple mode (PKCE off, or no app id), a non-empty `acrValues` or any `maxAge` | rejects `PassflowOidcError` `STEP_UP_NEEDS_PKCE`: the `/web` sign-in cannot carry them |
 | Neither given | as before |
 | A user with no factor that reaches the level | the landing emits `Error` with operation `oidc.redirect` and code `unmet_authentication_requirements` (or the hosted login offers nothing) |
 
 Each refusal is one `Error` with operation `auth-redirect` and a rejection; nothing navigates.
-`authRedirectUrl()` does not take these options: its `/web` URL starts no OIDC request, so the server
-would drop them and the user would sign in at the old level.
 
 The `redirectUrl` must be one of the app's registered redirect URLs, and the server compares the path
 exactly. A sign-in starts on the login page, which is registered; a step-up starts on whatever page the
@@ -318,11 +315,10 @@ What the app's server does:
 
 Limits:
 
-- **PKCE public clients only.** Core's redirect needs the app in SDK mode with PKCE on and no secret.
+- **Public clients only.** Core's redirect needs an app with no secret.
   A BFF registered as a confidential client gets `CONFIDENTIAL_CLIENT` from `authRedirect`, as at
   sign-in. Its server builds its own `/oidc/authorize` URL with `acr_values` and `max_age` (the server
-  supports them) and redeems the code with its secret. An app in Simple mode gets
-  `STEP_UP_NEEDS_PKCE`; keep showing the request's `approval_url` there.
+  supports them) and redeems the code with its secret.
 - **A user with no factor that reaches the level** lands with `unmet_authentication_requirements`.
 
 ## Magic link under an OIDC parent

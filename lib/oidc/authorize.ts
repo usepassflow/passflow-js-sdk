@@ -1,5 +1,5 @@
 /**
- * Start of the hosted sign-in in SDK mode: an OAuth 2.0 authorization-code request with PKCE
+ * Start of the hosted sign-in: an OAuth 2.0 authorization-code request with PKCE
  * (RFC 7636, S256) to `{url}/oidc/authorize`, as a public client. The proof key, `state` and
  * `nonce` stay in this tab's sessionStorage for the page the redirect lands on.
  */
@@ -16,9 +16,11 @@ export type OidcSlot = {
   nonce?: string;
   clientId: string;
   redirectUri: string;
-  /** The scope list sent to `/oidc/authorize`, as given. */
+  /** The scope list sent to `/oidc/authorize`. */
   scopes: string[];
   expiresAt: number;
+  /** The caller's own `state`, given back on `SignIn`. Never sent. */
+  appState?: string;
 };
 
 /**
@@ -50,6 +52,8 @@ export const startOidcAuthorization = async (options: {
   acrValues?: string;
   /** Sent as `max_age` when given. */
   maxAge?: number;
+  /** The caller's own `state`, stored for the landing. */
+  appState?: string;
 }): Promise<string> => {
   if (!hasWebCrypto()) {
     throw new PassflowOidcError(
@@ -58,16 +62,18 @@ export const startOidcAuthorization = async (options: {
     );
   }
 
-  const scopes = [...options.scopes];
+  // Without `openid` the code exchange returns no ID token.
+  const scopes = options.scopes.includes('openid') ? [...options.scopes] : ['openid', ...options.scopes];
   const pkce = await createPkcePair();
   const slot: OidcSlot = {
     verifier: pkce.verifier,
     state: randomBase64Url(),
-    ...(scopes.includes('openid') ? { nonce: randomBase64Url() } : {}),
+    nonce: randomBase64Url(),
     clientId: options.clientId,
     redirectUri: options.redirectUri,
     scopes,
     expiresAt: Date.now() + OIDC_SLOT_TIMEOUT_MS,
+    ...(options.appState ? { appState: options.appState } : {}),
   };
 
   try {

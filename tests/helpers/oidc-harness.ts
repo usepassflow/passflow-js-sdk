@@ -1,5 +1,5 @@
 /**
- * Helpers for the hosted sign-in hand-off modes (Simple and SDK) through the public API.
+ * Helpers for the hosted sign-in and the app modes (Simple and SDK) through the public API.
  *
  * `modeHarness()` is the PKCE harness with the app settings served on the wire (`GET /app/settings`
  * through the same axios adapter as every other request), so a test can count settings reads and
@@ -38,6 +38,7 @@ export type OidcSlot = {
   redirectUri: string;
   scopes: string[];
   expiresAt: number;
+  appState?: string;
 };
 
 export const SDK_APP = { pkce_enabled: true, public_client: true, type: 'spa' };

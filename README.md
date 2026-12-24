@@ -15,7 +15,8 @@ your `SessionExpired` handler.
   `MINIMAL_DEFAULT_SCOPES` is `['openid', 'offline']`. The server refuses `id`, `access:*`, `claim:*`
   and `2fa_setup` (400 `error.api.scope.removed`, OIDC `invalid_scope`); `tenant`, `oidc` and `basic`
   release nothing. Replace them in your own scope lists.
-- Changed: the OIDC redirect sends the scopes as given; `id` and `oidc` no longer add `openid`.
+- Changed: `authRedirect()` always asks for `openid`, also when your own scope list lacks it, so the hosted
+  sign-in always returns an ID token. The other scopes are sent as given.
 - Changed: `Token` uses the standard claim names: `phone_number` (was `phonenumber`), and adds
   `given_name`, `family_name`, `preferred_username`, `email_verified`, `phone_number_verified`,
   `scope`, `client_id`, `acr`, `amr`, `auth_time`. `jti` and `type` are optional (an ID token has
@@ -47,6 +48,26 @@ your `SessionExpired` handler.
 - Fixed: in cookie and BFF mode a new sign-in whose answer has no ID token (no `openid`) removes the
   stored ID token of the previous session, so `getMembership()` and the user's claims no longer show
   the previous user after a reload.
+- Breaking: every hosted sign-in starts at `/oidc/authorize` with a PKCE challenge, whatever the app's
+  `pkce_enabled` says. That setting now decides only the mode of the app's own sign-in form.
+  `authRedirectUrl()` and the operation `auth-redirect.url` are gone: they built the `/web` address, from which
+  the server no longer signs a user in to an app. Use `authRedirect()`. The code `STEP_UP_NEEDS_PKCE` is gone:
+  `acrValues` and `maxAge` work in every app. New code `APP_ID_MISSING`. **If your app has PKCE off and uses
+  the hosted sign-in, check these points:**
+  1. **The return page** gets `?code=&state=` instead of tokens in the URL. `parseQueryParams: true`,
+     `handleTokensRedirect()` or `completeFederatedLanding()` takes it, and `SignIn` has
+     `source: 'oidc-landing'`, not `'tokens-in-url'`. Code of your own that reads tokens from the URL finds none.
+  2. **The page must be on https or localhost.** A page on plain http could start a hosted sign-in before; now it
+     gets `SECURE_CONTEXT_REQUIRED`. The same tab must finish the sign-in within 10 minutes, with sessionStorage.
+  3. **The page must be able to call `/oidc/token`** on the Passflow server: allow it in your CSP's `connect-src`.
+  4. **The redirect URL** defaults to the page's origin and path, with no query or fragment. Register it exactly,
+     or pass a registered `redirectUrl`.
+  5. **The app must be a public client.** An app with a secret gets `CONFIDENTIAL_CLIENT`: an admin sets its
+     `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on.
+  6. **The scopes** are your list plus `openid`. A refresh token needs `offline` in the list; the default list has it.
+  7. **The instance needs its app id** before `authRedirect()`; without one it rejects with `APP_ID_MISSING`.
+
+  The `state` you pass to `authRedirect()` still comes back as `state` on `SignIn`, now in every app.
 - Added: `hostedSession: true`, only for the login page that the Passflow server itself serves. The
   session is an HttpOnly cookie and the SDK holds no app tokens. `passflow.hostedSession` has the
   `state`, `refresh()` and `fetch()`; `PassflowEvent.HostedSessionChanged` reports each change, and
@@ -1135,7 +1156,8 @@ passflow.session({
 ## Hosted Sign-In
 
 `authRedirect()` sends the user to Passflow's hosted sign-in page. It is `async`: it reads the app
-settings (once per app id) and follows the app's hand-off mode, `pkce_enabled` in the app settings.
+settings (once per app id) and prepares a PKCE proof key. It works the same whatever the app's
+`pkce_enabled` says: that setting is about the app's own sign-in form.
 
 ```javascript
 const passflow = new Passflow({ url: "https://auth.example.com", appId: "your-app-id", parseQueryParams: true });
@@ -1156,31 +1178,27 @@ if (!passflow.isAuthenticated()) {
 }
 ```
 
-- **Simple mode** (`pkce_enabled: false`, and the outcome when the instance has no app id): the
-  browser goes to `{url}/web?appId&redirectto&scopes`, and hosted sign-in returns tokens in the URL
-  (`#access_token=…`). `parseQueryParams` or `handleTokensRedirect()` takes them (see
-  [Token Management](#token-management)). `authRedirect({ state })` sends a `state`, which comes back
-  on the `SignIn` event as `payload.state`. The default `redirectUrl` is the current `href`.
-  `authRedirectUrl()` still builds this URL synchronously for integrations that navigate themselves.
-- **SDK mode** (`pkce_enabled: true`): the browser goes to `{url}/oidc/authorize` with a PKCE (S256)
-  challenge, a `state` and, when the scopes include `openid`, a `nonce`; the proof key stays in this
-  tab's sessionStorage. Hosted sign-in returns an authorization code (`?code=&state=`), which the SDK
-  redeems at `{url}/oidc/token` on the landing page, as a public client with no secret. The outcome
-  is `SignIn` with `source: 'oidc-landing'`, or one `Error` with operation `oidc.redirect` (codes
-  `STATE_MISMATCH`, `VERIFIER_MISSING`, `ID_TOKEN_INVALID`, `TOKEN_EXCHANGE_FAILED`, `invalid_client`,
-  `invalid_grant`, or the OAuth `error` the server returned). Nothing is retried: the user signs in
-  again.
-  - `options.state` is Simple-only: in SDK mode the SDK generates `state` itself and does not send yours.
-  - The default `redirectUrl` is the page's origin and pathname, because the redirect URI must match a
-    registered one exactly. A deep link passes an explicit, registered `redirectUrl`.
-  - The scopes are sent as given. An ID token is issued only when they include `openid`; it carries the
-    profile claims the scopes release (`email`, `profile`) and, with `tenant:all`, the `tenants` claim.
-    The access token carries neither unless an app or resource claim list names them. After a refresh
-    the tokens have the same shape as ones from `/auth/login`.
-  - The app must be a public client (type SPA). An app whose settings report `public_client: false`
-    is refused before any redirect with code `CONFIDENTIAL_CLIENT` and a message naming the fix.
-  - The page must be a secure context (https or localhost) and sessionStorage must be writable;
-    otherwise `authRedirect()` rejects with `SECURE_CONTEXT_REQUIRED` or `STORAGE_UNAVAILABLE`.
+The browser goes to `{url}/oidc/authorize` with a PKCE (S256) challenge, a `state` and a `nonce`; the proof
+key stays in this tab's sessionStorage. Hosted sign-in returns an authorization code (`?code=&state=`), which the SDK redeems at `{url}/oidc/token` on the landing page, as a
+public client with no secret. The outcome is `SignIn` with `source: 'oidc-landing'`, or one `Error` with
+operation `oidc.redirect` (codes `STATE_MISMATCH`, `VERIFIER_MISSING`, `ID_TOKEN_INVALID`,
+`TOKEN_EXCHANGE_FAILED`, `invalid_client`, `invalid_grant`, or the OAuth `error` the server returned).
+Nothing is retried: the user signs in again.
+
+- `options.state` is your own value. It is kept in this tab, not sent, and comes back on the `SignIn` event as
+  `payload.state`. The SDK generates the OAuth `state` itself.
+- The default `redirectUrl` is the page's origin and pathname, because the redirect URI must match a
+  registered one exactly. A deep link passes an explicit, registered `redirectUrl`.
+- The scopes are your list plus `openid`, which is always added, so an ID token is always issued. It carries the
+  profile claims the scopes release (`email`, `profile`) and, with `tenant:all`, the `tenants` claim.
+  The access token carries neither unless an app or resource claim list names them. After a refresh
+  the tokens have the same shape as ones from `/auth/login`.
+- The app must be a public client. An app whose settings report `public_client: false` is refused before any
+  redirect with code `CONFIDENTIAL_CLIENT` and a message naming the fix: an admin sets the app's
+  `token_endpoint_auth_method` to `none`, or its type to SPA with PKCE on.
+- The page must be a secure context (https or localhost) and sessionStorage must be writable;
+  otherwise `authRedirect()` rejects with `SECURE_CONTEXT_REQUIRED` or `STORAGE_UNAVAILABLE`.
+- The instance needs an app id; without one `authRedirect()` rejects with `APP_ID_MISSING`.
 
 An app that delivers its tokens in cookies cannot use the hosted sign-in in this version: `authRedirect()` rejects
 with `COOKIE_DELIVERY_NOT_SUPPORTED` before any redirect. See
@@ -1718,7 +1736,8 @@ const handleRedirect = () => {
 ```
 
 `handleTokensRedirect()` returns nothing. It removes the tokens (and their `state`), `client_challenge`
-and `user_state` from the URL at once; the other query and fragment params stay. Core accepts URL tokens only for apps in Simple mode:
+and `user_state` from the URL at once; the other query and fragment params stay. Core accepts URL tokens only for apps in Simple mode,
+where a federated sign-in returns them (the hosted sign-in returns a code in every app):
 it reads the app settings first, and an app in SDK mode, an instance with no app id, or a failed read
 ends in `Error` with operation `tokens.from-url` and code `TOKENS_IN_URL_NOT_ALLOWED`, with nothing
 saved. For a Simple app it then verifies the tokens in the background before saving them: each signature against the keys at
@@ -2101,8 +2120,7 @@ Configuration options:
 | `refreshToken()`           | Refresh the access token       |
 | `setTokens(tokens)`        | Replace the stored tokens      |
 | `handleTokensRedirect()`   | Handle tokens from redirect    |
-| `authRedirectUrl(options)` | Generate an auth redirect URL  |
-| `authRedirect(options)`    | Redirect to hosted sign-in in the app's mode (async, see [Hosted Sign-In](#hosted-sign-in)) |
+| `authRedirect(options)`    | Redirect to hosted sign-in (async, see [Hosted Sign-In](#hosted-sign-in)) |
 
 **Tenant Methods**
 

@@ -84,7 +84,6 @@ export type PassflowOperation =
   | 'federated.native'
   | 'enterprise.resolve'
   | 'enterprise.start'
-  | 'auth-redirect.url'
   | 'auth-redirect'
   | 'redirect.check'
   | 'auth.is-authenticated'
@@ -190,7 +189,7 @@ export type PassflowEventPayload = {
      * `'oidc-landing'`: hosted sign-in returned an authorization code here and this instance redeemed it.
      */
     source?: 'federated-landing' | 'tokens-in-url' | 'oidc-landing';
-    /** For `source: 'tokens-in-url'`: the `state` the URL carried with the tokens, when it had one. */
+    /** `'tokens-in-url'`: the `state` the URL carried. `'oidc-landing'`: the `state` given to `authRedirect()`. */
     state?: string;
     /** Set only with `source: 'federated-landing'`: the provider the redirect was started with. */
     provider?: string;

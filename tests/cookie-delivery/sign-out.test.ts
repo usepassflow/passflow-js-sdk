@@ -230,6 +230,9 @@ test('REQ-8 JSON hosted logout without an ID token still navigates to the config
   const start = new URL(t.navigations[0]!);
   const state = start.searchParams.get('state');
   expect(state).toBeTruthy();
+  // A record that asked for no openid, as an older SDK version wrote it.
+  const { nonce: _nonce, ...record } = JSON.parse(sessionStorage.getItem('passflow_oidc_pkce')!);
+  sessionStorage.setItem('passflow_oidc_pkce', JSON.stringify({ ...record, scopes: ['email', 'offline'] }));
   t.land(PAGE + '?' + new URLSearchParams({ code: 'legacy-hosted-code', state: state! }));
   expect(t.sdk.completeFederatedLanding()).toBe(true);
   await until(() => t.of(PassflowEvent.SignIn).length === 1, 'the legacy hosted code signs in without an ID token');

@@ -366,32 +366,6 @@ describe('AuthService', () => {
     });
   });
 
-  describe('authRedirectUrl', () => {
-    test('should generate correct redirect URL', () => {
-      // Mock window.location.href which is used in the method
-      const originalWindowLocation = window.location;
-      Object.defineProperty(window, 'location', {
-        writable: true,
-        value: { href: 'https://example.com' },
-      });
-
-      const url = authService.authRedirectUrl({
-        redirectUrl: 'https://app.example.com/callback',
-      });
-
-      expect(url).toContain('web');
-      expect(url).toContain('appId=test-app-id');
-      expect(url).toContain('redirectto=https://app.example.com/callback');
-      expect(url).toContain('scopes=profile,email');
-
-      // Restore window.location
-      Object.defineProperty(window, 'location', {
-        writable: true,
-        value: originalWindowLocation,
-      });
-    });
-  });
-
   describe('signIn validation', () => {
     test('should throw error for invalid email format', async () => {
       const payload = { email: 'invalid-email', password: 'password123' };

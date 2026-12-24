@@ -1,5 +1,5 @@
 /**
- * Codes of the errors the hosted sign-in in SDK mode (authorization code + PKCE) reports, both as
+ * Codes of the errors the hosted sign-in (authorization code + PKCE) reports, both as
  * `PassflowOidcError.code` on a rejected `authRedirect()` and as `ErrorPayload.code` on the
  * `Error` event. A landing whose token endpoint answered with an OAuth error other than
  * `invalid_client` or `invalid_grant` reports `TOKEN_EXCHANGE_FAILED`; an `?error=` landing reports
@@ -8,6 +8,8 @@
 export type OidcErrorCode =
   /** `authRedirect()` got a `url` or `appId` that differs from the instance's. */
   | 'OVERRIDE_NOT_SUPPORTED'
+  /** `authRedirect()` on an instance with no app id. */
+  | 'APP_ID_MISSING'
   /** The page is not a secure context, so the Web Crypto API that PKCE needs is missing. */
   | 'SECURE_CONTEXT_REQUIRED'
   /** sessionStorage cannot be written, so the proof key cannot survive the redirect. */
@@ -28,14 +30,12 @@ export type OidcErrorCode =
   | 'invalid_grant'
   /** URL tokens were received but the app is not known to be in Simple mode. */
   | 'TOKENS_IN_URL_NOT_ALLOWED'
-  /** `authRedirect()` got `acrValues` or `maxAge` for an app in Simple mode, which cannot send them. */
-  | 'STEP_UP_NEEDS_PKCE'
   /** `authRedirect()` got a `maxAge` that is not a non-negative integer. */
   | 'INVALID_MAX_AGE'
   /** `authRedirect()` for an app that delivers its tokens in cookies, which the hosted sign-in cannot set. */
   | 'COOKIE_DELIVERY_NOT_SUPPORTED';
 
-/** An error of the hosted sign-in in SDK mode, with a code a caller can branch on. */
+/** An error of the hosted sign-in, with a code a caller can branch on. */
 export class PassflowOidcError extends Error {
   constructor(
     readonly code: OidcErrorCode | (string & {}),
@@ -50,7 +50,7 @@ export const SIGN_IN_AGAIN_MESSAGE = 'Sign in again.';
 
 /** The early refusal, before any redirect, of an app whose settings say it has a secret. */
 export const confidentialClientMessage = (type: string): string =>
-  `This app is type ${type} and is a confidential client (it has a secret). For a browser app set its type to SPA; a server-side app redeems the code on its server with the secret.`;
+  `This app is type ${type} and is a confidential client (it has a secret), so a browser cannot finish its hosted sign-in. For a browser app, an admin must set the app's token_endpoint_auth_method to none, or its type to SPA with PKCE on and no other token_endpoint_auth_method. A server-side app redeems the code on its server with the secret.`;
 
 /** The hosted sign-in of a cookie app. Refused: its code is redeemed for tokens in the page. */
 export const hostedSignInOfCookieApp = (): never => {

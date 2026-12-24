@@ -121,7 +121,8 @@ export type UpgradeFacadeDeps = UpgradeTransportDeps & {
    * The current access token, refreshed first when it has expired, or `undefined` with no
    * signed-in user. With it, `withAuth` adds `Authorization: Bearer <token>` to requests for the
    * page's own origin and the listed ones, or credentials and the CSRF header for `COOKIE_SESSION`;
-   * for `undefined` it adds nothing. The hosted cookie session has `hostedRequests` instead.
+   * for `undefined` it adds nothing, and when it rejects the request is not sent. The hosted cookie
+   * session has `hostedRequests` instead.
    */
   readAccessToken?: AccessTokenReader;
   /**

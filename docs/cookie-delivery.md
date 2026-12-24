@@ -74,11 +74,16 @@ sign-in emits one `SignIn`.
 
 Once a tab's session has ended, that tab stays signed out until it signs in or loads again, also when another
 tab has signed in since: `isAuthenticated()` is false and `getTokens()` resolves with `undefined`. SDK calls that
-need a session reject with 401 `error.api.request.token.invalid` and are not sent. `logOut()` still works.
+need a session, and requests through `withAuth()`, `attachAuth()` and `createClient()`, reject with 401
+`error.api.request.token.invalid` and are not sent. `logOut()` still works.
 
 **Another user signs in in another tab.** The tabs of a browser share the cookies, so the first user's tabs end:
 one `SessionExpired` with reason `identity_changed` each, and `isAuthenticated()` is false. Show the sign-in
 form there. After a reload the tab is signed in as the new user.
+
+The SDK cannot stop a plain `fetch` of your own in such a tab: the browser adds the new user's cookies to it, and
+your backend answers for that user. Send requests to your backend through `withAuth()`, `attachAuth()` or
+`createClient()`, or stop sending them, and take the first user's data off the page, on `SessionExpired`.
 
 **A page origin that is not listed.** When the server knows the origin but this app does not list it, the call
 rejects with 403 `error.api.origin.not.allowed` and nothing is stored. An origin the server does not trust at
@@ -150,7 +155,10 @@ await api('https://cdn.example.net/data.json');  // any other origin: sent as yo
 - When the access cookie ends within 30 s, the session is refreshed first. If that fails and the session goes
   on, the request is sent anyway and does not wait for the retry schedule. It can wait for a refresh that is
   already running, and up to 20 s after `error.token.blocked`.
-- If the session has ended, or `isAuthenticated()` is false for another reason, the request goes out as you wrote it.
+- If the session has ended in this tab, a request to the page's own origin or a listed one rejects with a
+  `PassflowError`, 401 `error.api.request.token.invalid`, and is not sent, until a new sign-in there or a reload. After
+  a sign-out it goes out as you wrote it, unless a user has signed in in another tab since.
+- If `isAuthenticated()` is false for another reason, the request goes out as you wrote it.
 - A step-up challenge from your backend is answered, and the request sent again with the same headers. A plain
   401 from your backend starts no refresh.
 

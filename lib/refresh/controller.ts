@@ -165,6 +165,8 @@ export interface RefreshController {
   readonly busy: boolean;
   /** The session ended here (or the instance was disposed): `refresh()` rejects with a PassflowRefreshError. */
   readonly ended: boolean;
+  /** `ended`, by a sign-out in this tab or another. */
+  readonly signedOut: boolean;
   dispose(): void;
 }
 
@@ -1664,6 +1666,9 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     },
     get ended() {
       return state.kind === 'ended';
+    },
+    get signedOut() {
+      return state.kind === 'ended' && END_ERROR[state.cause] === RefreshErrorId.signedOut;
     },
     dispose,
   };

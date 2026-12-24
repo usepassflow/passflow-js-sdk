@@ -11,6 +11,8 @@
  *   any other origin, or one sent with no session to add: signed out, a JSON session whose refresh
  *   failed, or a BFF session, which keeps no access token in the page. A cookie session goes on
  *   after a failed refresh unless that ended it.
+ * - In a cookie tab whose session has ended the reader rejects, and the request is not sent: the
+ *   browser would add cookies that may be another user's.
  */
 
 import { CSRF_HEADER_KEY } from '../constants';

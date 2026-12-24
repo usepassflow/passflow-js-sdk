@@ -124,21 +124,33 @@ test.each([network, fault(503), fault(403, 'error.api.origin.not.allowed')])(
   },
 );
 
-test.each(['ended-on-refresh', 'failed-page-check'])('REQ-7 %s sends the caller request unchanged', async (mode) => {
+test('REQ-7 a refresh that ends the session refuses the backend request', async () => {
   const h = world();
-  let t = h.open();
+  const t = h.open();
   await h.signIn(t);
-  if (mode === 'failed-page-check') {
-    t.close();
-    h.reply(ME, network);
-    t = h.open();
-    await h.advance(500);
-    expect(t.sdk.isAuthenticated()).toBe(false);
-    h.reply(REFRESH, network);
-  } else {
-    await h.advance(871_000);
-    h.reply(REFRESH, fault(401, INVALID));
-  }
+  await h.advance(871_000);
+  h.reply(REFRESH, fault(401, INVALID));
+  h.requests.length = 0;
+
+  await expect(t.sdk.withAuth(h.fetch, { origins: [BACKEND] })(URL_FOR_ORDER)).rejects.toMatchObject({
+    id: INVALID,
+    status: 401,
+  });
+
+  expect(t.sdk.isAuthenticated()).toBe(false);
+  expect(h.requests.map((request) => request.url.pathname)).toEqual([REFRESH]);
+});
+
+test('REQ-7 a failed page check sends the caller request unchanged', async () => {
+  const h = world();
+  const first = h.open();
+  await h.signIn(first);
+  first.close();
+  h.reply(ME, network);
+  const t = h.open();
+  await h.advance(500);
+  expect(t.sdk.isAuthenticated()).toBe(false);
+  h.reply(REFRESH, network);
   h.reply(URL_FOR_ORDER, ok({ orders: [] }));
   h.requests.length = 0;
 
@@ -170,9 +182,9 @@ test('REQ-7 a blocked refresh can delay a backend request only until successor t
   await h.advance(1);
 
   await until(() => result.state !== 'pending', 'backend call exits the successor wait');
-  expect(result.value?.status).toBe(200);
+  expect(result.error).toMatchObject({ id: INVALID, status: 401 });
   expect(t.sdk.isAuthenticated()).toBe(false);
-  expect(h.wire(URL_FOR_ORDER)[0]?.headers.has(CSRF)).toBe(false);
+  expect(h.wire(URL_FOR_ORDER)).toEqual([]);
 });
 
 test.each(surfaces)('REQ-7 %s replays a step-up with the original cookie headers', async (surface) => {

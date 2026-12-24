@@ -267,6 +267,16 @@ const isBankLockEndpoint = (url?: string): boolean => url?.includes('/user/bank-
 /** Any logout endpoint: it revokes the session, so it never refreshes one first. */
 const isLogoutEndpoint = (url?: string): boolean => url?.includes('logout') ?? false;
 
+/** The refusal of a signed-in call in a cookie tab whose session has ended: the server's answer to a call without a session. */
+export const sessionEndedError = (url = 'unknown'): PassflowError =>
+  new PassflowError({
+    id: UpgradeErrorIds.tokenInvalid,
+    message: 'The session has ended in this tab. Sign in again.',
+    status: HttpStatuses.unauthorized,
+    location: withoutPathCredentials(url),
+    time: new Date().toISOString(),
+  });
+
 /** Config key marking a request that authenticates with the bearer it carries. Never sent on the wire. */
 const OWN_BEARER_MARKER = '__passflowOwnBearer';
 
@@ -501,15 +511,9 @@ export class AxiosClient {
       // Cookie mode handling. The stored mode, not the one this client loaded when it was built:
       // a sign-in on this page may have set it since.
       if (this.storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie) {
-        // The cookies may be another user's by now. The answer is the server's to a call without a session.
+        // The cookies may be another user's by now.
         if (this.sessionEnded?.() && !isLogoutEndpoint(axiosConfig.url)) {
-          throw new PassflowError({
-            id: UpgradeErrorIds.tokenInvalid,
-            message: 'The session has ended in this tab. Sign in again.',
-            status: HttpStatuses.unauthorized,
-            location: withoutPathCredentials(axiosConfig.url ?? 'unknown'),
-            time: new Date().toISOString(),
-          });
+          throw sessionEndedError(axiosConfig.url);
         }
         // Browser automatically sends HttpOnly cookies
         // Do NOT add Authorization header

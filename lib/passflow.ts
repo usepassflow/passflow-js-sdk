@@ -2405,7 +2405,7 @@ export class Passflow {
    *     await passflow.googleNativeSignIn({ mode: 'active' });
    *   } catch (error) {
    *     if (passflow.googleSignInNeedsRedirect(error)) return redirect();
-   *     // The user closed the picker: leave the page as it is.
+   *     // The user closed the picker, or the browser would not show it: leave the page as it is.
    *     if (error instanceof NativeSignInError) return;
    *     // The server refused the sign-in: show the error to the user.
    *     throw error;

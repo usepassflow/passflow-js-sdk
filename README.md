@@ -1430,13 +1430,19 @@ async function onGoogleClick() {
     await passflow.googleNativeSignIn({ mode: "active" });
   } catch (error) {
     if (passflow.googleSignInNeedsRedirect(error)) return redirect();
-    if (error instanceof NativeSignInError) return; // the user closed the picker
+    // The user closed the picker, or the browser would not show it: leave the page as it is.
+    if (error instanceof NativeSignInError) return;
     showError(error); // the server refused the sign-in
   }
 }
 ```
 
 `googleNativeSignIn` opens the picker in every mode, so ask `googleSignInMethod` first.
+
+The reason `'dismissed'` means that the user closed the picker or that the browser would not show it: the
+SDK cannot tell which. So with `'native'`, a user whose browser does not show the picker for that reason
+gets no redirect from a click. An app that wants the second click to go to Google's page sets
+`'native-then-redirect'`.
 
 ### Enterprise SSO
 

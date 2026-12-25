@@ -19,7 +19,8 @@
  * Grant before message (accepted, portal round 14): browsers order neither lock grants against
  * channel messages nor either against storage, so a tab can be granted the lock after the previous
  * holder finished but before its broadcast arrives. That tab may send one extra request, refused
- * as already used, which never kills.
+ * as already used. The controller judges the refusal by what storage and the messages show by then:
+ * with no newer tokens or sign-in in sight, it ends the session.
  *
  * @module refresh/coordinator
  */
@@ -148,7 +149,7 @@ export function createCrossTabCoordinator(deps: CrossTabCoordinatorDeps): Coordi
 
   // Known limit (portal round 16, L2): a long-hidden holder's chained heartbeat is throttled to
   // one wake-up a minute, so a visible waiter may take over. That costs at most one request
-  // refused as already used, which never kills.
+  // refused as already used; it ends the session only while no newer tokens are in sight.
   const heartbeat = (): void => {
     cancelHeartbeat = clock.setTimeout(() => {
       cancelHeartbeat = null;
@@ -215,7 +216,7 @@ export function createCrossTabCoordinator(deps: CrossTabCoordinatorDeps): Coordi
     // Let one task pass while holding the lock, then check again before the controller reads
     // storage or sends: a message or steal queued before this callback lands first. In the other
     // order the stolen claim may send the token the stealer is rotating: one wasted request,
-    // refused as already used, which never kills.
+    // refused as already used; it ends the session only while no newer tokens are in sight.
     return new Promise<void>((resolveHeld) => {
       clock.setTimeout(() => proceed(granted, resolveHeld), 0);
     });

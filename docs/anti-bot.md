@@ -158,7 +158,7 @@ An `auth_url` that is not an http or https address is never followed: the start 
 cannot pass a forced challenge. So does `createEnterpriseAuthUrl`: use `enterpriseStart` there
 ([enterprise-sso.md](enterprise-sso.md)), a POST on every app. `enterpriseResolve` is not covered.
 
-The provider's callback needs a cookie. From the server release that adds cookie delivery on, the
+The provider's callback needs a cookie. From server v0.182.0 on, the
 `auth_url` is a page of the Passflow server that sets it and goes on to the provider, so the app's
 page can be on any site.
 

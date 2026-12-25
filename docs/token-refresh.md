@@ -98,6 +98,14 @@ Two new events, and new fields on existing ones:
   emits.
 - `SignIn` with `origin: 'other-tab'` comes from an ended tab that finds a new session in storage
   (another tab signed in). A tab's own sign-in has no `origin`.
+- A tab that was already signed out when it loaded, or whose instance is newer than the session's end, may
+  report another tab's sign-in differently, depending on the browser: as `Refresh` with source `'adopted'`
+  and no `SignIn`, or as a short `SignOut` followed by `SignIn`, both with `origin: 'other-tab'`. So
+  treat `Refresh` as signed in when `isAuthenticated()` is true. A short `SignOut` can come before the
+  `SignIn`: do not redirect inside the `SignOut` handler, but a moment later, and only if
+  `isAuthenticated()` is still false.
+- In JSON mode the same goes for `SessionExpired` with reason `'identity_changed'`: when another person signed in
+  in another tab, `SignIn` for that person follows at once.
 
 ### `ErrorPayload`
 
@@ -267,7 +275,8 @@ Effects:
   server's token-format upgrade (no `scope` claim); the engine uses one id for all. Under the refresh
   lock no other tab can be refreshing the same token, and newer tokens in storage are taken first, so
   the refusal is final: the session ends at the first answer, like a terminal auth failure, in every tab,
-  and the stored tokens are deleted. In cookie and BFF modes, when another tab signed in after the request
+  and the stored tokens are deleted. The exception is a takeover (a holder that went silent, see below): then two tabs
+  can send the same token, and the refusal of either ends the session unless the other's new tokens have arrived. In cookie and BFF modes, when another tab signed in after the request
   was sent, it is an auth strike instead and the retry goes out with the new cookie.
   Without the lock (`refreshCoordination: 'none'`, or no Web Locks) another tab may be refreshing the
   same token. Then it is never a strike and deletes nothing: the tab waits up to 20 s for a successor
@@ -571,8 +580,8 @@ check on the answer's id token `sub`.
 **What an app can delete.** A cross-tab refresh wrapper (Web Lock plus BroadcastChannel around
 `refreshToken()`), a refresh retry loop, a "credential fence" before saving, a pre-request
 refresh guard, and reducer code that ignored the second `Error` or the first `SignOut`. Keep only
-the UI: show a notice on `RefreshFailing`, hide it on `RefreshRecovered`, and send the user to
-sign-in on `SessionExpired` or `SignOut`.
+the UI: show a notice on `RefreshFailing`, hide it on `RefreshRecovered`, and after `SessionExpired` or
+`SignOut` send the user to sign-in if `isAuthenticated()` is still false a moment later.
 
 **Interop during a rollout.** The lock names, channel name, message types and fingerprint match
 the portal's earlier `cross-tab-refresh.ts`, so tabs on the old wrapper and tabs on 0.21.0 can

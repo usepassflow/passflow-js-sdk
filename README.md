@@ -2,6 +2,20 @@
 
 ## Changelog
 
+### Unreleased
+
+- Changed (default behaviour): a Google picker the user closed opens again on the next click. A form built
+  on `passflow-react` used to redirect on that click. `federatedSignInMode: 'native-then-redirect'` keeps
+  the old behaviour. `@passflow/core` itself had no such rule before: `googleNativeSignIn` and
+  `federatedAuthWithRedirect` do what they did, in every mode.
+- Added: `PassflowConfig.federatedSignInMode` (type `FederatedSignInMode`: `'native'`, the default,
+  `'redirect'` or `'native-then-redirect'`), readable as `passflow.federatedSignInMode`. See
+  [Google's account picker](#googles-account-picker).
+- Added: `passflow.googleSignInMethod(trigger)`: whether a click opens the picker or redirects, and
+  whether a page open opens the picker or nothing.
+- Added: `passflow.googleSignInNeedsRedirect(error)`: whether a click whose picker failed must redirect
+  at once.
+
 ### Version 0.56.0
 
 Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).
@@ -1381,6 +1395,49 @@ The federated payload also takes `state` (echoed back on a Simple-mode landing) 
 `parent_challenge_id` (the hosted login's OIDC parent sign-in); both are sent on the start URL. Details:
 [docs/pkce-sign-in.md](docs/pkce-sign-in.md).
 
+#### Google's account picker
+
+Some browsers can show Google's account picker without leaving the page. `federatedSignInMode` in the
+config chooses when to use it:
+
+| Mode                     | A click                                                                 | Page open        |
+| ------------------------ | ----------------------------------------------------------------------- | ---------------- |
+| `'native'` (default)     | Opens the picker, also after the user closed it                         | Opens the picker |
+| `'redirect'`             | Redirects                                                               | Opens nothing    |
+| `'native-then-redirect'` | Opens the picker until one click's picker gave no token, then redirects | Opens the picker |
+
+`'native-then-redirect'` starts again on a page load and when a new `Passflow` instance is made. In both
+picker modes, a click also redirects after the server refused the ID token of an earlier click as invalid.
+
+`googleNativeAvailable()` answering `false` means a click redirects and a page open does nothing:
+
+```typescript
+import { NativeSignInError } from "@passflow/core";
+
+const redirect = () => passflow.federatedAuthWithRedirect({ provider: "google" });
+const pageOpen = new AbortController();
+const available = await passflow.googleNativeAvailable();
+
+// Page open: never redirect, whatever the error.
+if (available && passflow.googleSignInMethod("page-open") === "native") {
+  passflow.googleNativeSignIn({ mode: "passive", signal: pageOpen.signal }).catch(() => {});
+}
+
+async function onGoogleClick() {
+  pageOpen.abort();
+  if (!available || passflow.googleSignInMethod("click") === "redirect") return redirect();
+  try {
+    await passflow.googleNativeSignIn({ mode: "active" });
+  } catch (error) {
+    if (passflow.googleSignInNeedsRedirect(error)) return redirect();
+    if (error instanceof NativeSignInError) return; // the user closed the picker
+    showError(error); // the server refused the sign-in
+  }
+}
+```
+
+`googleNativeSignIn` opens the picker in every mode, so ask `googleSignInMethod` first.
+
 ### Enterprise SSO
 
 An app can offer enterprise connections (OIDC or SAML) by email domain. `enterpriseResolve` answers
@@ -2095,6 +2152,8 @@ Configuration options:
 - `parseQueryParams`: Whether to parse tokens from URL query parameters (default: false)
 - `deferFederatedLanding`: Leave a federated `?code=` landing to `completeFederatedLanding()` (default: false)
 - `keyStoragePrefix`: Prefix for localStorage keys
+- `federatedSignInMode`: When a Google sign-in uses the browser's account picker: `'native'`, `'redirect'` or
+  `'native-then-redirect'` (default: 'native', see [Google's account picker](#googles-account-picker))
 
 #### Methods
 
@@ -2110,6 +2169,10 @@ Configuration options:
 | `passwordlessSignInComplete(payload)`                      | Complete passwordless authentication   |
 | `federatedAuthWithPopup(provider, redirectUrl, scopes)`    | Sign in with a provider using popup    |
 | `federatedAuthWithRedirect(provider, redirectUrl, scopes)` | Sign in with a provider using redirect |
+| `googleNativeAvailable()`                                  | Whether this page can use Google's account picker |
+| `googleNativeSignIn(payload, options?)`                    | Sign in with Google's account picker   |
+| `googleSignInMethod(trigger)`                              | What a Google click or a page open does now |
+| `googleSignInNeedsRedirect(error)`                         | Whether a click whose picker failed must redirect at once |
 | `enterpriseResolve(email)`                                 | Enterprise connections for the email's domain |
 | `enterpriseStart(payload, options?)`                       | Start an enterprise sign-in; answers `{ auth_url }` |
 | `createEnterpriseAuthUrl(payload)`                         | The GET enterprise start address (not for `human_only` apps) |
@@ -2204,6 +2267,7 @@ type PassflowConfig = {
   keyStoragePrefix?: string;
   refreshCoordination?: "web-locks" | "none" | RefreshCoordinator; // see docs/token-refresh.md
   refreshStrikes?: number;
+  federatedSignInMode?: "native" | "redirect" | "native-then-redirect"; // see Google's account picker
 };
 ```
 

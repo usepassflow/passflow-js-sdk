@@ -45,6 +45,19 @@ test('REQ-2 maps omitted app and method lists without inventing an app', async (
   if (state.status === 'signed-in') expect(state.session).not.toHaveProperty('appId');
 });
 
+test('passes the account on as the server sends it, and leaves it out when the server sends none', async () => {
+  const h = hosted();
+  h.reply(INFO, { ...INFO_BODY, account: 'quinn@example.test' });
+  await expect(h.session.refresh()).resolves.toMatchObject({
+    status: 'signed-in',
+    session: { account: 'quinn@example.test' },
+  });
+  h.reply(INFO, INFO_BODY);
+  const state = await h.session.refresh();
+  expect(state.status).toBe('signed-in');
+  if (state.status === 'signed-in') expect(state.session).not.toHaveProperty('account');
+});
+
 test('REQ-2 a missing cookie signs out once even when read twice', async () => {
   const h = hosted();
   h.reply(INFO, failure(401, REQUIRED));

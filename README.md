@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.57.0
+
+- Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number
+  or the display name, not masked. It needs a Passflow server later than v0.182.1 and is absent on an older
+  one. See [docs/hosted-session.md](docs/hosted-session.md).
+
 ### Version 0.56.0
 
 Needs Passflow server v0.182.0 or later, the first with the OIDC token format (standard claim names, the

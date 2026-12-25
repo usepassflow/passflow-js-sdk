@@ -580,8 +580,8 @@ check on the answer's id token `sub`.
 **What an app can delete.** A cross-tab refresh wrapper (Web Lock plus BroadcastChannel around
 `refreshToken()`), a refresh retry loop, a "credential fence" before saving, a pre-request
 refresh guard, and reducer code that ignored the second `Error` or the first `SignOut`. Keep only
-the UI: show a notice on `RefreshFailing`, hide it on `RefreshRecovered`, and send the user to
-sign-in on `SessionExpired` or `SignOut`.
+the UI: show a notice on `RefreshFailing`, hide it on `RefreshRecovered`, and after `SessionExpired` or
+`SignOut` send the user to sign-in if `isAuthenticated()` is still false a moment later.
 
 **Interop during a rollout.** The lock names, channel name, message types and fingerprint match
 the portal's earlier `cross-tab-refresh.ts`, so tabs on the old wrapper and tabs on 0.21.0 can

@@ -35,6 +35,7 @@ describe('M2MClient - Error Handling', () => {
   afterEach(() => {
     resetFetchMock(mockFetch);
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   describe('OAuth Error Responses', () => {
@@ -274,9 +275,10 @@ describe('M2MClient - Error Handling', () => {
 
   describe('Response Edge Cases', () => {
     it('should handle malformed JSON response', async () => {
+      vi.useFakeTimers();
       const client = new M2MClient(createMockConfig());
 
-      mockFetch.mockResolvedValueOnce({
+      mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
         statusText: 'OK',
@@ -285,7 +287,14 @@ describe('M2MClient - Error Handling', () => {
         text: () => Promise.resolve('not json'),
       });
 
-      await expect(client.getToken()).rejects.toThrow();
+      const failure = client.getToken().catch((e) => e);
+      // The two retry delays: 1 s and 2 s.
+      await vi.advanceTimersByTimeAsync(3000);
+      const error = await failure;
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+      expect(error).toBeInstanceOf(M2MError);
+      expect(error.message).toContain('Unexpected token in JSON');
     });
 
     it('should handle empty response body', async () => {

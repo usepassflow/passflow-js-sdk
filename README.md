@@ -5,7 +5,7 @@
 ### Unreleased
 
 - Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs a Passflow server
-  later than v0.182.2: an older one ignores it and creates the account without an email.
+  later than v0.182.3: an older one ignores it and creates the account without an email.
   - An address that is taken, malformed, not allowed by the app or not the invited one is refused before the
     browser asks for the passkey.
   - The answer can be the email code step on any app, so check the answer, not the app's settings:

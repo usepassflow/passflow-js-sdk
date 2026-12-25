@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Unreleased
+
+- Added: `passkeyRegister` takes an optional `email`, the email of the new account. On a `human_only` app the
+  anti-bot challenge is then asked for that email instead of `passkey_username`. It needs a Passflow server
+  that reads the field.
+
 ### Version 0.57.0
 
 - Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number

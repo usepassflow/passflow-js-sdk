@@ -1162,6 +1162,8 @@ export function getOSFromDeviceType(deviceType: 'web' | 'ios' | 'android'): OS {
 export type PassflowPasskeyRegisterStartPayload = {
   passkey_display_name?: string;
   passkey_username?: string;
+  /** The email of the new account. */
+  email?: string;
   invite_token?: string;
 
   scopes: string[];

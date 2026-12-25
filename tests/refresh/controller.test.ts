@@ -254,7 +254,7 @@ describe('refresh controller: authentication strikes', () => {
   });
 });
 
-describe('refresh controller: blocked never kills', () => {
+describe('refresh controller: blocked without the refresh lock', () => {
   it('neither strikes nor deletes on error.token.blocked, and adopts the successor another writer stores within 20 s', async () => {
     const w = createWorld({ coordinated: false, answer: () => ({ error: blockedError() }) });
     const [tab] = w.tabs;

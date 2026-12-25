@@ -966,7 +966,8 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     switch (failure.kind) {
       case 'blocked':
         emitError('refresh', request.trigger, error, errorInfo('blocked'));
-        // Under the lock no other tab can be refreshing this token, and none has reported a newer one: it is dead.
+        // Under the lock the refusal is final, unless another tab reported a refresh since the send. After a
+        // takeover the old holder's refusal ends the session too, when no newer tokens have shown up yet.
         if (port.coordinated && !heardSince(request.sentAt)) {
           endByStrikes(request, error);
           return;

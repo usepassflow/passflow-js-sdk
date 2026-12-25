@@ -4,7 +4,8 @@
 
 ### Version 0.56.0
 
-Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).
+Needs Passflow server v0.182.0 or later, the first with the OIDC token format (standard claim names, the
+`tenants` claim).
 Breaking: every user signs in again once the server is upgraded, because the server refuses refresh
 tokens issued before it with `error.token.blocked`. The session ends at that first answer: one `Error`
 event, then `SessionExpired` with reason `refresh_failed` in every tab (no `SignOut`), and the stored

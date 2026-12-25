@@ -219,7 +219,7 @@ Every rejection emits one `Error` event, with operation `enterprise.resolve` or 
 
 ## Cookie site
 
-The identity provider's callback needs a cookie. From the server release that adds cookie delivery
+The identity provider's callback needs a cookie. From server v0.182.0
 on, the page behind `auth_url` sets it, so your page can be on any site. Go there in the same
 browser. On an older server the start answer sets it, and the browser keeps it only when the page
 and the Passflow server share a site. See [anti-bot.md](anti-bot.md#federated-sign-in).

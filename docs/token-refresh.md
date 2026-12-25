@@ -275,7 +275,8 @@ Effects:
   server's token-format upgrade (no `scope` claim); the engine uses one id for all. Under the refresh
   lock no other tab can be refreshing the same token, and newer tokens in storage are taken first, so
   the refusal is final: the session ends at the first answer, like a terminal auth failure, in every tab,
-  and the stored tokens are deleted. In cookie and BFF modes, when another tab signed in after the request
+  and the stored tokens are deleted. The exception is a takeover (a holder that went silent, see below): then two tabs
+  can send the same token, and the refusal of either ends the session unless the other's new tokens have arrived. In cookie and BFF modes, when another tab signed in after the request
   was sent, it is an auth strike instead and the retry goes out with the new cookie.
   Without the lock (`refreshCoordination: 'none'`, or no Web Locks) another tab may be refreshing the
   same token. Then it is never a strike and deletes nothing: the tab waits up to 20 s for a successor

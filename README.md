@@ -4,9 +4,14 @@
 
 ### Unreleased
 
-- Added: `passkeyRegister` takes an optional `email`, the email of the new account. On a `human_only` app the
-  anti-bot challenge is then asked for that email instead of `passkey_username`. It needs a Passflow server
-  that reads the field.
+- Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs a Passflow server
+  later than v0.182.2: an older one ignores it and creates the account without an email.
+  - An address that is taken, malformed, not allowed by the app or not the invited one is refused before the
+    browser asks for the passkey.
+  - The answer can be the email code step on any app, so check the answer, not the app's settings:
+    `email_verification_required`, finished with `verifyEmailCode`. That call rejects with
+    `error.api.email.taken` when someone else took the address in the meantime.
+  - On a `human_only` app the anti-bot challenge is asked for that email instead of `passkey_username`.
 
 ### Version 0.57.1
 

@@ -2,6 +2,14 @@
 
 ## Changelog
 
+### Version 0.57.1
+
+- Fixed: `createTenant`, `getTenantDetails`, `getTenantUserMembership` and `getUserTenantMembership` no
+  longer warn that the session was not granted tenant membership. The server answers these calls from the
+  user's memberships and does not need a tenant scope for them. `getMembership()`, which reads the tokens,
+  is unchanged. The optional fourth constructor argument of `TenantService`, used only for that warning, is
+  gone.
+
 ### Version 0.57.0
 
 - Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number

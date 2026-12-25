@@ -20,11 +20,6 @@ const READS: Record<string, string> = {
   reset: 'compares the stored user with its own to decide what to delete',
   revokeSession: 'compares the stored session id with the given one; the request is refused',
   joinInvitation: 'reads the scopes; the request is refused',
-  createTenant: 'reads the JSON access token only, and a cookie app has none',
-  'tenant.createTenant': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getTenantDetails': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getTenantUserMembership': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getUserTenantMembership': 'reads the JSON access token only, and a cookie app has none',
 };
 
 /** The public members of a class in `lib`, by the source: at run time private ones look the same. */

@@ -262,6 +262,56 @@ describe('BFF unreadable-token refresh through fetch only', () => {
     expect([...w.shared.items.values()]).not.toContain(initial.id_token);
   });
 
+  test.each([
+    ['error.token.blocked', 400],
+    ['error.token.access_ended', 401],
+  ] as const)('BFF refusal %s of a request sent before another sign-in is one strike, then a retry', async (id, status) => {
+    const next = pair(1_900_000_010, { expired: false });
+    const { w, refreshes } = bff((_call, index) => (index === 0 ? 'hold' : response(200, { id_token: next.id_token })));
+    seedId(w);
+    const a = w.open('A');
+    await w.ready();
+    const pending = observe(a.sdk.refreshToken());
+    await w.run();
+    w.seed({ id_token: pair(1_900_000_005, { expired: false }).id_token });
+    refreshes[0]!.resolve(response(status, { error: { id, message: 'refused' } }));
+    await w.run();
+
+    expect(pending).toMatchObject({ status: 'rejected', error: { id } });
+    expect(errors(a)).toEqual([
+      expect.objectContaining({
+        refresh: expect.objectContaining({ classification: 'auth', strikes: 1, willRetry: true }),
+      }),
+    ]);
+    expectNoEnd(a);
+    await w.run(1_000);
+    expect(refreshes.map((r) => r.at)).toEqual([0, 1_000]);
+    expect(a.sdk.getCachedTokens()?.id_token).toBe(next.id_token);
+    expectNoEnd(a);
+  });
+
+  test('BFF blocked refresh under the lock is rescued by a refresh another tab reported meanwhile', async () => {
+    const { w, refreshes } = bff(() => 'hold');
+    const initial = seedId(w);
+    const a = w.open('A');
+    await w.ready();
+    const pending = observe(a.sdk.refreshToken());
+    await w.run();
+    await w.run(10);
+    // The other tab's answer had no ID token, so storage shows no change: only the message tells.
+    w.post({ v: 1, type: 'session-refreshed', tabId: 'peer', at: BASE + w.now(), sub: 'qa-user' });
+    await w.run();
+    refreshes[0]!.resolve(response(400, { error: { id: 'error.token.blocked', message: 'already used' } }));
+    await w.run();
+
+    expect(pending.status).toBe('resolved');
+    expect(a.of(PassflowEvent.Refresh).map((p) => p.source)).toEqual(['adopted']);
+    expect(a.sdk.getCachedTokens()?.id_token).toBe(initial.id_token);
+    await w.run(25_000);
+    expect(refreshes).toHaveLength(1);
+    expectNoEnd(a);
+  });
+
   test.each(['stored-id-successor', 'retry-once'] as const)(
     'REQ-8 REQ-25 TEST-70 blocked BFF fallback uses %s instead of signing out',
     async (path) => {

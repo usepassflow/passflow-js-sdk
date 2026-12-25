@@ -90,6 +90,12 @@ test.each([
   stale.resolve(fault(status, id));
   await h.advance(1_000);
 
+  // Another tab signed in meanwhile, so the refusal is one ordinary strike.
+  expect(a.of(PassflowEvent.Error)).toEqual([
+    expect.objectContaining({
+      refresh: expect.objectContaining({ classification: 'auth', strikes: 1, willRetry: true }),
+    }),
+  ]);
   // The waiting caller gets the refusal, as with every strike; the session goes on with the retry.
   expect(refresh).toMatchObject({ state: 'rejected', error: { id } });
   expect(a.sdk.isAuthenticated()).toBe(true);
@@ -113,4 +119,22 @@ test('REQ-6 a blocked refresh ends both tabs at the first answer, and a reload s
   for (const tab of [a, b]) expect(tab.sdk.isAuthenticated()).toBe(false);
   expect([...h.storage.items.values()].join(' ')).not.toContain(id);
   expect(h.wire(REFRESH)).toHaveLength(1);
+});
+
+test('without the refresh lock a blocked refresh ends this tab only and keeps the stored ID token', async () => {
+  const h = world();
+  const a = h.open();
+  const id = await h.signIn(a);
+  h.reply(REFRESH, fault(400, BLOCKED));
+  const call = observe(a.sdk.refreshToken());
+  // One retry after 1 s, then 20 s for a successor.
+  await h.advance(1_000);
+  await until(() => h.wire(REFRESH).length === 2, 'the one retry was sent');
+  await h.advance(25_000);
+  await until(() => call.state !== 'pending', 'the wait for a successor ends');
+
+  expect(a.of(PassflowEvent.SessionExpired)).toEqual([{ reason: 'successor_timeout', origin: 'this-tab' }]);
+  expect(a.sdk.isAuthenticated()).toBe(false);
+  expect(h.wire(REFRESH)).toHaveLength(2);
+  expect([...h.storage.items.values()].join(' ')).toContain(id);
 });

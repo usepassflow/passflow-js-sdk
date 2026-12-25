@@ -8,7 +8,7 @@ An app on any other origin must not set it: the app needs tokens, and its sign-i
 `error.hosted_session.unexpected_tokens`. Such an app sends its users to the login page with
 `authRedirect()` (see [pkce-sign-in.md](pkce-sign-in.md)).
 
-The option is off by default and needs `@passflow/core` 0.56.0-rc.3 or later. Off,
+The option is off by default and needs `@passflow/core` 0.56.0 or later. Off,
 `passflow.hostedSession` is `undefined` and nothing on this page applies.
 
 ## Set up the page

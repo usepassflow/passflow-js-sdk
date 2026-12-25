@@ -505,8 +505,8 @@ export function createCredentialFence(deps: CredentialFenceDeps): CredentialFenc
     // This tab's view of storage still shows an older or replaced token of its session.
     if (storedOrder && holdsSuccessorOf(storedOrder)) return 'held';
     // A same-second tie neither side of which is known retired: the cache keeps its token and the
-    // stored one is sent. A live one rotates; a spent one is refused as already used and the kept
-    // token is its successor.
+    // stored one is sent. A live one rotates. A spent one is refused as already used: under the lock
+    // that ends the session, without the lock the kept token is adopted as its successor.
     return 'send';
   };
 
@@ -584,7 +584,8 @@ export function createCredentialFence(deps: CredentialFenceDeps): CredentialFenc
       blockedSend = sent.order;
       return { kind: 'own', failure, heldRefused: true };
     }
-    // The engine says it was already used: a successor exists somewhere (blocked never kills).
+    // The engine refused it as used: retired, so any later token counts as its successor. The
+    // controller decides whether the session ends now or waits for that successor.
     if (failure.kind === 'blocked') {
       lineage.retire(sent.order);
       blockedSend = sent.order;

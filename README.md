@@ -4,9 +4,9 @@
 
 ### Unreleased
 
-- Added: `accountHint` on `HostedSessionInfo`, the signed-in person's email, phone or username, masked. It
-  needs Passflow server v0.182.1 or later and is absent on an older one. See
-  [docs/hosted-session.md](docs/hosted-session.md).
+- Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number
+  or the display name, not masked. It needs a Passflow server later than v0.182.1 and is absent on an older
+  one. See [docs/hosted-session.md](docs/hosted-session.md).
 
 ### Version 0.56.0
 

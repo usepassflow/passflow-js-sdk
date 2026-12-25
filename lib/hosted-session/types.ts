@@ -15,10 +15,10 @@ export interface HostedSessionInfo {
   /** The server's default login app. Absent when the server leaves `app_id` out. */
   appId?: string;
   /**
-   * The person's email, phone or username, masked, to show who is signed in. Absent when the server
-   * sends none, as before v0.182.1.
+   * Who is signed in, to show on the page: the email, else the username, the phone number or the display
+   * name. Not masked. Absent when the server sends none, as v0.182.1 and older do.
    */
-  accountHint?: string;
+  account?: string;
 }
 
 export type HostedSessionState =
@@ -55,7 +55,7 @@ export type HostedSessionInfoWire = {
   auth_time: number;
   expires_at: number;
   app_id?: string;
-  account_hint?: string;
+  account?: string;
 };
 
 /** What `withAuth`, `attachAuth` and `createClient` add to requests for the Passflow server's origin. */

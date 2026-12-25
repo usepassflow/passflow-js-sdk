@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Unreleased
+
+- Added: `accountHint` on `HostedSessionInfo`, the signed-in person's email, phone or username, masked. It
+  needs Passflow server v0.182.1 or later and is absent on an older one. See
+  [docs/hosted-session.md](docs/hosted-session.md).
+
 ### Version 0.56.0
 
 Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).

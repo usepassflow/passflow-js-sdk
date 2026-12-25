@@ -77,7 +77,7 @@ describe('TenantUserMembership with the server response', () => {
   test('getTenantUserMembership resolves for a tenant with members', async () => {
     const api = { getTenantDetails: vi.fn().mockResolvedValue(parse(serverJson)) };
     const logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() };
-    const service = new TenantService(api as unknown as TenantAPI, ['email'], logger, () => undefined);
+    const service = new TenantService(api as unknown as TenantAPI, ['email'], logger);
 
     const membership = await service.getTenantUserMembership('acme');
 

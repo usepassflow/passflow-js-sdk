@@ -73,6 +73,7 @@ import {
   type RefreshTransport,
   tokensOf,
 } from '../refresh/controller';
+import { tokensSubject } from '../refresh/fence';
 import { localCoordination, type ResolvedCoordination } from '../refresh/resolve';
 import { StorageManager } from '../storage';
 import { OperationErrorPayload, type PassflowEmailVerificationOperation, PassflowEvent, PassflowStore } from '../store';
@@ -1602,7 +1603,7 @@ export class AuthService {
     const userId = this.refresh.identity();
     let samlLogoutUrl: string | undefined;
     // Read before clearLocalSession deletes the hosted sign-in record.
-    const returnTo = postLogoutRedirectUri ?? this.storageManager.getHostedSignIn();
+    const returnTo = postLogoutRedirectUri ?? this.hostedLanding();
     const cookieMode = this.refreshMode() === 'cookie';
     const endCookieSession = async () => {
       samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
@@ -1645,7 +1646,7 @@ export class AuthService {
    * cookie mode the address comes from the token, and without a readable one there is none.
    */
   hostedEndSessionUrl(postLogoutRedirectUri?: string): string | undefined {
-    const landedOn = this.storageManager.getHostedSignIn();
+    const landedOn = this.hostedLanding();
     if (!landedOn) return undefined;
     const base = this.refreshMode() === 'cookie' ? this.idTokenIssuer() : this.url;
     if (!base) return undefined;
@@ -1654,6 +1655,11 @@ export class AuthService {
     const idToken = this.storageManager.getToken(TokenType.id_token) ?? this.storageManager.getIdToken();
     if (idToken) params.id_token_hint = idToken;
     return `${base.replace(/\/+$/, '')}/oidc/end_session?${new URLSearchParams(params)}`;
+  }
+
+  /** Where the stored user's hosted sign-in landed. Another user can have signed in in the app since. */
+  private hostedLanding(): string | undefined {
+    return this.storageManager.getHostedSignIn(tokensSubject(this.storageManager.getTokens()));
   }
 
   /** The `iss` of the stored cookie-mode ID token, when it is an http or https URL. */
@@ -3006,7 +3012,7 @@ export class AuthService {
       await Promise.resolve();
       const { tokens, scopes, returnUrl, state } = await redeem();
       await this.processAuthResponse(tokens, scopes);
-      this.storageManager.setHostedSignIn(returnUrl);
+      this.storageManager.setHostedSignIn(returnUrl, tokensSubject(tokens));
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),

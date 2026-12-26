@@ -142,8 +142,8 @@ returns the browser there instead of Passflow's signed-out page. The server chec
 `/oidc/end_session` does: it must be one of the app's registered redirect URLs, and an address that
 is not is ignored without an error. After a hosted sign-in the body carries an address even
 without the option: the address the hosted sign-in landed on, the same one the `/oidc/end_session`
-visit uses. A sign-in made in the app itself without the option sends no such field. Needs Passflow
-server v0.137.1 or later; older servers ignore it.
+visit uses. A user who signed in only in the app itself sends no such field without the option.
+Needs Passflow server v0.137.1 or later; older servers ignore it.
 
 ```typescript
 await passflow.logOut({ followSamlLogout: true, postLogoutRedirectUri: 'https://app.example.com/signed-out' });

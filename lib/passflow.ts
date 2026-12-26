@@ -9,6 +9,7 @@ import {
   AuthAPI,
   BankLockAPI,
   type BankLockHoldable,
+  type FederatedSignInMode,
   InvitationAPI,
   type InvitationDeleteResponse,
   type InvitationsPaginatedList,
@@ -74,6 +75,7 @@ import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
 import { createDeviceKeyService, type DeviceKeyService, type DevicePushProofUse, deviceKeyDbName } from './device-key';
 import { notifyError } from './error-report';
+import { GoogleSignInRule } from './google-sign-in-rule';
 import { createHostedSession } from './hosted-session/session';
 import { deviceIdOnlyStorage } from './hosted-session/storage';
 import {
@@ -189,6 +191,10 @@ export class Passflow {
   /** The same object, with what the rest of this class needs from it. */
   private readonly hosted?: HostedSessionCore;
 
+  /** `PassflowConfig.federatedSignInMode`, or its default `'native'`. */
+  readonly federatedSignInMode: FederatedSignInMode;
+  private readonly googleSignInRule: GoogleSignInRule;
+
   /**
    * Step-up (assurance upgrade) wiring. Always present, inert until
    * `enable({ prompt })` is called — constructing a `Passflow` must never patch
@@ -244,6 +250,8 @@ export class Passflow {
     this.appId = appId;
     this.platform = config.platform ?? webAdapter;
     this.deferFederatedLanding = config.deferFederatedLanding ?? false;
+    this.federatedSignInMode = config.federatedSignInMode ?? 'native';
+    this.googleSignInRule = new GoogleSignInRule(this.federatedSignInMode);
 
     // Initialize single StorageManager instance
     this.storageManager = new StorageManager({
@@ -2330,6 +2338,30 @@ export class Passflow {
   }
 
   /**
+   * What a Google sign-in does now, by `federatedSignInMode` and how earlier clicks on this instance
+   * ended. `'native'`: call `googleNativeSignIn`. `'redirect'`: call `federatedAuthWithRedirect`.
+   * `'none'`: open nothing.
+   *
+   * It does not check availability: when `googleNativeAvailable()` answers `false`, a click redirects
+   * and a page open does nothing.
+   *
+   * @param trigger - `'click'`: the user clicked a button. `'page-open'`: offered when the page opens
+   */
+  googleSignInMethod(trigger: 'click'): 'native' | 'redirect';
+  googleSignInMethod(trigger: 'page-open'): 'native' | 'none';
+  googleSignInMethod(trigger: 'click' | 'page-open'): 'native' | 'redirect' | 'none' {
+    return this.googleSignInRule.method(trigger);
+  }
+
+  /**
+   * Whether the same click must redirect now, after its `googleNativeSignIn({ mode: 'active' })`
+   * rejected with `error`. Never call it for a page-open attempt.
+   */
+  googleSignInNeedsRedirect(error: unknown): boolean {
+    return this.googleSignInRule.needsRedirect(error);
+  }
+
+  /**
    * Signs in with Google through the browser's own account picker (FedCM), without leaving the
    * page. The picker is always shown: the user chooses the account.
    *
@@ -2346,11 +2378,11 @@ export class Passflow {
    * - `'provider'`: Google refused after the user chose an account;
    * - `'dismissed'`: the user closed the picker, or the browser would not show it.
    *
-   * After a click (`mode: 'active'`), on `'unsupported'` or `'provider'` the caller should fall
-   * back to `federatedAuthWithRedirect`. A `'dismissed'` should leave the page as it is.
-   * A page-open call (`mode: 'passive'`) must never fall back to `federatedAuthWithRedirect`: while
-   * the browser's cool-down after a dismissed prompt lasts it fails with `'unsupported'`, and a
-   * fallback would redirect the page as it loads. On any rejection, leave the page as it is.
+   * The call opens the picker in every `federatedSignInMode`. Ask `googleSignInMethod` before it,
+   * and `googleSignInNeedsRedirect` after a click's call rejected. This call records what a failed
+   * click (`mode: 'active'`) changes for later clicks, in memory: per `Passflow` instance, until
+   * the page loads again. A page-open call (`mode: 'passive'`) is never remembered and must never
+   * fall back to a redirect: on any rejection, leave the page as it is.
    *
    * `mode: 'passive'` (offered when the page opens) stays silent until the user has chosen an
    * account: a refused start emits no `Error` event. A refused complete emits one in both modes,
@@ -2363,26 +2395,32 @@ export class Passflow {
    *
    * @example
    * ```typescript
-   * try {
-   *   const response = await passflow.googleNativeSignIn({ mode: 'active' });
-   * } catch (error) {
-   *   if (error instanceof NativeSignInError) {
-   *     // The user closed the picker: leave the page as it is.
-   *     if (error.reason === 'dismissed') return;
-   *     // 'unsupported' or 'provider': sign in through Google's own page instead.
-   *     passflow.federatedAuthWithRedirect({ provider: 'google' });
-   *     return;
+   * // At page load: const available = await passflow.googleNativeAvailable();
+   * async function onGoogleClick() {
+   *   const redirect = () => passflow.federatedAuthWithRedirect({ provider: 'google' });
+   *   if (!available || passflow.googleSignInMethod('click') === 'redirect') return redirect();
+   *   try {
+   *     await passflow.googleNativeSignIn({ mode: 'active' });
+   *   } catch (error) {
+   *     if (passflow.googleSignInNeedsRedirect(error)) return redirect();
+   *     // The user closed the picker, or the browser would not show it: leave the page as it is.
+   *     if (error instanceof NativeSignInError) return;
+   *     // The server refused the sign-in: show the error to the user.
+   *     throw error;
    *   }
-   *   // The server refused the sign-in: show the error to the user.
-   *   throw error;
    * }
    * ```
    */
-  googleNativeSignIn(
+  async googleNativeSignIn(
     payload: PassflowGoogleNativePayload,
     options?: PassflowAuthOptions,
   ): Promise<PassflowAuthorizationResponse> {
-    return this.authService.googleNativeSignIn(payload, options);
+    try {
+      return await this.authService.googleNativeSignIn(payload, options);
+    } catch (error) {
+      if (payload.mode === 'active') this.googleSignInRule.clickFailed(error);
+      throw error;
+    }
   }
 
   // Token management

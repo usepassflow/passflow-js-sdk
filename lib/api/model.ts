@@ -185,6 +185,9 @@ export type TokenExchangeConfig = {
 /** @deprecated Use TokenExchangeConfig instead */
 export type BFFConfig = TokenExchangeConfig;
 
+/** What a click on a Google button does: `PassflowConfig.federatedSignInMode`. */
+export type FederatedSignInMode = 'native' | 'redirect' | 'native-then-redirect';
+
 export type PassflowConfig = {
   url?: string;
   appId?: string;
@@ -256,6 +259,16 @@ export type PassflowConfig = {
    * in the constructor; `tokenExchange` and `refreshCoordination` are ignored with it.
    */
   hostedSession?: boolean;
+  /**
+   * How a federated sign-in runs where the browser has its own account picker. Today only Google has one.
+   * - `'native'` (default): every click opens the picker, also after the user closed it.
+   * - `'redirect'`: every click redirects, and nothing opens when the page opens.
+   * - `'native-then-redirect'`: a click opens the picker until one click's picker gave no token; later
+   *   clicks redirect. The memory is per `Passflow` instance and ends with a page load.
+   *
+   * `Passflow.googleSignInMethod` answers what to do now.
+   */
+  federatedSignInMode?: FederatedSignInMode;
 };
 
 export type PassflowUpgradeConfig = {

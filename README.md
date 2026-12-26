@@ -2,7 +2,9 @@
 
 ## Changelog
 
-### Unreleased
+### Version 0.59.0
+
+Needs Passflow server v0.182.0 or later, as 0.56.0 does.
 
 - Changed (default behaviour): a Google picker the user closed opens again on the next click. A form built
   on `passflow-react` used to redirect on that click. `federatedSignInMode: 'native-then-redirect'` keeps

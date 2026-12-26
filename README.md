@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.59.1
+
+- Fixed: after a hosted sign-in, `logOut()` goes to the hosted sign-out page only for the user who signed in
+  there. When another user signed in with the app's own form since, their sign-out no longer navigates, as
+  documented, and its logout request carries no return address of the hosted sign-in.
+
 ### Version 0.59.0
 
 Needs Passflow server v0.182.0 or later, as 0.56.0 does.
@@ -1043,7 +1049,7 @@ Otherwise the next hosted sign-in would go through with no password. Once the lo
 its `SignOut` event have run, the page leaves for the server's `/oidc/end_session`, which returns
 the browser to `postLogoutRedirectUri`. By default that is the address the hosted sign-in landed
 on, and it must match one of the app's registered redirect URLs. Code after `await logOut()` may
-not run then. A sign-in made in the app itself never navigates.
+not run then. The session of a user who signed in only in the app itself never navigates.
 
 ```javascript
 await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-out" });

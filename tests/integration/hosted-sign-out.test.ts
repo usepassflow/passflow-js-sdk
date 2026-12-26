@@ -5,10 +5,10 @@
  * `/oidc/end_session` can end. After the local sign-out and its one `SignOut`, the page goes there
  * with `client_id`, the stored ID token as `id_token_hint`, and `post_logout_redirect_uri`: the
  * address the hosted sign-in landed on, or `options.postLogoutRedirectUri`. A session that did not
- * come from the hosted login never navigates.
+ * come from the hosted login never navigates, nor does another user's after a hosted sign-in.
  */
 import { describe, expect, test } from 'vitest';
-import { PassflowEvent } from '../../lib/index';
+import { PassflowEvent, parseToken } from '../../lib/index';
 import { TEST_CONFIG, VALID_TOKENS } from '../helpers/fixtures';
 import {
   landingUrl,
@@ -175,6 +175,33 @@ describe('another app on the same storage', () => {
     await other.sdk.logOut();
     await settle();
     expect(h.navigations.slice(before)).toEqual([]);
+  });
+});
+
+describe("a sign-in with the app's own form after a hosted one", () => {
+  async function ownFormSignIn(user: 'same' | 'another') {
+    const { h, c, slot } = await sdkModeSignIn();
+    const sub = user === 'same' ? (parseToken(c.sdk.getCachedTokens()!.access_token!) as { sub: string }).sub : 'another-user';
+    const tokens = await issuedTokens(await publishKey(h), { sub });
+    h.reply('/auth/login', tokens);
+    await c.sdk.signIn({ email: 'person@example.com', password: 'a-password' });
+    await settle();
+    expect(c.sdk.getCachedTokens()?.access_token).toBe(tokens.access_token);
+    return { h, c, slot, tokens };
+  }
+
+  test('the sign-out of another user does not navigate and sends no return address', async () => {
+    const { h, c } = await ownFormSignIn('another');
+    const { sent } = await logOut(h, c);
+    expect(sent).toEqual([]);
+    expect(body(h.wire('/user/logout')[0]!)).not.toHaveProperty('post_logout_redirect_uri');
+  });
+
+  test('the sign-out of the same user still ends the hosted session', async () => {
+    const { h, c, slot, tokens } = await ownFormSignIn('same');
+    const { sent } = await logOut(h, c);
+    expect(sent).toHaveLength(1);
+    expectEndSession(sent[0]!, { idToken: tokens.id_token!, redirect: slot.redirectUri });
   });
 });
 

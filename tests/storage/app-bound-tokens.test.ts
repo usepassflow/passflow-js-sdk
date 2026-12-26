@@ -227,6 +227,8 @@ describe('the hosted sign-in record is bound to the app', () => {
     new StorageManager({ storage, appId: 'app-a' }).setHostedSignIn('https://a.example/cb');
     expect(new StorageManager({ storage, appId: 'app-b' }).getHostedSignIn()).toBeUndefined();
     expect(new StorageManager({ storage, appId: 'app-a' }).getHostedSignIn()).toBe('https://a.example/cb');
+    // A record without a user, as an older version wrote it, counts for any user.
+    expect(new StorageManager({ storage, appId: 'app-a' }).getHostedSignIn('user-1')).toBe('https://a.example/cb');
   });
 
   test('setAppId switches which record counts', () => {

@@ -88,6 +88,7 @@ import {
 import { PassflowOidcError, tokensInUrlNotAllowed } from './oidc';
 import type { CurrentUrlInfo, PlatformAdapter } from './platform';
 import { webAdapter } from './platform';
+import { tokensSubject } from './refresh/fence';
 import { localCoordination, resolveCoordination } from './refresh/resolve';
 import {
   type AuthRedirectOptions,
@@ -1057,7 +1058,7 @@ export class Passflow {
           // Clear any stored delivery mode to ensure consistent behavior
           this.storageManager.clearDeliveryMode();
           this.storageManager.saveTokens(tokens, undefined, { replace: true });
-          if (currentUrl) this.storageManager.setHostedSignIn(currentUrl.origin + currentUrl.pathname);
+          if (currentUrl) this.storageManager.setHostedSignIn(currentUrl.origin + currentUrl.pathname, tokensSubject(tokens));
           this.tokenCacheService.setTokensCache(tokens);
           this.authService.refresh.sessionStarted();
         })
@@ -1710,8 +1711,8 @@ export class Passflow {
    * When the session came from the hosted login (`authRedirect()`), the page then
    * leaves for the server's `/oidc/end_session`, which ends the hosted login's own session and
    * sends the browser to `options.postLogoutRedirectUri`, by default the address the hosted
-   * sign-in landed on. Code after `await logOut()` may then not run. A sign-in made in the app
-   * itself never navigates.
+   * sign-in landed on. Code after `await logOut()` may then not run. The session of a user who
+   * signed in only in the app itself never navigates.
    *
    * A session from a SAML connection with SP-initiated logout also has a session at the identity
    * provider. The server then answers with its logout address, returned as `samlLogoutUrl` after

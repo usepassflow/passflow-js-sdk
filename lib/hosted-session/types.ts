@@ -16,7 +16,7 @@ export interface HostedSessionInfo {
   appId?: string;
   /**
    * Who is signed in, to show on the page: the email, else the username, the phone number or the display
-   * name. Not masked. Absent when the server sends none, as v0.182.1 and older do.
+   * name. Not masked. Absent when the server sends none, as before v0.182.2.
    */
   account?: string;
 }

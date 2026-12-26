@@ -1162,6 +1162,11 @@ export function getOSFromDeviceType(deviceType: 'web' | 'ios' | 'android'): OS {
 export type PassflowPasskeyRegisterStartPayload = {
   passkey_display_name?: string;
   passkey_username?: string;
+  /**
+   * The email of the new account. The server may answer with the email code step on any app. Servers before
+   * v0.183.0 ignore it and create the account without an email.
+   */
+  email?: string;
   invite_token?: string;
 
   scopes: string[];

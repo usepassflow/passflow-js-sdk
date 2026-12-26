@@ -66,7 +66,7 @@ interface HostedSessionInfo {
   authTime: number;  // seconds
   expiresAt: number; // seconds
   appId?: string;    // the server's default login app; absent when the server names none
-  account?: string;  // email, else username, phone or display name, not masked; absent up to server v0.182.1
+  account?: string;  // email, else username, phone or display name, not masked; from server v0.182.2, else absent
 }
 ```
 

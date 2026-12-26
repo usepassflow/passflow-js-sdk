@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.58.0
+
+- Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs Passflow server
+  v0.183.0 or later: an older one ignores it and creates the account without an email.
+  - An address that another account has verified (409), that is malformed, not allowed by the app or not the
+    invited one is refused before the browser asks for the passkey. By default an address that another account
+    holds unverified is not refused.
+  - The answer can be the email code step on any app, so check the answer, not the app's settings:
+    `email_verification_required`, finished with `verifyEmailCode`. That call rejects with
+    `error.api.email.taken` when another account verified the address in the meantime.
+  - On a `human_only` app the anti-bot challenge is asked for that email instead of `passkey_username`.
+
 ### Version 0.57.1
 
 - Fixed: `createTenant`, `getTenantDetails`, `getTenantUserMembership` and `getUserTenantMembership` no
@@ -13,8 +25,8 @@
 ### Version 0.57.0
 
 - Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number
-  or the display name, not masked. It needs a Passflow server later than v0.182.1 and is absent on an older
-  one. See [docs/hosted-session.md](docs/hosted-session.md).
+  or the display name, not masked. It needs Passflow server v0.182.2 or later and is absent on an older one.
+  See [docs/hosted-session.md](docs/hosted-session.md).
 
 ### Version 0.56.0
 

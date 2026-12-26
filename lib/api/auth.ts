@@ -655,7 +655,7 @@ export class AuthAPI {
     return this.axiosClient.post<PassflowPasskeyStart, PassflowPasskeyRegisterStartExtendedPayload>(
       endpoint,
       defaultPayload,
-      callConfig(undefined, isAdmin ? undefined : 'passkey.register', payload.passkey_username, options),
+      callConfig(undefined, isAdmin ? undefined : 'passkey.register', payload.email ?? payload.passkey_username, options),
     );
   }
 

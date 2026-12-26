@@ -50,6 +50,7 @@ const toState = (info: HostedSessionInfoWire | undefined): HostedSessionState =>
       authTime: info.auth_time,
       expiresAt: info.expires_at,
       ...(info.app_id ? { appId: info.app_id } : {}),
+      ...(info.account ? { account: info.account } : {}),
     },
   };
 };

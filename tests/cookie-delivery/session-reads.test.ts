@@ -20,11 +20,6 @@ const READS: Record<string, string> = {
   reset: 'compares the stored user with its own to decide what to delete',
   revokeSession: 'compares the stored session id with the given one; the request is refused',
   joinInvitation: 'reads the scopes; the request is refused',
-  createTenant: 'reads the JSON access token only, and a cookie app has none',
-  'tenant.createTenant': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getTenantDetails': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getTenantUserMembership': 'reads the JSON access token only, and a cookie app has none',
-  'tenant.getUserTenantMembership': 'reads the JSON access token only, and a cookie app has none',
 };
 
 /** The public members of a class in `lib`, by the source: at run time private ones look the same. */
@@ -118,41 +113,44 @@ const ARGUMENTS: Record<string, (seen: unknown[]) => unknown> = {
   session: (seen) => ({ createSession: async (session: unknown) => seen.push(session) }),
 };
 
-/** Calls every public function, each in a tab of its own: those that read the stored tokens, and those whose answer names the other user. */
-async function sweep(how: Parameters<typeof openTab>[0]) {
-  const reads: string[] = [];
-  const leaks: string[] = [];
-  for (const path of PUBLIC) {
-    const { h, sdk } = await openTab(how);
-    const [name, service] = path.split('.').reverse() as [string, string | undefined];
-    const spies = (['getToken', 'getTokens', 'getIdToken'] as const).map((read) => vi.spyOn(StorageManager.prototype, read));
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const seen: unknown[] = [];
-    (sdk as unknown as Passflow).subscribe({ onAuthChange: (event, payload) => seen.push([event, payload]) });
-    for (const spy of spies) spy.mockClear();
-    const argument = ARGUMENTS[name]?.(seen) ?? 'id_token';
-    seen.push(await call(h, (service ? sdk[service] : sdk) as Record<string, unknown>, name, argument));
-    if (spies.some((spy) => spy.mock.calls.length > 0)) reads.push(path);
-    seen.push(await visible(sdk as unknown as Passflow));
-    const answer = seen.map(text).join(' ');
-    if (
-      /other-user|other-session/.test(answer) ||
-      answer.includes(OTHER) ||
-      (how !== 'signed in' && answer.includes('"signed in"'))
-    )
-      leaks.push(path);
-    vi.restoreAllMocks();
-  }
+/** Calls one public function in a tab of its own: whether it read the stored tokens, and whether an answer names the other user. */
+async function visit(path: string, how: Parameters<typeof openTab>[0]) {
+  const { h, sdk } = await openTab(how);
+  const [name, service] = path.split('.').reverse() as [string, string | undefined];
+  const spies = (['getToken', 'getTokens', 'getIdToken'] as const).map((read) => vi.spyOn(StorageManager.prototype, read));
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const seen: unknown[] = [];
+  (sdk as unknown as Passflow).subscribe({ onAuthChange: (event, payload) => seen.push([event, payload]) });
+  for (const spy of spies) spy.mockClear();
+  const argument = ARGUMENTS[name]?.(seen) ?? 'id_token';
+  seen.push(await call(h, (service ? sdk[service] : sdk) as Record<string, unknown>, name, argument));
+  const reads = spies.some((spy) => spy.mock.calls.length > 0);
+  seen.push(await visible(sdk as unknown as Passflow));
+  const answer = seen.map(text).join(' ');
+  const leaks =
+    /other-user|other-session/.test(answer) ||
+    answer.includes(OTHER) ||
+    (how !== 'signed in' && answer.includes('"signed in"'));
+  vi.restoreAllMocks();
   return { reads, leaks };
 }
 
-test('every public function that reads the stored tokens is listed, and none answers with another user in an ended tab', async () => {
-  const live = await sweep('signed in');
-  const ended = await sweep('another user signed in');
-  const signedOut = await sweep('signed out before');
+// One test per function: a single test over all of them needs so many turns of the event loop that a busy
+// machine does not finish it within the time limit.
+test.each(PUBLIC)(
+  '%s is listed if it reads the stored tokens, and never answers with another user in an ended tab',
+  async (path) => {
+    const live = await visit(path, 'signed in');
+    const ended = await visit(path, 'another user signed in');
+    const signedOut = await visit(path, 'signed out before');
 
-  expect([...ended.leaks, ...signedOut.leaks]).toEqual([]);
-  expect([...new Set([...live.reads, ...ended.reads, ...signedOut.reads])].sort()).toEqual(Object.keys(READS).sort());
+    expect({ ended: ended.leaks, signedOut: signedOut.leaks }).toEqual({ ended: false, signedOut: false });
+    expect(live.reads || ended.reads || signedOut.reads, 'reads the stored tokens').toBe(Object.hasOwn(READS, path));
+  },
+);
+
+test('every listed function is a public one', () => {
+  expect(Object.keys(READS).filter((path) => !PUBLIC.includes(path))).toEqual([]);
 });
 
 test('setTokens() with no ID token does not take over the other user in an ended tab, and with one starts a session', async () => {

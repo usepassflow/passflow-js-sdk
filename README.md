@@ -16,13 +16,41 @@
 - Added: `passflow.googleSignInNeedsRedirect(error)`: whether a click whose picker failed must redirect
   at once.
 
+### Version 0.58.0
+
+- Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs Passflow server
+  v0.183.0 or later: an older one ignores it and creates the account without an email.
+  - An address that another account has verified (409), that is malformed, not allowed by the app or not the
+    invited one is refused before the browser asks for the passkey. By default an address that another account
+    holds unverified is not refused.
+  - The answer can be the email code step on any app, so check the answer, not the app's settings:
+    `email_verification_required`, finished with `verifyEmailCode`. That call rejects with
+    `error.api.email.taken` when another account verified the address in the meantime.
+  - On a `human_only` app the anti-bot challenge is asked for that email instead of `passkey_username`.
+
+### Version 0.57.1
+
+- Fixed: `createTenant`, `getTenantDetails`, `getTenantUserMembership` and `getUserTenantMembership` no
+  longer warn that the session was not granted tenant membership. The server answers these calls from the
+  user's memberships and does not need a tenant scope for them. `getMembership()`, which reads the tokens,
+  is unchanged. The optional fourth constructor argument of `TenantService`, used only for that warning, is
+  gone.
+
+### Version 0.57.0
+
+- Added: `account` on `HostedSessionInfo`, who is signed in: the email, else the username, the phone number
+  or the display name, not masked. It needs Passflow server v0.182.2 or later and is absent on an older one.
+  See [docs/hosted-session.md](docs/hosted-session.md).
+
 ### Version 0.56.0
 
-Needs a Passflow server with the OIDC token format (standard claim names, the `tenants` claim).
+Needs Passflow server v0.182.0 or later, the first with the OIDC token format (standard claim names, the
+`tenants` claim).
 Breaking: every user signs in again once the server is upgraded, because the server refuses refresh
 tokens issued before it with `error.token.blocked`. The session ends at that first answer: one `Error`
 event, then `SessionExpired` with reason `refresh_failed` in every tab (no `SignOut`), and the stored
-tokens are deleted. Send the user to sign in from your `SessionExpired` handler.
+tokens are deleted. Send the user to sign in from your `SessionExpired` handler, as in the sample under
+"Token refresh across tabs".
 
 - Changed: `error.token.blocked` ends the session at once, in every tab. Before, the tab waited 20 s for
   another tab's new tokens and then ended alone with reason `successor_timeout`. That wait remains only
@@ -87,8 +115,9 @@ tokens are deleted. Send the user to sign in from your `SessionExpired` handler.
   7. **The instance needs its app id** before `authRedirect()`; without one it rejects with `APP_ID_MISSING`.
 
   The `state` you pass to `authRedirect()` still comes back as `state` on `SignIn`, now in every app.
-- Fixed: a settings request that the browser itself cancelled, as Firefox does when the page is left, no longer
-  emits an `Error` event. The call still rejects. Timeouts, a missing network and server errors are reported as
+- Fixed: a request that the browser itself cancelled, as Firefox does when the page is left, no longer emits an
+  `Error` event. This covers calls such as the settings, passkeys and invitations, but not sign-in, 2FA or a
+  token refresh. The call still rejects. Timeouts, a missing network and server errors are reported as
   before. WebKit reports such a request as a missing network, so there the event can still come.
 - Added: `authRedirect({ prompt: 'create' })` opens the hosted login on its sign-up page. It replaces a link to
   `/web/signup` with a return address, which no longer leads back to the app: link to a page of your app that
@@ -1897,11 +1926,18 @@ const passflow = new Passflow({
   refreshStrikes: 3, // default
 });
 
+// Not at once: when somebody signs in in another tab, "session:expired" (reason "identity_changed")
+// or "signout" can come just before the "signin" of that user in this tab.
+const goToSignInIfSignedOut = () =>
+  setTimeout(() => {
+    if (!passflow.isAuthenticated()) goToSignIn();
+  }, 1000);
+
 passflow.subscribe({
-  onAuthChange: (event, payload) => {
+  onAuthChange: (event) => {
     if (event === "refresh:failing") showNotice("Reconnecting…"); // tokens are kept
     if (event === "refresh:recovered") hideNotice();
-    if (event === "session:expired" || event === "signout") goToSignIn();
+    if (event === "session:expired" || event === "signout") goToSignInIfSignedOut();
   },
 });
 

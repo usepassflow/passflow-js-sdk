@@ -22,6 +22,7 @@ test('REQ-18 exposes hosted configuration, state, responses and events from the 
   expectTypeOf<HostedSessionInfo['authTime']>().toEqualTypeOf<number>();
   expectTypeOf<HostedSessionInfo['expiresAt']>().toEqualTypeOf<number>();
   expectTypeOf<HostedSessionInfo['appId']>().toEqualTypeOf<string | undefined>();
+  expectTypeOf<HostedSessionInfo['account']>().toEqualTypeOf<string | undefined>();
   expectTypeOf<PassflowAuthorizationResponse['hosted_session']>().toEqualTypeOf<true | undefined>();
   expectTypeOf<PassflowAuthorizationResponse['tenant_id']>().toEqualTypeOf<string | undefined>();
   expectTypeOf<PassflowValidationResponse['hosted_session']>().toEqualTypeOf<true | undefined>();

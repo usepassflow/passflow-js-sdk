@@ -1,6 +1,6 @@
 # Cookie delivery
 
-From 0.56.0 on. The server keeps the access and refresh token of a cookie app in HttpOnly cookies, so
+From 0.56.0 on, with Passflow server v0.182.0 or later. The server keeps the access and refresh token of a cookie app in HttpOnly cookies, so
 no script on the page can read them. The page gets only the ID token. The app's settings on the server
 turn this on; the SDK has no option for it:
 
@@ -17,7 +17,7 @@ Below, the **auth host** is the host of the `url` you give to `new Passflow({ ur
 
 The SDK learns the mode from the first sign-in answer that says `token_delivery: "cookie"` and keeps it per
 app id until the session is cleared. Before a sign-in it reads `token_delivery` from the app settings.
-That needs a Passflow server whose `GET /app/settings` sends `token_delivery` at the top level. Without it
+Server v0.182.0 is the first whose `GET /app/settings` sends `token_delivery` at the top level. On an older one
 sign-in works, but [hosted sign-in is not refused](#hosted-sign-in-is-refused).
 
 An app with `tokenExchange` (BFF mode) or `hostedSession: true` is never treated as a cookie app.
@@ -252,7 +252,7 @@ In this version `authRedirect()` does not work for a cookie app. It rejects befo
 - To use the hosted login instead, set the app's token delivery to JSON.
 - `authRedirect({ acrValues, maxAge })` is refused too. Step up with `passflow.upgrade`.
 - When the app settings cannot be read, it rejects with the read's error.
-- **On a server that does not send `token_delivery` in the app settings the refusal does not work.** The hosted
+- **On a server older than v0.182.0 the refusal does not work.** The hosted
   sign-in then runs as in a JSON app and its tokens are stored in the page. Do not call `authRedirect()` in a
   cookie app there.
 
@@ -268,7 +268,8 @@ picker work as before. For a cookie app that means:
   `federatedAuthWithRedirect({ provider: 'conn_<connection_id>' })`, which does. See [enterprise-sso.md](enterprise-sso.md).
 - **Tokens in a URL are refused** with `TOKENS_IN_URL_NOT_ALLOWED`.
 - **The auth host can be the app's own host.** The start sends the browser on to the server's public host, which sets
-  the cookie that the provider's answer needs. The server must have that public address set (`general.host`).
+  the cookie that the provider's answer needs. The server must have that public address set: `general.host`, or
+  `PASSFLOW_HOST_NAME`, which wins when both are set.
 - **`error.federated.no.cookie`** means that the provider's answer came without that cookie, for example in another
   browser than the one that started. Start the sign-in again.
 - **The Google account picker** is available only when the page is on the auth host's own origin. Elsewhere

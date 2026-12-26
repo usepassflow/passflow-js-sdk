@@ -6,16 +6,34 @@
  */
 
 import type { Mock } from 'vitest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { M2MClient, M2MError, M2MNetworkError } from '../../../lib/m2m';
 import { createMockConfig, OAUTH_ERROR_INVALID_CLIENT, TEST_CLIENT_ID, TEST_CLIENT_SECRET } from '../utils/fixtures';
 import { mockFetchError, setupFetchMock } from '../utils/mock-fetch';
+
+/** The error of a token request whose every attempt fails: runs the two retry delays (1 s and 2 s) on a fake clock. */
+async function failAllAttempts(client: M2MClient, mockFetch: Mock): Promise<M2MError> {
+  vi.useFakeTimers();
+  const failure = client.getToken().then(
+    () => expect.fail('Should have thrown an error'),
+    (error: unknown) => error,
+  );
+  await vi.advanceTimersByTimeAsync(3000);
+  const error = await failure;
+  expect(mockFetch).toHaveBeenCalledTimes(3);
+  expect(error).toBeInstanceOf(M2MError);
+  return error as M2MError;
+}
 
 describe('M2M Client Security Validation', () => {
   let mockFetch: Mock;
 
   beforeEach(() => {
     mockFetch = setupFetchMock();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('Client Secret Protection', () => {
@@ -120,22 +138,15 @@ describe('M2M Client Security Validation', () => {
 
     it('NEVER exposes client secret in network error messages', async () => {
       const networkError = new TypeError('Failed to fetch');
-      mockFetch.mockRejectedValueOnce(networkError);
+      mockFetch.mockRejectedValue(networkError);
 
-      const client = new M2MClient(createMockConfig());
+      const m2mError = await failAllAttempts(new M2MClient(createMockConfig()), mockFetch);
+      expect(m2mError.message).toContain('Network error');
 
-      try {
-        await client.getToken();
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error).toBeInstanceOf(M2MError);
-        const m2mError = error as M2MError;
-
-        // Secret must NOT appear in network error
-        expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
-        expect(m2mError.toString()).not.toContain(TEST_CLIENT_SECRET);
-        expect(JSON.stringify(m2mError.toJSON())).not.toContain(TEST_CLIENT_SECRET);
-      }
+      // Secret must NOT appear in network error
+      expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
+      expect(m2mError.toString()).not.toContain(TEST_CLIENT_SECRET);
+      expect(JSON.stringify(m2mError.toJSON())).not.toContain(TEST_CLIENT_SECRET);
     });
   });
 
@@ -245,23 +256,19 @@ describe('M2M Client Security Validation', () => {
 
   describe('Error Message Safety', () => {
     it('error messages do NOT expose internal implementation details', async () => {
-      mockFetchError(mockFetch, 500, {
-        error: 'server_error',
-        error_description: 'Internal server error',
-      });
-
-      const client = new M2MClient(createMockConfig());
-
-      try {
-        await client.getToken();
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        const m2mError = error as M2MError;
-
-        // Should not expose internal paths, secrets, etc.
-        expect(m2mError.message).not.toMatch(/client_secret/i);
-        expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        mockFetchError(mockFetch, 500, {
+          error: 'server_error',
+          error_description: 'Internal server error',
+        });
       }
+
+      const m2mError = await failAllAttempts(new M2MClient(createMockConfig()), mockFetch);
+      expect(m2mError.message).toContain('Internal server error');
+
+      // Should not expose internal paths, secrets, etc.
+      expect(m2mError.message).not.toMatch(/client_secret/i);
+      expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
     });
 
     it('error messages are sanitized - no full request bodies', async () => {
@@ -288,19 +295,12 @@ describe('M2M Client Security Validation', () => {
     it('timeout errors do NOT expose client secret', async () => {
       const timeoutError = new Error('The operation was aborted');
       timeoutError.name = 'AbortError';
-      mockFetch.mockRejectedValueOnce(timeoutError);
+      mockFetch.mockRejectedValue(timeoutError);
 
-      const client = new M2MClient(createMockConfig({ timeout: 100 }));
+      const m2mError = await failAllAttempts(new M2MClient(createMockConfig({ timeout: 100 })), mockFetch);
+      expect(m2mError.message).toContain('timed out');
 
-      try {
-        await client.getToken();
-        expect.fail('Should have thrown an error');
-      } catch (error) {
-        expect(error).toBeInstanceOf(M2MError);
-        const m2mError = error as M2MError;
-
-        expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
-      }
+      expect(m2mError.message).not.toContain(TEST_CLIENT_SECRET);
     });
   });
 

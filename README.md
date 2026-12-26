@@ -2,15 +2,16 @@
 
 ## Changelog
 
-### Unreleased
+### Version 0.58.0
 
-- Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs a Passflow server
-  later than v0.182.3: an older one ignores it and creates the account without an email.
-  - An address that is taken, malformed, not allowed by the app or not the invited one is refused before the
-    browser asks for the passkey.
+- Added: `passkeyRegister` takes an optional `email`, the email of the new account. It needs Passflow server
+  v0.183.0 or later: an older one ignores it and creates the account without an email.
+  - An address that another account has verified (409), that is malformed, not allowed by the app or not the
+    invited one is refused before the browser asks for the passkey. By default an address that another account
+    holds unverified is not refused.
   - The answer can be the email code step on any app, so check the answer, not the app's settings:
     `email_verification_required`, finished with `verifyEmailCode`. That call rejects with
-    `error.api.email.taken` when someone else took the address in the meantime.
+    `error.api.email.taken` when another account verified the address in the meantime.
   - On a `human_only` app the anti-bot challenge is asked for that email instead of `passkey_username`.
 
 ### Version 0.57.1

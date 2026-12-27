@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### Version 0.59.2
+
+- Fixed: in JSON mode, a session that the server ended before its access token expired now ends in the app
+  too. An SDK call answered 401 `error.token.blocked` starts one refresh. When the refresh succeeds, the call
+  is sent once more. When it is refused with the same id, the session ends with `SessionExpired` and the call
+  rejects with its 401. Before, the call rejected, no event followed and `isAuthenticated()` stayed true.
+  - A session without a refresh token gets no refresh and no event, as before.
+  - Without the refresh lock the session ends after a wait of up to 20 s.
+  - See [docs/token-refresh.md](docs/token-refresh.md).
+
 ### Version 0.59.1
 
 - Fixed: after a hosted sign-in, `logOut()` goes to the hosted sign-out page only for the user who signed in

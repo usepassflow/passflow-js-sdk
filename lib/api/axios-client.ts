@@ -25,7 +25,8 @@ import { addHostedHeaders } from '../hosted-session/requests';
 import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore } from '../hosted-session/types';
 import type { PlatformAdapter } from '../platform';
 import { webAdapter } from '../platform';
-import { engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '../refresh/classify';
+import { BLOCKED_REFRESH_TOKEN_ID, engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '../refresh/classify';
+import { tokensSubject } from '../refresh/fence';
 import { StorageManager } from '../storage';
 import { isTokenExpired, parseToken, TokenService } from '../token';
 import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
@@ -119,7 +120,8 @@ export type AxiosUpgradeHandler = (error: AxiosError, challenge: UpgradeChalleng
  * a pending retry the controller then resolves at once and the call goes out with the current
  * bearer instead of waiting for the retry.
  *
- * In cookie and BFF mode the same handler runs after a 401 instead, with `allowStale` false.
+ * In cookie and BFF mode the same handler runs after a 401 instead, with `allowStale` false. In JSON
+ * mode it also runs after a 401 `error.token.blocked`, with `allowStale` false.
  */
 export type AxiosRefreshHandler = (request: { trigger: 'pre-request'; allowStale: boolean }) => Promise<Tokens | undefined>;
 
@@ -641,7 +643,8 @@ export class AxiosClient {
       !this.isUpgradeTransactionError(e)
     ) {
       // Cookie and BFF mode: the access cookie cannot be read, so its expiry shows as this 401.
-      if (e.config && (await this.refreshedAfterUnauthorized(e.config))) {
+      // JSON mode: the server ended the session before the access token expired.
+      if (e.config && (await this.refreshedAfterUnauthorized(e, e.config))) {
         return this.instance.request(e.config);
       }
       this.tokenDeliveryManager.setSessionInvalid();
@@ -735,6 +738,8 @@ export class AxiosClient {
    * rejection the call still goes out with the current bearer when that token has not expired yet;
    * otherwise the call rejects with the handler's error. Nothing is ever deleted here.
    *
+   * The same handler runs after a 401: see `refreshedAfterUnauthorized`.
+   *
    * Without a handler (an API client built standalone, outside `Passflow`) no refresh runs: every
    * call sends the stored bearer as it is, and an expired one gets the server's 401.
    */
@@ -789,19 +794,20 @@ export class AxiosClient {
   }
 
   /**
-   * After a 401 in cookie or BFF mode: one refresh through the handler, at most once per request.
+   * After a 401 in cookie or BFF mode, or a 401 `error.token.blocked` in JSON mode (see
+   * `isStoredSessionBlocked`): one refresh through the handler, at most once per request.
    * True when the session was refreshed and the request is to be sent again. False for a request
    * that does not carry the session, a second 401 of the same request, a failed refresh and an
    * ended session: the 401 then stands. In cookie mode a refresh refused for the page's origin rejects.
    */
-  private async refreshedAfterUnauthorized(config: InternalAxiosRequestConfig): Promise<boolean> {
+  private async refreshedAfterUnauthorized(e: AxiosError, config: InternalAxiosRequestConfig): Promise<boolean> {
     const marked = config as InternalAxiosRequestConfig & { [REFRESHED_AFTER_401_MARKER]?: boolean };
     // The stored mode, not the one this client loaded when it was built: a sign-in may have set it since.
     const mode = this.storageManager.getDeliveryMode();
     if (
       !this.refreshHandler ||
       marked[REFRESHED_AFTER_401_MARKER] ||
-      (mode !== TokenDeliveryMode.Cookie && mode !== TokenDeliveryMode.BFF) ||
+      (mode !== TokenDeliveryMode.Cookie && mode !== TokenDeliveryMode.BFF && !this.isStoredSessionBlocked(e, config)) ||
       this.isNonAuthEndpoint(config.url) ||
       isLogoutEndpoint(config.url)
     ) {
@@ -816,6 +822,20 @@ export class AxiosClient {
       if (mode === TokenDeliveryMode.Cookie && engineErrorId(error) === ORIGIN_NOT_ALLOWED_ID) throw error;
       return false;
     }
+  }
+
+  /**
+   * JSON mode: the answer says the session has ended, a refresh token is stored, and the request
+   * carried a bearer of the stored tokens' user. The stored token may be a newer one by now; another
+   * user's session is never refreshed for this request, which would be sent again as that user.
+   */
+  private isStoredSessionBlocked(e: AxiosError, config: InternalAxiosRequestConfig): boolean {
+    if (responseErrorId(e) !== BLOCKED_REFRESH_TOKEN_ID) return false;
+    const tokens = this.storageManager.getTokens();
+    if (!tokens?.refresh_token) return false;
+    const bearer = String(config.headers[AUTHORIZATION_HEADER_KEY] ?? '').replace(/^Bearer /, '');
+    const sentBy = tokensSubject({ access_token: bearer });
+    return sentBy !== undefined && sentBy === tokensSubject(tokens);
   }
 
   private isNonAuthEndpoint(url?: string): boolean {

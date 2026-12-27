@@ -409,7 +409,7 @@ export class TenantService {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    * @param limit Maximum number of invitations to return
-   * @param skip 0 for the first page, then the `next_page_skip` of the page before
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before; an empty one means no more pages
    * @returns Promise with invitations response
    */
   async getGroupInvitations(
@@ -429,7 +429,7 @@ export class TenantService {
    * Get invitations to a tenant
    * @param tenantId Tenant ID
    * @param limit Maximum number of invitations to return
-   * @param skip 0 for the first page, then the `next_page_skip` of the page before
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before; an empty one means no more pages
    * @returns Promise with invitations response
    */
   async getTenantInvitations(tenantId: string, limit: number, skip: number | string): Promise<PassflowInvitationsResponse> {

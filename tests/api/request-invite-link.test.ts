@@ -50,6 +50,8 @@ describe('requestInviteLink', () => {
     ['false, with an email', { email: EMAIL, send_to_email: false }, false],
     ['true, no email', { tenant: 'tenant-1', send_to_email: true }, true],
     ['false, no email', { tenant: 'tenant-1', send_to_email: false }, false],
+    // Untyped callers: only a missing value gets the default.
+    ['null, with an email', { email: EMAIL, send_to_email: null as never }, null as never],
   ])('send_to_email %s', async (_name, payload, expected) => {
     expect(await sentFor({ ...payload })).toEqual([{ ...payload, send_to_email: expected }]);
   });

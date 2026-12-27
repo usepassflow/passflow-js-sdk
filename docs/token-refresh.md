@@ -478,11 +478,10 @@ check on the answer's id token `sub`.
 - The access cookie cannot be read, so there is no refresh before an SDK call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
   more. Calls answered 401 while that refresh is pending share it. The call is not repeated when the
-  signed-in user changed: it rejects with its 401, and the session is not marked invalid. A call sent
-  while no user was known is repeated without that check. When the refresh fails or the session has
-  ended, or the second send is also answered 401, the call rejects with the 401 and the session is
-  marked invalid. In cookie mode there is one exception: when the refresh is refused with
-  `error.api.origin.not.allowed`, the call rejects with that 403 and the session is not marked invalid.
+  signed-in user changed: it rejects with its 401, and the session is not marked invalid. When the
+  refresh fails or the session has ended, or the second send is also answered 401, the call rejects
+  with the 401 and the session is marked invalid. In cookie mode there is one exception: when the
+  refresh is refused with `error.api.origin.not.allowed`, the call rejects with that 403 and the session is not marked invalid.
   The one refresh does not apply to `/auth/refresh`, logout, the sign-in calls
   under `/auth/`, the hosted session's calls, a call made with its own bearer, or a 401 that
   belongs to a step-up.

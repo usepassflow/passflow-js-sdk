@@ -2926,7 +2926,7 @@ export class Passflow {
     try {
       return await this.invitationService.requestInviteLink({
         ...payload,
-        send_to_email: payload.send_to_email ?? !!payload.email,
+        send_to_email: payload.send_to_email === undefined ? !!payload.email : payload.send_to_email,
       });
     } catch (error) {
       this.handleError(error, 'invitation.request-link', 'Request invite link');

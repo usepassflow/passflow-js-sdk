@@ -798,16 +798,19 @@ export class AxiosClient {
    * `isStoredSessionBlocked`): one refresh through the handler, at most once per request.
    * True when the session was refreshed and the request is to be sent again. False for a request
    * that does not carry the session, a second 401 of the same request, a failed refresh and an
-   * ended session: the 401 then stands. In cookie mode a refresh refused for the page's origin rejects.
+   * ended session: the 401 then stands. In JSON mode the check runs before and after the refresh: a
+   * session stored meanwhile may be another user's. In cookie mode a refresh refused for the page's
+   * origin rejects.
    */
   private async refreshedAfterUnauthorized(e: AxiosError, config: InternalAxiosRequestConfig): Promise<boolean> {
     const marked = config as InternalAxiosRequestConfig & { [REFRESHED_AFTER_401_MARKER]?: boolean };
     // The stored mode, not the one this client loaded when it was built: a sign-in may have set it since.
     const mode = this.storageManager.getDeliveryMode();
+    const json = mode !== TokenDeliveryMode.Cookie && mode !== TokenDeliveryMode.BFF;
     if (
       !this.refreshHandler ||
       marked[REFRESHED_AFTER_401_MARKER] ||
-      (mode !== TokenDeliveryMode.Cookie && mode !== TokenDeliveryMode.BFF && !this.isStoredSessionBlocked(e, config)) ||
+      (json && !this.isStoredSessionBlocked(e, config)) ||
       this.isNonAuthEndpoint(config.url) ||
       isLogoutEndpoint(config.url)
     ) {
@@ -816,7 +819,8 @@ export class AxiosClient {
     marked[REFRESHED_AFTER_401_MARKER] = true;
     try {
       // The controller runs one refresh for every call that asks while it is pending.
-      return (await this.refreshHandler({ trigger: 'pre-request', allowStale: false })) !== undefined;
+      const tokens = await this.refreshHandler({ trigger: 'pre-request', allowStale: false });
+      return tokens !== undefined && (!json || this.isStoredSessionBlocked(e, config));
     } catch (error) {
       // The app's setup is wrong, not its session: the call rejects with this refusal instead of its 401.
       if (mode === TokenDeliveryMode.Cookie && engineErrorId(error) === ORIGIN_NOT_ALLOWED_ID) throw error;
@@ -826,8 +830,9 @@ export class AxiosClient {
 
   /**
    * JSON mode: the answer says the session has ended, a refresh token is stored, and the request
-   * carried a bearer of the stored tokens' user. The stored token may be a newer one by now; another
-   * user's session is never refreshed for this request, which would be sent again as that user.
+   * carried a bearer of the stored tokens' user. The stored token may be a newer one by now. Asked
+   * before the refresh, so that another user's session is not refreshed for this request, and after it,
+   * so that the request is not sent again as another user.
    */
   private isStoredSessionBlocked(e: AxiosError, config: InternalAxiosRequestConfig): boolean {
     if (responseErrorId(e) !== BLOCKED_REFRESH_TOKEN_ID) return false;

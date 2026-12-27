@@ -14,7 +14,17 @@ import { PassflowEvent } from '../../lib/store';
 import type { Tokens } from '../../lib/types';
 import { createMockPlatform } from '../helpers/mock-platform';
 import { createSharedStorage, createVirtualClock } from '../refresh/fakes';
-import { blocked, createSdkWorld, endsOf, networkError, pairOf, type SdkWorld, type Tab } from '../refresh/sdk-tabs';
+import {
+  blocked,
+  createSdkWorld,
+  endsOf,
+  networkError,
+  pairOf,
+  rotationOf,
+  type SdkWorld,
+  type SentRequest,
+  type Tab,
+} from '../refresh/sdk-tabs';
 
 type Adapter = (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
 
@@ -238,6 +248,27 @@ describe('Passflow in JSON mode with the refresh lock', () => {
     expect(bearers).toHaveLength(4);
     expect(endsOf(tab)).toEqual([]);
     expect(tab.passflow.isAuthenticated()).toBe(true);
+  });
+
+  test.each<[string, (request: SentRequest | undefined) => void]>([
+    ['rotated', (request) => request?.resolve(rotationOf(request.refreshToken))],
+    ['blocked', (request) => request?.reject(blocked())],
+  ])('the stored session changed while the refresh ran (%s): the call is not sent again', async (_name, finish) => {
+    const { w, tab, seeded, bearers } = await openSignedIn(() => 'hold');
+    const call = w.track(tab.passflow.getUserPasskeys());
+    await w.run();
+    expect(w.requests).toHaveLength(1);
+    expect(call.status).toBe('pending');
+
+    const other = fresh('user-2');
+    tab.passflow.setTokens(other);
+    finish(w.requests[0]);
+    await w.run();
+
+    expect(bearers).toEqual([`Bearer ${seeded.access_token}`]);
+    expect(call.status).toBe('rejected');
+    expect(call.error).toMatchObject({ id: BLOCKED, status: 401 });
+    expect(w.stored()).toMatchObject({ access_token: other.access_token, refresh_token: other.refresh_token });
   });
 
   test('a network failure of the refresh: the call rejects with its 401 and the session is kept', async () => {

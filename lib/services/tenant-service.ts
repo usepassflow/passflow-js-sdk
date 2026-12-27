@@ -409,14 +409,14 @@ export class TenantService {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    * @param limit Maximum number of invitations to return
-   * @param skip Number of invitations to skip
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before
    * @returns Promise with invitations response
    */
   async getGroupInvitations(
     tenantId: string,
     groupId: string,
     limit: number,
-    skip: number,
+    skip: number | string,
   ): Promise<PassflowInvitationsResponse> {
     try {
       return await this.tenantApi.getGroupInvitations(tenantId, groupId, limit, skip);
@@ -429,10 +429,10 @@ export class TenantService {
    * Get invitations to a tenant
    * @param tenantId Tenant ID
    * @param limit Maximum number of invitations to return
-   * @param skip Number of invitations to skip
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before
    * @returns Promise with invitations response
    */
-  async getTenantInvitations(tenantId: string, limit: number, skip: number): Promise<PassflowInvitationsResponse> {
+  async getTenantInvitations(tenantId: string, limit: number, skip: number | string): Promise<PassflowInvitationsResponse> {
     try {
       return await this.tenantApi.getTenantInvitations(tenantId, limit, skip);
     } catch (error) {

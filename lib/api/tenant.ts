@@ -344,9 +344,14 @@ export class TenantAPI {
    * @param tenantId Tenant ID
    * @param groupId Group ID
    * @param limit Maximum number of invitations to return
-   * @param skip Number of invitations to skip
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before
    */
-  getGroupInvitations(tenantId: string, groupId: string, limit: number, skip: number): Promise<PassflowInvitationsResponse> {
+  getGroupInvitations(
+    tenantId: string,
+    groupId: string,
+    limit: number,
+    skip: number | string,
+  ): Promise<PassflowInvitationsResponse> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/group/${groupId}/invitations`;
     return this.axiosClient.get<PassflowInvitationsResponse>(path, {
       params: { limit, skip },
@@ -357,9 +362,9 @@ export class TenantAPI {
    * Get invitations to a tenant
    * @param tenantId Tenant ID
    * @param limit Maximum number of invitations to return
-   * @param skip Number of invitations to skip
+   * @param skip 0 for the first page, then the `next_page_skip` of the page before
    */
-  getTenantInvitations(tenantId: string, limit: number, skip: number): Promise<PassflowInvitationsResponse> {
+  getTenantInvitations(tenantId: string, limit: number, skip: number | string): Promise<PassflowInvitationsResponse> {
     const path = `${PassflowEndpointPaths.tenantPath}/${tenantId}/invitations`;
     return this.axiosClient.get<PassflowInvitationsResponse>(path, {
       params: { limit, skip },

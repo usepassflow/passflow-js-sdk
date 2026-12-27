@@ -79,9 +79,9 @@ export const markUpgradeReplayed = <T extends object>(config: T): T & UpgradeReq
 export const hasUpgradeReplayedMarker = (config: unknown): boolean => readMarker(config, UPGRADE_REPLAYED_MARKER);
 
 /**
- * Config key for the person a request was sent as (`sub` of the hosted session). A symbol, unlike the
- * markers above: it is set in a request interceptor, after axios' own merge, and must not show up when
- * an app logs or serialises the config.
+ * Config key for the person a request was sent as (`sub` of the hosted session, or of the stored token
+ * session). A symbol, unlike the markers above: it is set in a request interceptor, after axios' own
+ * merge, and must not show up when an app logs or serialises the config.
  */
 const SENT_BY = Symbol('passflowSentBy');
 

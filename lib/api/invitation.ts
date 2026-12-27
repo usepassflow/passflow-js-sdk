@@ -11,6 +11,7 @@ export interface RequestInviteLinkPayload {
   group?: string;
   role?: string;
   callback?: string;
+  /** Default of `passflow.requestInviteLink`: true with an email, false without. */
   send_to_email?: boolean;
   data?: Record<string, unknown>;
 }

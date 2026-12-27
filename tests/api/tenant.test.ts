@@ -432,6 +432,23 @@ describe('TenantAPI', () => {
       expect(result).toEqual(mockInvitationsResponse);
     });
 
+    test.each([20, '10|ddb:PK:YQ:SK:Yg'])('the invitation lists send skip %j unchanged', async (skip) => {
+      await tenantApi.getGroupInvitations(mockTenantId, mockGroupId, 10, skip);
+      await tenantApi.getTenantInvitations(mockTenantId, 10, skip);
+
+      expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
+      expect(mockAxiosInstance.request).toHaveBeenNthCalledWith(1, {
+        method: 'get',
+        url: `${PassflowEndpointPaths.tenantPath}/${mockTenantId}/group/${mockGroupId}/invitations`,
+        params: { limit: 10, skip },
+      });
+      expect(mockAxiosInstance.request).toHaveBeenNthCalledWith(2, {
+        method: 'get',
+        url: `${PassflowEndpointPaths.tenantPath}/${mockTenantId}/invitations`,
+        params: { limit: 10, skip },
+      });
+    });
+
     test('invalidateInviteById should call axios with correct parameters', async () => {
       const result = await tenantApi.invalidateInviteById(mockTenantId, mockGroupId, mockInviteId);
 

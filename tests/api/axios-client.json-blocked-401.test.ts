@@ -1,6 +1,6 @@
 /**
  * A 401 in JSON mode that says the server no longer accepts the user's token, `error.token.blocked`
- * and four more ids: one refresh, then the call once more.
+ * and five more ids: one refresh, then the call once more.
  *
  * The server ended the session behind an access token that has not expired. In the first block a real
  * AxiosClient runs over a real StorageManager with a stubbed HTTP adapter, and the refresh handler
@@ -32,6 +32,7 @@ type Adapter = (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
 
 const BLOCKED = 'error.token.blocked';
 const ACCESS_ENDED = 'error.token.access_ended';
+const DEVICE_DETACHED = 'error.device.is.detached';
 
 /** The other ids of a refused token, with the status the server gives each at `/auth/refresh`. */
 const REFUSED_AFTER_STRIKES: [id: string, refreshStatus: number][] = [
@@ -39,7 +40,7 @@ const REFUSED_AFTER_STRIKES: [id: string, refreshStatus: number][] = [
   ['error.api.user.blocked', 403],
   ['error.user.not_found', 401],
 ];
-const REFUSED_IDS = [ACCESS_ENDED, ...REFUSED_AFTER_STRIKES.map(([id]) => id)];
+const REFUSED_IDS = [ACCESS_ENDED, DEVICE_DETACHED, ...REFUSED_AFTER_STRIKES.map(([id]) => id)];
 
 const ok = (config: InternalAxiosRequestConfig, data: unknown = { ok: true }): AxiosResponse => ({
   data,
@@ -72,7 +73,7 @@ const bearerOf = (config: InternalAxiosRequestConfig | undefined): unknown => co
 
 const fresh = (sub = 'user-1'): Tokens => pairOf(sub, { fresh: true });
 
-describe('AxiosClient: a 401 with one of the five ids of a refused token in JSON mode', () => {
+describe('AxiosClient: a 401 with one of the six ids of a refused token in JSON mode', () => {
   let storage: StorageManager;
   let stored: Tokens;
   let renewed: Tokens;
@@ -257,14 +258,14 @@ describe('Passflow in JSON mode with the refresh lock', () => {
     expect(bearers).toHaveLength(1);
   });
 
-  test(`the refresh is refused with ${ACCESS_ENDED}: the session ends once, at once`, async () => {
-    const { w, tab, bearers } = await openSignedIn(() => ({ error: httpError(ACCESS_ENDED, 401) }), ACCESS_ENDED);
+  test.each([ACCESS_ENDED, DEVICE_DETACHED])('the refresh is refused with %s: the session ends once, at once', async (id) => {
+    const { w, tab, bearers } = await openSignedIn(() => ({ error: httpError(id, 401) }), id);
 
     const call = w.track(tab.passflow.getUserPasskeys());
     await w.run();
 
     expect(call.status).toBe('rejected');
-    expect(call.error).toMatchObject({ id: ACCESS_ENDED, status: 401 });
+    expect(call.error).toMatchObject({ id, status: 401 });
     expect(w.requests).toHaveLength(1);
     expect(endsOf(tab).map((e) => [e.event, e.payload])).toEqual([
       [PassflowEvent.SessionExpired, { reason: 'refresh_failed', origin: 'this-tab' }],

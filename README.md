@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### Version 0.59.5
+
+- Changed: the SDK checks the signed-in user before repeating a call after a 429 too.
+- Fixed: in JSON mode, a 401 `error.device.is.detached` answer of an SDK call starts one refresh too. When the
+  refresh is refused with the same id, the session ends with `SessionExpired` at once.
+- Fixed: a BFF tab ends with `SessionExpired` when another user's ID token is stored.
+- Fixed: BFF mode: `setTokens()` sets the delivery mode again.
+- Fixed: BFF mode without `refreshUrl`: with an ID token stored, a missing refresh token in storage does not end
+  the session.
+
 ### Version 0.59.4
 
 - Fixed: BFF mode: a sign-in sets the delivery mode again and removes stored JSON-mode tokens.

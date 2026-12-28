@@ -2457,6 +2457,8 @@ export class Passflow {
    */
   setTokens(tokensData: Tokens): void {
     if (this.hosted) throw unsupported('setTokens');
+    // BFF mode: setTokens() sets the delivery mode again.
+    this.authService.setBffModeIfConfigured();
     // Cookie and BFF modes keep only the id token locally, under the key the next load reads;
     // saving the JSON keys there would be dropped as stale state on the next page load.
     const mode = this.getDeliveryMode();

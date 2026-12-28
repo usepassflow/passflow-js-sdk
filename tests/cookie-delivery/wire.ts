@@ -249,6 +249,7 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
     const navigations: string[] = [];
     const replacements: string[] = [];
     const popups: string[] = [];
+    const wakeListeners = new Set<() => void>();
     let page = new URL(options.page ?? PAGE);
     let popupAnswer = { callbackSearch: '?code=qa-code', callbackHash: '' };
     const platform: PlatformAdapter = {
@@ -280,7 +281,10 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
         popups.push(url);
         return popupAnswer;
       },
-      onForeground: () => () => {},
+      onForeground: (listener) => {
+        wakeListeners.add(listener);
+        return () => wakeListeners.delete(listener);
+      },
       onBackground: () => () => {},
       onBeforeUnload: () => () => {},
       isInForeground: () => true,
@@ -336,6 +340,10 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
       navigations,
       replacements,
       popups,
+      /** The tab comes to the foreground. */
+      wake() {
+        for (const listener of [...wakeListeners]) listener();
+      },
       land(url: string) {
         page = new URL(url, page);
       },

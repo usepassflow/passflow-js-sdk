@@ -418,7 +418,7 @@ export class AuthService {
   }
 
   /** With token exchange enabled the mode is BFF from the start, before any server answer. */
-  private setBffModeIfConfigured(): void {
+  setBffModeIfConfigured(): void {
     if (this.tokenExchangeConfig?.enabled) this.tokenDeliveryManager.setMode(TokenDeliveryMode.BFF);
   }
 
@@ -1844,6 +1844,7 @@ export class AuthService {
   private createRefreshTransport(): RefreshTransport {
     return {
       mode: () => this.refreshMode(),
+      idTokenOnly: () => this.tokenDeliveryManager.isBFFMode(),
       send: async ({ tokens, upgrade }) => {
         const mode = this.refreshMode();
         if (mode === 'bff') return await this.sendBffRefresh();

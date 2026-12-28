@@ -19,7 +19,8 @@
  *
  * Row 0 ends the session at once, without strikes. It is a device-key failure
  * (`PassflowConfig.deviceKey`: the key was reused or retired, the proof is missing, or the SDK could
- * not build one), or an administrator ended the user's access: the refresh token can never work again.
+ * not build one), a detached device (`error.device.is.detached`, also without `deviceKey`), or an
+ * administrator ended the user's access: the refresh token can never work again.
  *
  * A superseded outcome is not a classification: the credential fence decides it before an error
  * reaches this table. Upgrade commits are never classified.

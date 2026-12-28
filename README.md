@@ -2,6 +2,10 @@
 
 ## Changelog
 
+### Version 0.59.4
+
+- Fixed: BFF mode: a sign-in sets the delivery mode again and removes stored JSON-mode tokens.
+
 ### Version 0.59.3
 
 - Fixed: in JSON mode, four more 401 answers of an SDK call start one refresh, as `error.token.blocked` does:

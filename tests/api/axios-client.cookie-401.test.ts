@@ -449,4 +449,143 @@ describe('Passflow in BFF mode', () => {
     expect(outcome).toMatchObject({ status: 401 });
     expect(sent).toHaveLength(1);
   });
+
+  describe('BFF mode: a sign-in sets the delivery mode again', () => {
+    const CALLBACK_URL = 'https://bff.example.test/callback';
+    const accessToken = jwt({ sub: 'user-1', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'access-1', type: 'access' });
+    const refreshToken = jwt({ sub: 'user-1', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'refresh-1', type: 'refresh' });
+
+    /** The JSON-mode entries of user-2: access, refresh and ID token, and the scopes. */
+    const jsonEntries = {
+      access: jwt({ sub: 'user-2', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'access-2', type: 'access' }),
+      refresh: jwt({ sub: 'user-2', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'refresh-2', type: 'refresh' }),
+      id_token: idToken('user-2'),
+      tokens_scopes: 'id,offline',
+    };
+    const jsonTokens = [jsonEntries.access, jsonEntries.refresh, jsonEntries.id_token];
+
+    /**
+     * A page opened over a localStorage whose keys can be listed. It holds `stored`, by default nothing;
+     * `answer` is what the sign-in returns beside the access and refresh token, by default an ID token.
+     */
+    const openPage = ({
+      stored = {},
+      answer = { id_token: idToken() },
+    }: {
+      stored?: Record<string, string>;
+      answer?: { id_token?: string };
+    } = {}) => {
+      const page = memoryStorage();
+      for (const [key, value] of Object.entries(stored)) page.setItem(key, value);
+      vi.stubGlobal('localStorage', page);
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          fetched.push(url);
+          return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }),
+      );
+      vi.spyOn(AppAPI.prototype, 'getAppSettings').mockResolvedValue({ id: TEST_CONFIG.appId, pkce_enabled: false } as never);
+      vi.spyOn(AuthAPI.prototype, 'logOut').mockResolvedValue({ status: 'ok' } as never);
+      vi.spyOn(AuthAPI.prototype, 'signIn').mockImplementation(() =>
+        Promise.resolve({ access_token: accessToken, refresh_token: refreshToken, ...answer } as never),
+      );
+      const open = () => {
+        passflow?.dispose();
+        passflow = new Passflow({
+          ...TEST_CONFIG,
+          refreshCoordination: 'none',
+          tokenExchange: { enabled: true, callbackUrl: CALLBACK_URL, refreshUrl: REFRESH_URL },
+        });
+        return passflow;
+      };
+      const instance = open();
+      return {
+        instance,
+        /** A new Passflow on the same storage, in place of the one before. */
+        reopen: open,
+        signIn: () => instance.signIn({ email: 'user@example.com', password: 'Password1!' }),
+        fetchedFrom: (address: string) => fetched.filter((url) => url === address).length,
+        storedMode: () => new StorageManager({ storage: page, appId: TEST_CONFIG.appId }).getDeliveryMode(),
+        entries: () =>
+          Array.from({ length: page.length }, (_, index) => page.key(index) ?? '').map((key) => [key, page.getItem(key) ?? '']),
+      };
+    };
+
+    test('sign in, sign out and sign in again on the same page', async () => {
+      const page = openPage();
+      await page.signIn();
+      expect(page.fetchedFrom(CALLBACK_URL)).toBe(1);
+      await page.instance.logOut();
+
+      await page.signIn();
+
+      const entries = page.entries();
+      expect(entries.some(([, value]) => value === idToken())).toBe(true);
+      expect({
+        callbacks: page.fetchedFrom(CALLBACK_URL),
+        storedMode: page.storedMode(),
+        accessOrRefreshKeys: entries
+          .filter(
+            ([key = '', value = '']) =>
+              /(^|_)(access|refresh)$/.test(key) || value.includes(accessToken) || value.includes(refreshToken),
+          )
+          .map(([key]) => key),
+      }).toEqual({ callbacks: 2, storedMode: TokenDeliveryMode.BFF, accessOrRefreshKeys: [] });
+    });
+
+    test('a page opened with no ID token stored: the ID token is read and a call answered 401 is repeated', async () => {
+      const page = openPage();
+      const sent: InternalAxiosRequestConfig[] = [];
+      const answer = unauthorizedTimes(1);
+      const userClient = (page.instance as unknown as { userApi: { axiosClient: unknown } }).userApi.axiosClient as {
+        instance: { defaults: { adapter: Adapter } };
+      };
+      userClient.instance.defaults.adapter = async (config) => {
+        sent.push(config);
+        return { ...(await answer(config)), data: [] };
+      };
+
+      await page.signIn();
+      const tokens = await page.instance.getTokens();
+      const outcome = await page.instance.getUserPasskeys().catch((error: unknown) => error);
+
+      expect({ tokens, refreshes: page.fetchedFrom(REFRESH_URL), sent: sent.length, outcome }).toEqual({
+        tokens: { id_token: idToken() },
+        refreshes: 1,
+        sent: 2,
+        outcome: [],
+      });
+    });
+
+    test('JSON-mode tokens are stored: a sign-in with an ID token removes them', async () => {
+      const page = openPage({ stored: jsonEntries });
+
+      await page.signIn();
+
+      const kept = page.entries().filter(([, value = '']) => jsonTokens.includes(value));
+      expect({ kept, tokens: await page.instance.getTokens() }).toEqual({ kept: [], tokens: { id_token: idToken() } });
+    });
+
+    test('JSON-mode tokens are stored: a sign-in without an ID token removes them, and a new Passflow has none', async () => {
+      const page = openPage({ stored: jsonEntries, answer: {} });
+
+      await page.signIn();
+
+      const kept = page.entries().filter(([, value = '']) => jsonTokens.includes(value));
+      const reopened = page.reopen();
+      expect({ kept, cached: reopened.getCachedTokens(), tokens: await reopened.getTokens() }).toEqual({
+        kept: [],
+        cached: undefined,
+        tokens: undefined,
+      });
+    });
+
+    test('JSON-mode tokens are stored: opening the page leaves storage as it is', () => {
+      const page = openPage({ stored: jsonEntries });
+
+      expect(Object.fromEntries(page.entries())).toEqual(jsonEntries);
+    });
+  });
 });

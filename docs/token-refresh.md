@@ -523,6 +523,7 @@ check on the answer's id token `sub`.
   request fails, `logOut()` rejects with one `Error`, no other tab is told, nothing local is cleared and
   no `SignOut` follows. Callers that waited for a refresh have rejected by then
   (`error.refresh.signed_out`), and a pending retry is dropped, so the next call refreshes at once.
+- BFF mode: a sign-in sets the delivery mode again and removes stored JSON-mode tokens.
 - BFF mode (`tokenExchange.refreshUrl`) sends `POST refreshUrl` with `credentials: 'include'`. A
   non-OK answer becomes a `PassflowError` with the HTTP status and the body's `error.id` (or
   `error.http.<status>`), and is classified like any other answer. BFF without a `refreshUrl`

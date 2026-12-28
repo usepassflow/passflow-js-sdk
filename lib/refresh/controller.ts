@@ -531,6 +531,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     cancelTimers(state);
     const lineage = fence.session();
     const userId = identity();
+    const signedIn = !!cache.getTokens();
     generation += 1;
     attempts = 0;
     strikes = 0;
@@ -556,6 +557,8 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
         break;
       case 'signed-out':
       case 'emptied':
+        // Nobody was signed in here.
+        if (cause === 'emptied' && !signedIn) break;
         emit('signout', userId === undefined ? { origin: 'other-tab' } : { origin: 'other-tab', userId });
         break;
       case 'successor-timeout':
@@ -607,6 +610,8 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     // one, so "no refresh token stored" says nothing there (§2.11: no token fence in those modes);
     // their ends come from the strikes, the successor wait and the signed-out/session-ended messages.
     if (mode() !== 'json') return;
+    // BFF mode, and this session has no ID token: it never stored anything.
+    if (cause === 'emptied' && transport.idTokenOnly?.() && !cache.getTokens()?.id_token) return;
     endSession(cause === 'emptied' ? 'emptied' : 'identity-changed');
     if (cause === 'identity-changed') checkRevival();
   };
@@ -616,7 +621,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
    * shares are that user's, so this tab may end only itself.
    */
   const heldByAnotherUser = (): boolean => {
-    if (mode() === 'json') return false;
+    if (mode() === 'json' && !transport.idTokenOnly?.()) return false;
     const mine = identity();
     const stored = tokensSubject(storage.getTokens());
     return mine !== undefined && stored !== undefined && stored !== mine;

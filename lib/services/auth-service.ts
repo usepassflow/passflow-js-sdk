@@ -78,7 +78,7 @@ import { localCoordination, type ResolvedCoordination } from '../refresh/resolve
 import { StorageManager } from '../storage';
 import { OperationErrorPayload, type PassflowEmailVerificationOperation, PassflowEvent, PassflowStore } from '../store';
 import { isTokenExpired, parseToken, TokenType } from '../token';
-import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
+import { isOpaqueMode, TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
 import { verifyUrlTokens } from '../token/verify';
 import { ParsedTokens, Tokens } from '../types';
 import { UpgradeSessionChangedError, UpgradeTransportError } from '../upgrade/errors';
@@ -381,7 +381,7 @@ export class AuthService {
         ((this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) &&
           this.tokenDeliveryManager.isSessionInvalid()) ||
         // The stored mode: this tab's own sign-out reset the one in memory. `refresh` is not built yet at construction.
-        (!!this.refresh?.ended && storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie),
+        (!!this.refresh?.ended && isOpaqueMode(storageManager.getDeliveryMode())),
     );
 
     // The controller reads the identity from the cache or storage now. It subscribes to nothing
@@ -454,6 +454,9 @@ export class AuthService {
     // The stored cookie or BFF session is another app's: nothing of this app's to check.
     if (this.storageManager.holdsOnlyOtherAppSession()) return false;
 
+    // A tab whose session ended stays signed out until a new sign-in, whoever the cookies belong to now.
+    if (this.refresh.ended) return false;
+
     // An answer that arrives after a new session or another app id started is not this session's.
     const generation = this.refresh.generation;
     const superseded = () => this.refresh.generation !== generation;
@@ -498,8 +501,6 @@ export class AuthService {
     if (!this.tokenDeliveryManager.isCookieMode()) {
       return false; // Only applicable to cookie mode
     }
-    // A tab whose session ended stays signed out until a new sign-in, whoever the cookies belong to now.
-    if (this.refresh.ended) return false;
     // Read before the request: a 401 on it starts a refresh, which stores the ID token of whoever the cookies belong to.
     const idToken = this.storageManager.getIdToken();
     if (!idToken) {
@@ -1586,9 +1587,11 @@ export class AuthService {
    * effort), then deletes the stored tokens, id token and CSRF token and clears the token cache.
    *
    * In cookie mode only the server can clear the cookies, so the logout request goes first: when it
-   * fails this rejects, no other tab is told and nothing local is deleted. When another user has signed in in
-   * another tab, the cookies and the stored ID token are theirs: only this tab ends, with no request. `requestSent`: the server
+   * fails this rejects, no other tab is told and nothing local is deleted. `requestSent`: the server
    * has cleared them already, so no request is sent.
+   *
+   * In cookie and BFF mode, when another user has signed in in another tab, the cookies and the stored ID
+   * token are theirs: only this tab ends, with no request.
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
@@ -3041,7 +3044,7 @@ export class AuthService {
     try {
       if (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) {
         // The stored ID token can be another tab's newer session.
-        if (this.tokenDeliveryManager.isCookieMode() && this.refresh.ended) return false;
+        if (this.refresh.ended) return false;
         // Cookie/BFF mode: Check for ID token presence + session validity
         const hasIdToken = !!parsedTokens?.id_token || !!this.storageManager.getIdToken();
         const sessionValid = this.tokenDeliveryManager.isSessionValid();
@@ -3141,7 +3144,7 @@ export class AuthService {
     try {
       // Cookie/BFF mode: Server manages access/refresh tokens in HttpOnly cookies
       if (this.tokenDeliveryManager.isCookieMode() || this.tokenDeliveryManager.isBFFMode()) {
-        if (this.tokenDeliveryManager.isCookieMode() && this.refresh.ended) return undefined;
+        if (this.refresh.ended) return undefined;
         const tokens = this.storageManager.getTokens();
         // In cookie/BFF mode, we only have ID token in localStorage
         if (!tokens?.id_token) return undefined;

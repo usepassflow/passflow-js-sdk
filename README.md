@@ -2,6 +2,16 @@
 
 ## Changelog
 
+### Version 0.59.6
+
+- Fixed: a BFF tab whose session ended stays signed out until a sign-in or a reload, as in cookie mode:
+  `isAuthenticated()` is false, `getTokens()` gives nothing and SDK calls reject.
+- Fixed: `logOut()` and `reset()` in a BFF tab without `refreshUrl` whose user is no longer the stored one end
+  only that tab.
+- Fixed: a tab where nobody signed in emits no `SignOut`.
+- Fixed: BFF mode without `refreshUrl` and without an ID token: a missing token in storage does not end the
+  session.
+
 ### Version 0.59.5
 
 - Changed: the SDK checks the signed-in user before repeating a call after a 429 too.
@@ -1940,7 +1950,8 @@ await client.get("/orders"); // carries the token
 - In a cookie app the same requests go with credentials and `X-Passflow-CSRF: 1` instead of a token. Your
   backend must allow both: see [docs/cookie-delivery.md](docs/cookie-delivery.md#your-own-backend). In a tab
   whose session has ended they reject and are not sent.
-- A BFF session holds no access token in the page, so nothing is added there.
+- A BFF session holds no access token in the page, so nothing is added there. In a tab whose session has
+  ended these requests reject and are not sent, as in a cookie app.
 
 ### Token refresh across tabs
 
@@ -1989,6 +2000,9 @@ passflow.subscribe({
 // On SPA teardown (never called by the SDK itself):
 passflow.dispose();
 ```
+
+With `refreshCoordination: 'none'` tabs do not coordinate: each refreshes on its own, and in cookie and
+BFF modes a sign-out in one tab may not be noticed in the others.
 
 Without `navigator.locks` or `BroadcastChannel` each tab refreshes on its own, still with the
 compare-and-set save, and the SDK writes one `[passflow]` warning at the first refresh. Cookie and

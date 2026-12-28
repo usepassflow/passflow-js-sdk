@@ -29,7 +29,7 @@ import { BLOCKED_REFRESH_TOKEN_ID, engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '
 import { tokensSubject } from '../refresh/fence';
 import { StorageManager } from '../storage';
 import { isTokenExpired, parseToken, TokenService } from '../token';
-import { TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
+import { isOpaqueMode, TokenDeliveryManager, TokenDeliveryMode } from '../token/delivery-manager';
 import type { Tokens } from '../types';
 import type { UpgradeChallenge } from '../upgrade/challenge';
 import { parseUpgradeChallenge } from '../upgrade/challenge';
@@ -276,7 +276,7 @@ const isBankLockEndpoint = (url?: string): boolean => url?.includes('/user/bank-
 /** Any logout endpoint: it revokes the session, so it never refreshes one first. */
 const isLogoutEndpoint = (url?: string): boolean => url?.includes('logout') ?? false;
 
-/** The refusal of a signed-in call in a cookie tab whose session has ended: the server's answer to a call without a session. */
+/** The refusal of a signed-in call in a cookie or BFF tab whose session has ended: the server's answer to a call without a session. */
 export const sessionEndedError = (url = 'unknown'): PassflowError =>
   new PassflowError({
     id: UpgradeErrorIds.tokenInvalid,
@@ -533,13 +533,13 @@ export class AxiosClient {
       // Checked before the call is repeated after a 401 or a 429, in every mode.
       markSentBy(axiosConfig, this.sessionUser?.());
 
-      // Cookie mode handling. The stored mode, not the one this client loaded when it was built:
-      // a sign-in on this page may have set it since.
-      if (this.storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie) {
-        // The cookies may be another user's by now.
-        if (this.sessionEnded?.() && !isLogoutEndpoint(axiosConfig.url)) {
-          throw sessionEndedError(axiosConfig.url);
-        }
+      // The stored mode, not the one this client loaded when it was built: a sign-in on this page may have
+      // set it since. In cookie and BFF mode the cookies may be another user's by now.
+      const mode = this.storageManager.getDeliveryMode();
+      if (isOpaqueMode(mode) && this.sessionEnded?.() && !isLogoutEndpoint(axiosConfig.url)) {
+        throw sessionEndedError(axiosConfig.url);
+      }
+      if (mode === TokenDeliveryMode.Cookie) {
         // Browser automatically sends HttpOnly cookies
         // Do NOT add Authorization header
         axiosConfig.withCredentials = true;
@@ -765,7 +765,7 @@ export class AxiosClient {
   }
 
   /**
-   * Cookie mode only: while `ended` answers true, every call on the session but the logout rejects with 401
+   * Cookie and BFF mode: while `ended` answers true, every call on the session but the logout rejects with 401
    * `error.api.request.token.invalid` and is not sent. The browser would add the cookies to it.
    */
   setSessionEnded(ended: () => boolean): void {

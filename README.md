@@ -18,7 +18,8 @@
 ### Version 0.59.6
 
 - Fixed: a BFF tab whose session ended stays signed out until a sign-in or a reload, as in cookie mode:
-  `isAuthenticated()` is false, `getTokens()` gives nothing and SDK calls reject.
+  `isAuthenticated()` is false, `getTokens()` gives nothing, `restoreSession()` resolves `false` and SDK
+  calls reject.
 - Fixed: `logOut()` and `reset()` in a BFF tab without `refreshUrl` whose user is no longer the stored one end
   only that tab.
 - Fixed: a tab where nobody signed in emits no `SignOut`.
@@ -1754,15 +1755,16 @@ switch (enrollment) {
   `SignIn`, then the promise resolves.
   - **With `beforeSignIn`**, nothing is stored and `isAuthenticated()` stays false until it settles, so a page
     that swaps its sign-in screen on `SignIn` keeps showing the codes. It is not called when there are no codes
-    or the sign-in is still pending. If it throws or rejects, the call rejects with that error and nothing is
-    stored.
+    or the sign-in is still pending. If it throws or rejects, the call rejects with that error, an `Error` event
+    with operation `2fa.setup.confirm` is sent and nothing is stored.
   - **Rejecting does not end the session on the server.** In a cookie-delivery app and on the hosted login page
     the session cookie is already set. To cancel in a cookie-delivery app, let the callback resolve, then call
     `logOut()` once the sign-in has finished.
-  - **A sign-out or another sign-in in the same tab during the wait** makes the call reject, and the signed-out
-    state or the other session stays. Two cases are not noticed, and the sign-in goes on: the hosted login page,
-    and `logOut()` or `reset()` in a tab that had already signed out since it was loaded. Do not resolve
-    `beforeSignIn` after you sign the user out.
+  - **A sign-out in the same tab during the wait** makes the call reject, and the user stays signed out. So does
+    another sign-in, whose session then stays, but only one that has completed. A sign-out is not noticed, and the
+    sign-in goes on, on the hosted login page and in a tab whose earlier session had already ended in any way since
+    the page was loaded (a sign-out here or in another tab, or an expired session). Do not resolve `beforeSignIn`
+    after you sign the user out.
   - **Do not show or hide the codes screen by `isTwoFactorVerificationRequired()`.** It turns false 5 minutes
     after the password step, also while `beforeSignIn` waits, and it stays true after a rejection although that
     sign-in is over.

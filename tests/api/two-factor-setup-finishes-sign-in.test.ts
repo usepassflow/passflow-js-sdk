@@ -315,7 +315,35 @@ test.each(['throws', 'rejects'] as const)('surfaces the same error when beforeSi
   ).rejects.toBe(error);
 
   expect(phases(h).map(({ event }) => event)).toEqual([EVENTS.TwoFactorEnabled]);
+  expect(h.of(EVENTS.Error)).toEqual([
+    expect.objectContaining({ operation: '2fa.setup.confirm', message: error.message, originalError: error }),
+  ]);
+  expect(h.sdk.isTwoFactorVerificationRequired()).toBe(true);
   noCommit(h);
+});
+
+test('a subscriber that clears the recovery codes does not take them from beforeSignIn or the answer', async () => {
+  const h = fixture();
+  await pending(h);
+  h.reply(CONFIRM, { ...FINISHED, ...VALID_TOKENS });
+  h.sdk.subscribe({
+    onAuthChange: (event, payload) => {
+      if (event === EVENTS.TwoFactorEnabled) (payload as { clearRecoveryCodes: () => void }).clearRecoveryCodes();
+    },
+  });
+  const callbacks: unknown[] = [];
+
+  const result = await h.sdk.confirmTwoFactorEnrollment(OTP, {
+    completeLogin: true,
+    beforeSignIn: ({ recovery_codes }) => {
+      callbacks.push([...recovery_codes]);
+      expect(h.of(EVENTS.SignIn)).toEqual([]);
+    },
+  });
+
+  expect(callbacks).toEqual([CODES]);
+  expect(result.recovery_codes).toEqual(CODES);
+  expect(h.of(EVENTS.SignIn)).toHaveLength(1);
 });
 
 test.each([

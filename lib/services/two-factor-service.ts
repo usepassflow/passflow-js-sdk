@@ -270,9 +270,10 @@ export class TwoFactorService {
         ...(options.trustDevice ? { trust_device: true } : {}),
       });
       const confirmed = { enabled, recovery_codes: recovery_codes ?? [] };
-      // Before finishing, so the codes reach a subscriber even when finishing fails.
+      // Before finishing, so the codes reach a subscriber even when finishing fails. The event gets its own
+      // copy: a subscriber that clears it must not take the codes from `beforeSignIn` and the result.
       if (enabled !== false) {
-        this.setupConfirmed(confirmed);
+        this.setupConfirmed({ ...confirmed, recovery_codes: [...confirmed.recovery_codes] });
       }
       if (login_completed !== true) {
         return { ...answer, ...confirmed };

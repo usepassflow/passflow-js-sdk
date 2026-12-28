@@ -72,6 +72,8 @@ sign-in emits one `SignIn`.
   `isAuthenticated()` stays as it was.
 - Where nothing more can be owed, `cookies: []` is a failure. A second-factor completion or an approved
   emailed link rejects, and a popup or redirect landing ends in one `Error`.
+- When `confirmTwoFactorEnrollment()` finishes the sign-in, the session is stored before `beforeSignIn` runs:
+  `isAuthenticated()` is true while the recovery codes show, and `SignIn` follows once it has resolved.
 - The sign-in removes tokens this app stored earlier under JSON delivery.
 
 Once a tab's session has ended, that tab stays signed out until it signs in or loads again, also when another

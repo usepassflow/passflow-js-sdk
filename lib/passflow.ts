@@ -3245,18 +3245,23 @@ export class Passflow {
    * `redirect_url` or `form_post`: do it once the user has saved the codes. Without
    * `login_completed` (an older server, for example) the sign-in is still pending.
    *
-   * Show the codes in `beforeSignIn`: until it settles nothing is stored, `isAuthenticated()` stays
-   * false and no `SignIn` is sent. Without it `SignIn` comes before this promise resolves, and a page
-   * that leaves its sign-in screen on `SignIn` would lose the codes.
+   * Show the codes in `beforeSignIn`: no `SignIn` is sent until it settles. Without it `SignIn` comes
+   * before this promise resolves, and a page that leaves its sign-in screen on `SignIn` would lose
+   * the codes.
+   *
+   * With cookie delivery the session is stored before `beforeSignIn`, because the cookies are set with
+   * the answer: `isAuthenticated()` is true during it, and only `TwoFactorVerified` and `SignIn` wait.
+   * In every other mode nothing is stored and `isAuthenticated()` stays false until it settles.
    *
    * @param code - TOTP code from the authenticator app
    * @param options - `completeLogin: true` asks the server to finish the sign-in with this code. Only
-   *   together with it: `beforeSignIn`, awaited with the recovery codes before the session is stored,
+   *   together with it: `beforeSignIn`, awaited with the recovery codes before `SignIn` is sent,
    *   and `trustDevice: true`, which asks the server to trust this device
    * @returns Promise with the recovery codes the user must save. With `completeLogin` they are an
    *   empty array when the server sent none; `enabled` can then be `false`
    * @throws {PassflowError} 401 `error.api.request.2fa_code.invalid` on a wrong code. An error from
-   *   `beforeSignIn` is thrown as it is, and nothing is stored, but the session on the server does not end
+   *   `beforeSignIn` is thrown as it is. With cookie delivery the session then stays, and `logOut()` ends
+   *   it. In every other mode nothing is stored, but the session on the server does not end
    *
    * @example
    * ```typescript

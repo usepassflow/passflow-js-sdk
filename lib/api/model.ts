@@ -1740,10 +1740,14 @@ export type TwoFactorEnrollmentConfirmOptions = TwoFactorCompletionOptions & {
   /** Ask the server to finish the sign-in with this code too. */
   completeLogin?: boolean;
   /**
-   * Runs with the recovery codes once the server has finished the sign-in, before the SDK stores
-   * the session or sends `SignIn`: resolve it when the user has saved the codes. Not called when the
-   * sign-in is still pending or there are no codes. When it throws or rejects, the confirm rejects
-   * with that error and nothing is stored, but the session on the server does not end.
+   * Runs with the recovery codes once the server has finished the sign-in, before the SDK sends
+   * `SignIn`: resolve it when the user has saved the codes. Not called when the sign-in is still
+   * pending or there are no codes. When it throws or rejects, the confirm rejects with that error.
+   *
+   * With cookie delivery the session is stored before it runs, because the cookies are set with the
+   * answer: `isAuthenticated()` is true during it, and only `TwoFactorVerified` and `SignIn` wait.
+   * When it rejects the session stays, and `logOut()` ends it. In every other mode nothing is stored
+   * until it settles, and nothing at all when it rejects, but the session on the server does not end.
    */
   beforeSignIn?: (answer: { recovery_codes: string[] }) => void | Promise<void>;
 };

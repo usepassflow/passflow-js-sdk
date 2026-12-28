@@ -57,18 +57,22 @@ interface TwoFactorRequiredPayload {
   tfaToken: string;
 }
 
+/** Awaited before a finished sign-in is announced. `sessionStored`: whether its session is stored already. */
+type BeforeSignIn = (sessionStored: boolean) => void | Promise<void>;
+
 /**
  * Owns what a second factor's answer turns into: this service never stores tokens
  * or holds the PKCE verifier. `AuthService` implements it.
  *
- * `beforeStore` is awaited before anything is stored, forwarded or announced; when it rejects,
- * nothing is.
+ * With cookie delivery the session is stored before `beforeSignIn`, because the cookies are set with
+ * the answer; when it rejects, the session stays. In every other mode nothing is stored or forwarded
+ * until it settles; when it rejects, nothing is.
  */
 export interface SignInCompleter {
   /** Redeems the code a second factor answered with on a PKCE sign-in, and applies the tokens. */
-  completePkceSignIn(code: string, beforeStore?: () => void | Promise<void>): Promise<Tokens>;
+  completePkceSignIn(code: string, beforeSignIn?: BeforeSignIn): Promise<Tokens>;
   /** Applies the tokens a second factor answered with directly. */
-  applyTokens(tokens: Tokens, beforeStore?: () => void | Promise<void>): Promise<void>;
+  applyTokens(tokens: Tokens, beforeSignIn?: BeforeSignIn): Promise<void>;
   hasPendingPkceSignIn(): boolean;
   forgetPkceSignIn(): void;
   /** Reports a finished sign-in: emits `SignIn` with these tokens, then runs the session check. */
@@ -247,9 +251,12 @@ export class TwoFactorService {
    * `login_completed`. The order is `TwoFactorEnabled` with the recovery codes, `beforeSignIn`, the
    * session stored, `TwoFactorVerified`, `SignIn`. Without `login_completed` it stays pending.
    *
+   * With cookie delivery the session is stored before `beforeSignIn`, because the cookies are set with
+   * the answer: only `TwoFactorVerified` and `SignIn` wait, and when it rejects the session stays.
+   *
    * @param options.completeLogin - ask the server to finish the sign-in with this code too
    * @param options.trustDevice - with `completeLogin`, ask the server to trust this device
-   * @param options.beforeSignIn - with `completeLogin`, awaited with the codes before the session is stored
+   * @param options.beforeSignIn - with `completeLogin`, awaited with the codes before `SignIn` is sent
    */
   async confirmEnrollment(
     code: string,
@@ -283,7 +290,11 @@ export class TwoFactorService {
       const completed = await this.finishSignIn(
         answer,
         beforeSignIn && confirmed.recovery_codes.length > 0
-          ? () => beforeSignIn({ recovery_codes: confirmed.recovery_codes })
+          ? (sessionStored) => {
+              // A reload would find the stored session and this spent step together, and ask for a code again.
+              if (sessionStored) this.removeStoredStep();
+              return beforeSignIn({ recovery_codes: confirmed.recovery_codes });
+            }
           : undefined,
       );
       this.subscribeStore.notify(PassflowEvent.TwoFactorVerified, {
@@ -552,6 +563,11 @@ export class TwoFactorService {
     this.partialAuthState = undefined;
     this.totpDigits = undefined;
     this.signInCompleter?.forgetPkceSignIn();
+    this.removeStoredStep();
+  }
+
+  /** Removes the sessionStorage copy of the pending sign-in; the one in memory stays. */
+  private removeStoredStep(): void {
     if (!this.options.stepTokenInMemory && typeof sessionStorage !== 'undefined') {
       try {
         sessionStorage.removeItem(this.SESSION_STORAGE_KEY);
@@ -567,12 +583,9 @@ export class TwoFactorService {
    * subscriber ever gets a code where tokens belong. Tokens are applied once, by
    * the completer, in the app's delivery mode. The pending state goes only after
    * that has worked, except when no verifier can ever redeem the code.
-   * `beforeStore` is awaited after the code is redeemed and before the tokens are applied.
+   * `beforeSignIn` is awaited after the code is redeemed: see `SignInCompleter`.
    */
-  private async finishSignIn<T extends { code?: string }>(
-    response: T,
-    beforeStore?: () => void | Promise<void>,
-  ): Promise<T & Tokens> {
+  private async finishSignIn<T extends { code?: string }>(response: T, beforeSignIn?: BeforeSignIn): Promise<T & Tokens> {
     const { code, ...rest } = response;
     if (code && !this.signInCompleter?.hasPendingPkceSignIn()) {
       this.clearPartialAuthState();
@@ -583,10 +596,10 @@ export class TwoFactorService {
 
     let completed = response as T & Tokens;
     if (code && this.signInCompleter) {
-      const tokens = await this.signInCompleter.completePkceSignIn(code, beforeStore);
+      const tokens = await this.signInCompleter.completePkceSignIn(code, beforeSignIn);
       completed = { ...rest, ...tokens } as unknown as T & Tokens;
     } else {
-      await this.signInCompleter?.applyTokens(completed, beforeStore);
+      await this.signInCompleter?.applyTokens(completed, beforeSignIn);
     }
     await this.signInCompleter?.secondFactorCompleted?.();
 

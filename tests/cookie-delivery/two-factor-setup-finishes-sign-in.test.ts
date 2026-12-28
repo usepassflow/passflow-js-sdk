@@ -1,5 +1,5 @@
 // Covers cookie and BFF delivery, including deferred commit through timers and foreground/tab coordination.
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { PassflowEvent } from '../../lib';
 import {
   cookie,
@@ -8,6 +8,7 @@ import {
   expectCookie,
   jwt,
   LOGIN,
+  LOGOUT,
   observe,
   ok,
   PAGE,
@@ -51,6 +52,37 @@ function noSession(h: World, tab: Tab, id: string) {
   expect(h.writes.join(' ')).not.toContain(id);
   expect(tab.of(E.TwoFactorVerified)).toEqual([]);
   expect(tab.of(E.SignIn)).toEqual([]);
+}
+
+/** The cookies are set with the answer, so the SDK keeps its side of the session while the user reads the codes. */
+function storedButNotAnnounced(h: World, tab: Tab, id: string) {
+  expect(tab.sdk.isAuthenticated()).toBe(true);
+  expect(tab.sdk.getCachedTokens()?.id_token).toBe(id);
+  expect([...h.storage.items.values()].join(' ')).toContain(id);
+  expect(tab.sdk.isTwoFactorVerificationRequired()).toBe(true);
+  expect(tab.of(E.TwoFactorVerified)).toEqual([]);
+  expect(tab.of(E.SignIn)).toEqual([]);
+}
+
+/** A cookie app that shows the recovery codes: the confirm waits in `beforeSignIn`. */
+async function showingCodes(h: World, tab: Tab, id: string, pkce = false) {
+  await pending(h, tab);
+  h.reply(CONFIRM, ok(pkce ? { ...FINISHED, code: AUTHZ_CODE } : cookie(id, FINISHED)));
+  h.reply(EXCHANGE, ok(cookie(id)));
+  let codes: string[] | undefined;
+  let settle!: { resolve: () => void; reject: (error: Error) => void };
+  const request = tab.sdk.confirmTwoFactorEnrollment(OTP, {
+    completeLogin: true,
+    beforeSignIn: ({ recovery_codes }) =>
+      new Promise<void>((resolve, reject) => {
+        codes = recovery_codes;
+        settle = { resolve, reject };
+      }),
+  });
+  const state = observe(request);
+  await until(() => codes !== undefined, 'the codes are shown');
+  expect(codes).toEqual(CODES);
+  return { request, state, ...settle };
 }
 
 function assertOnlyIdStored(h: World, tab: Tab, id: string, transient: string[] = []) {
@@ -100,7 +132,7 @@ test.each([{ callback: false }, { callback: true }])('commits only the ID token 
       expect(callbacks).toEqual([{ recovery_codes: CODES }]);
       await h.advance(1000);
       expect(state.state).toBe('pending');
-      noSession(h, tab, id);
+      storedButNotAnnounced(h, tab, id);
     } finally {
       gate.resolve();
     }
@@ -223,11 +255,12 @@ test.each([
   expect(confirmed.authenticated).toBe(true);
 });
 
-test('a cookie app reloaded while beforeSignIn waits is signed out', async () => {
+test('with tokens in the answer, a page reloaded while beforeSignIn waits is signed out and still at the step', async () => {
   const h = world();
   const tab = h.open();
+  const tokens = pair();
   await pending(h, tab);
-  h.reply(CONFIRM, ok(cookie(jwt({ jti: 'reloaded' }), FINISHED)));
+  h.reply(CONFIRM, ok({ ...FINISHED, ...tokens }));
   let waiting = false;
   tab.sdk.confirmTwoFactorEnrollment(OTP, {
     completeLogin: true,
@@ -236,14 +269,114 @@ test('a cookie app reloaded while beforeSignIn waits is signed out', async () =>
       return new Promise(() => undefined);
     },
   });
-  await until(() => waiting, 'callback reached');
+  await until(() => waiting, 'the codes are shown');
+  noSession(h, tab, tokens.id_token);
   tab.close();
 
   const reloaded = h.open();
 
-  expect(h.jar).toEqual(new Set(['access', 'refresh']));
   expect(reloaded.sdk.isAuthenticated()).toBe(false);
-  await expect(reloaded.sdk.restoreSession()).resolves.toBe(false);
-  expect(reloaded.sdk.isAuthenticated()).toBe(false);
-  expect(reloaded.of(E.SignIn)).toEqual([]);
+  expect(reloaded.sdk.isTwoFactorVerificationRequired()).toBe(true);
+});
+
+describe('a cookie app while the user reads the recovery codes', () => {
+  test.each([{ pkce: false }, { pkce: true }])('keeps the session after a reload (pkce=$pkce)', async ({ pkce }) => {
+    const h = world({ pkce });
+    const tab = h.open();
+    const id = jwt({ jti: 'reloaded' });
+    await showingCodes(h, tab, id, pkce);
+    storedButNotAnnounced(h, tab, id);
+    tab.close();
+
+    const reloaded = h.open();
+
+    expect(reloaded.sdk.isAuthenticated()).toBe(true);
+    // The step is spent: the page must not ask for a code again.
+    expect(reloaded.sdk.isTwoFactorVerificationRequired()).toBe(false);
+    await expect(reloaded.sdk.restoreSession()).resolves.toBe(true);
+    h.reply(LOGOUT, ok({ status: 'ok' }));
+    await reloaded.sdk.logOut();
+    expect(h.jar).toEqual(new Set());
+    expect(reloaded.sdk.isAuthenticated()).toBe(false);
+  });
+
+  test('keeps the session when beforeSignIn rejects, and logOut ends it', async () => {
+    const h = world();
+    const tab = h.open();
+    const id = jwt({ jti: 'left' });
+    const codes = await showingCodes(h, tab, id);
+    const left = new Error('The user left the codes');
+
+    codes.reject(left);
+
+    await expect(codes.request).rejects.toBe(left);
+    storedButNotAnnounced(h, tab, id);
+    h.reply(LOGOUT, ok({ status: 'ok' }));
+    await tab.sdk.logOut();
+    expect(h.jar).toEqual(new Set());
+    expect(tab.sdk.isAuthenticated()).toBe(false);
+  });
+
+  test.each([
+    { by: 'this tab', earlier: false },
+    { by: 'this tab, where an earlier session had ended', earlier: true },
+    { by: 'another tab', earlier: false },
+  ])('a sign-out in $by stays', async ({ by, earlier }) => {
+    const h = world({ coordinated: true });
+    const tab = h.open();
+    h.reply(LOGOUT, ok({ status: 'ok' }));
+    const signOut = async (from: Tab) => {
+      const done = from.sdk.logOut();
+      await h.advance(5000);
+      await done;
+    };
+    if (earlier) {
+      await h.signIn(tab);
+      await signOut(tab);
+    }
+    const id = jwt({ jti: 'signed-out' });
+    const codes = await showingCodes(h, tab, id);
+
+    await signOut(by === 'another tab' ? h.open() : tab);
+    codes.resolve();
+
+    await expect(codes.request).rejects.toThrow('The session changed while the sign-in waited');
+    expect(h.jar).toEqual(new Set());
+    expect([...h.storage.items.values()].join(' ')).not.toContain(id);
+    expect(tab.sdk.isAuthenticated()).toBe(false);
+    expect(tab.of(E.SignIn)).toEqual([]);
+  });
+
+  test('a session refreshed meanwhile is not replaced by the older answer', async () => {
+    const h = world();
+    const tab = h.open();
+    const codes = await showingCodes(h, tab, jwt({ jti: 'before-refresh' }));
+    const renewed = jwt({ jti: 'renewed' });
+    h.reply(REFRESH, ok(cookie(renewed)));
+    await tab.sdk.refreshToken();
+    expect(tab.of(E.SignIn)).toEqual([]);
+
+    codes.resolve();
+
+    await codes.request;
+    expect(tab.sdk.getCachedTokens()?.id_token).toBe(renewed);
+    expect([...h.storage.items.values()].join(' ')).toContain(renewed);
+    expect(tab.of(E.SignIn)).toHaveLength(1);
+  });
+
+  test('a tab opened meanwhile is signed in', async () => {
+    const h = world({ coordinated: true });
+    const tab = h.open();
+    const codes = await showingCodes(h, tab, jwt({ jti: 'peer' }));
+
+    const peer = h.open();
+    await h.advance(1000);
+
+    expect(peer.sdk.isAuthenticated()).toBe(true);
+    expect(codes.state.state).toBe('pending');
+    expect(tab.of(E.SignIn)).toEqual([]);
+    codes.resolve();
+    await codes.request;
+    expect(tab.of(E.SignIn)).toHaveLength(1);
+  });
 });

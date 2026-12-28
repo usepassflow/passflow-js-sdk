@@ -301,7 +301,8 @@ What the app's server does:
   must pass Passflow's 401 or 403 status, the `WWW-Authenticate` header and the JSON body through to
   the browser unchanged. A 401 without a readable `WWW-Authenticate` challenge is taken as an expired
   session: the SDK refreshes, sends the call again, and on a second 401 marks the session invalid. A
-  proxy that drops the header therefore turns every step-up into a sign-out.
+  proxy that drops the header therefore turns every step-up into a sign-out. The call is not repeated
+  when the signed-in user changed.
 - **Keep the `callbackUrl` handler it has.** It receives the new token pair as at sign-in and stores it
   in its HttpOnly cookies, replacing the old ones. Its later Passflow calls carry the level-2 token.
   Optionally it revokes the replaced refresh token, so the old session does not live on until it

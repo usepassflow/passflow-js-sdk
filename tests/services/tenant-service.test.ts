@@ -350,6 +350,16 @@ describe('TenantService', () => {
     });
   });
 
+  describe('skip of the invitation lists', () => {
+    test.each([20, '10|ddb:PK:YQ:SK:Yg'])('should pass %j on unchanged', async (skip) => {
+      await tenantService.getGroupInvitations(mockTenantId, mockGroupId, 10, skip);
+      await tenantService.getTenantInvitations(mockTenantId, 10, skip);
+
+      expect(mockTenantApi.getGroupInvitations).toHaveBeenCalledWith(mockTenantId, mockGroupId, 10, skip);
+      expect(mockTenantApi.getTenantInvitations).toHaveBeenCalledWith(mockTenantId, 10, skip);
+    });
+  });
+
   describe('invalidateInviteById', () => {
     test('should call TenantAPI invalidateInviteById with correct parameters', async () => {
       await tenantService.invalidateInviteById(mockTenantId, mockGroupId, mockInviteId);

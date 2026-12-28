@@ -6,10 +6,11 @@
  */
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { AuthAPI } from '../../lib/api';
+import { AppAPI, AuthAPI } from '../../lib/api';
 import { AxiosClient, type AxiosRefreshHandler, withOwnBearer } from '../../lib/api/axios-client';
 import { PassflowError } from '../../lib/api/model';
 import { Passflow } from '../../lib/passflow';
+import { tokensSubject } from '../../lib/refresh/fence';
 import { StorageManager } from '../../lib/storage';
 import { TokenDeliveryMode } from '../../lib/token/delivery-manager';
 import { TEST_CONFIG } from '../helpers/fixtures';
@@ -64,7 +65,7 @@ const unauthorizedTimes = (count: number): Adapter => {
   };
 };
 
-const idToken = () => jwt({ sub: 'user-1', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'id-1', type: 'id' });
+const idToken = (sub = 'user-1') => jwt({ sub, exp: 4_102_444_800, iat: 1_700_000_000, jti: 'id-1', type: 'id' });
 
 describe('AxiosClient: a 401 in cookie or BFF mode', () => {
   const SESSION_KEY = 'passflow_session_state:app';
@@ -72,6 +73,8 @@ describe('AxiosClient: a 401 in cookie or BFF mode', () => {
   let storage: StorageManager;
   let sent: InternalAxiosRequestConfig[];
   let handler: ReturnType<typeof vi.fn<AxiosRefreshHandler>>;
+  // The tab's own user, kept in memory as the refresh controller does.
+  let sessionUser: string | undefined;
 
   const clientIn = (mode: TokenDeliveryMode | undefined, adapter: Adapter): AxiosClient => {
     if (mode) storage.setDeliveryMode(mode);
@@ -84,6 +87,8 @@ describe('AxiosClient: a 401 in cookie or BFF mode', () => {
       return adapter(config);
     };
     client.setRefreshHandler(handler);
+    sessionUser = tokensSubject(storage.getTokens());
+    client.setSessionUser(() => sessionUser);
     return client;
   };
 
@@ -106,6 +111,61 @@ describe('AxiosClient: a 401 in cookie or BFF mode', () => {
       expect(handler).toHaveBeenCalledWith({ trigger: 'pre-request', allowStale: false });
       expect(sent).toHaveLength(2);
       expect(raw.getItem(SESSION_KEY)).not.toBe('invalid');
+    },
+  );
+
+  describe.each([TokenDeliveryMode.Cookie, TokenDeliveryMode.BFF])(
+    '%s mode: check the signed-in user before repeating a call',
+    (mode) => {
+      test('the call is not repeated when the signed-in user changed', async () => {
+        handler.mockImplementation(() => {
+          storage.setIdToken(idToken('user-2'));
+          return Promise.resolve({ id_token: idToken('user-2') });
+        });
+        const client = clientIn(mode, unauthorizedTimes(1));
+
+        const outcome = await client.get('/user/me').catch((error: unknown) => error);
+
+        expect(sent).toHaveLength(1);
+        expect(outcome).toBeInstanceOf(PassflowError);
+        expect((outcome as PassflowError).status).toBe(401);
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(raw.getItem(SESSION_KEY)).not.toBe('invalid');
+      });
+
+      test('the call is not repeated when no ID token is stored after the refresh', async () => {
+        // A new session without an ID token: the tab's user is not known any more either.
+        handler.mockImplementation(() => {
+          storage.saveTokens({}, mode, { replace: true });
+          sessionUser = undefined;
+          return Promise.resolve({});
+        });
+        const client = clientIn(mode, unauthorizedTimes(1));
+
+        const outcome = await client.get('/user/me').catch((error: unknown) => error);
+
+        expect(storage.getTokens()).toBeUndefined();
+        expect(sent).toHaveLength(1);
+        expect(outcome).toBeInstanceOf(PassflowError);
+        expect((outcome as PassflowError).status).toBe(401);
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(raw.getItem(SESSION_KEY)).not.toBe('invalid');
+      });
+
+      test('the call is repeated when no ID token was stored before the refresh', async () => {
+        storage.saveTokens({}, mode, { replace: true });
+        handler.mockImplementation(() => {
+          storage.setIdToken(idToken());
+          return Promise.resolve({ id_token: idToken() });
+        });
+        const client = clientIn(mode, unauthorizedTimes(1));
+        expect(storage.getTokens()).toBeUndefined();
+
+        await expect(client.get('/user/me')).resolves.toEqual({ ok: true });
+
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(sent).toHaveLength(2);
+      });
     },
   );
 
@@ -228,6 +288,55 @@ describe('Passflow in cookie mode', () => {
     expect(instance.isAuthenticated()).toBe(true);
   });
 
+  /** A cookie-mode tab signed in as user-1. `answers` are given first, then 200. */
+  const openAsFirstUser = (refresh: () => void) => {
+    localStorage.clear();
+    const seeded = new StorageManager({ storage: localStorage, appId: TEST_CONFIG.appId });
+    seeded.setDeliveryMode(TokenDeliveryMode.Cookie);
+    seeded.setIdToken(idToken());
+    vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
+    // No ID token in the answer: the stored one stays.
+    const refreshToken = vi.spyOn(AuthAPI.prototype, 'refreshByCookie').mockImplementation(() => {
+      refresh();
+      return Promise.resolve({ token_delivery: 'cookie', cookies: ['access', 'refresh'], expires_in: 900 } as never);
+    });
+    const instance = new Passflow({ ...TEST_CONFIG, refreshCoordination: 'none' });
+    passflow = instance;
+    const sent: InternalAxiosRequestConfig[] = [];
+    const answers: Adapter[] = [];
+    const userClient = (instance as unknown as { userApi: { axiosClient: unknown } }).userApi.axiosClient as {
+      instance: { defaults: { adapter: Adapter } };
+    };
+    userClient.instance.defaults.adapter = (config) => {
+      sent.push(config);
+      return answers.shift()?.(config) ?? Promise.resolve({ ...ok(config), data: [] });
+    };
+    return { instance, seeded, sent, answers, refreshToken };
+  };
+
+  test('the call is not repeated when the signed-in user changed', async () => {
+    const tab = openAsFirstUser(() => tab.seeded.setIdToken(idToken('user-2')));
+    tab.answers.push(unauthorized);
+
+    await expect(tab.instance.getUserPasskeys()).rejects.toMatchObject({ status: 401 });
+
+    expect(tab.refreshToken).toHaveBeenCalledTimes(1);
+    expect(tab.sent).toHaveLength(1);
+  });
+
+  test('a call sent after a sign-in as another user in the same tab is repeated', async () => {
+    const tab = openAsFirstUser(() => undefined);
+    await expect(tab.instance.getUserPasskeys()).resolves.toEqual([]);
+    vi.spyOn(AuthAPI.prototype, 'signIn').mockResolvedValue({ id_token: idToken('user-2'), token_delivery: 'cookie' } as never);
+    await tab.instance.signIn({ email: 'user@example.com', password: 'Password1!' });
+    tab.answers.push(unauthorized);
+
+    await expect(tab.instance.getUserPasskeys()).resolves.toEqual([]);
+
+    expect(tab.refreshToken).toHaveBeenCalledTimes(1);
+    expect(tab.sent).toHaveLength(3);
+  });
+
   test('a cookie-mode sign-in on a page built in JSON mode: the next call carries credentials and the new CSRF header', async () => {
     localStorage.clear();
     vi.spyOn(AuthAPI.prototype, 'validateSession').mockResolvedValue({ id: 'user-1' });
@@ -255,5 +364,89 @@ describe('Passflow in cookie mode', () => {
     expect(sent[0]?.headers.get('X-Passflow-CSRF')).toBe('1');
     expect(sent[0]?.headers.get('X-CSRF-Token')).toBeUndefined();
     expect(sent[0]?.headers.Authorization).toBeUndefined();
+  });
+});
+
+describe('Passflow in BFF mode', () => {
+  const REFRESH_URL = 'https://bff.example.test/refresh';
+  let passflow: Passflow | undefined;
+
+  afterEach(() => {
+    passflow?.dispose();
+    passflow = undefined;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * A page opened with a stored ID token signs in again through the app's server, then sends one call that
+   * is answered 401 first and 200 after.
+   */
+  const callAfterSignIn = async (
+    tokens: { id_token?: string },
+    onRefresh: (stored: StorageManager) => void = () => undefined,
+  ) => {
+    localStorage.clear();
+    const stored = new StorageManager({ storage: localStorage, appId: TEST_CONFIG.appId });
+    stored.setDeliveryMode(TokenDeliveryMode.BFF);
+    stored.setIdToken(idToken());
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        fetched.push(url);
+        if (url === REFRESH_URL) onRefresh(stored);
+        return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }),
+    );
+    vi.spyOn(AppAPI.prototype, 'getAppSettings').mockResolvedValue({ id: TEST_CONFIG.appId, pkce_enabled: false } as never);
+    vi.spyOn(AuthAPI.prototype, 'signIn').mockResolvedValue({
+      access_token: jwt({ sub: 'user-1', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'access-1', type: 'access' }),
+      refresh_token: jwt({ sub: 'user-1', exp: 4_102_444_800, iat: 1_700_000_000, jti: 'refresh-1', type: 'refresh' }),
+      ...tokens,
+    } as never);
+    const instance = new Passflow({
+      ...TEST_CONFIG,
+      refreshCoordination: 'none',
+      tokenExchange: { enabled: true, callbackUrl: 'https://bff.example.test/callback', refreshUrl: REFRESH_URL },
+    });
+    passflow = instance;
+    const sent: InternalAxiosRequestConfig[] = [];
+    const answer = unauthorizedTimes(1);
+    const userClient = (instance as unknown as { userApi: { axiosClient: unknown } }).userApi.axiosClient as {
+      instance: { defaults: { adapter: Adapter } };
+    };
+    userClient.instance.defaults.adapter = async (config) => {
+      sent.push(config);
+      return { ...(await answer(config)), data: [] };
+    };
+
+    await instance.signIn({ email: 'user@example.com', password: 'Password1!' });
+    expect(stored.getTokens()).toEqual(tokens.id_token ? { id_token: tokens.id_token } : undefined);
+
+    const outcome = await instance.getUserPasskeys().catch((error: unknown) => error);
+    expect(fetched.filter((url) => url === REFRESH_URL)).toHaveLength(1);
+    return { outcome, sent };
+  };
+
+  test('the sign-in gave no ID token: the call is repeated after the refresh', async () => {
+    const { outcome, sent } = await callAfterSignIn({});
+
+    expect(outcome).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
+
+  test('the sign-in gave an ID token: the call is repeated after the refresh', async () => {
+    const { outcome, sent } = await callAfterSignIn({ id_token: idToken() });
+
+    expect(outcome).toEqual([]);
+    expect(sent).toHaveLength(2);
+  });
+
+  test('the call is not repeated when the signed-in user changed', async () => {
+    const { outcome, sent } = await callAfterSignIn({ id_token: idToken() }, (stored) => stored.setIdToken(idToken('user-2')));
+
+    expect(outcome).toMatchObject({ status: 401 });
+    expect(sent).toHaveLength(1);
   });
 });

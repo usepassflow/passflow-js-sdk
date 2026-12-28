@@ -13,7 +13,7 @@ Every refresh in a `Passflow` instance goes through one refresh controller. Thes
 | `passflow.getTokensWithRefresh()` | `token-check` |
 | An SDK API call whose access token expires within 30 s (JSON mode) | `pre-request` |
 | An SDK API call answered 401 (cookie and BFF modes) | `pre-request` |
-| An SDK API call answered 401 `error.token.blocked`, with a refresh token stored (JSON mode) | `pre-request` |
+| An SDK API call answered 401 with one of five ids (listed under "Cookie and BFF modes"), with a refresh token stored (JSON mode) | `pre-request` |
 | A `withAuth`, `attachAuth` or `createClient` request whose access cookie ends within 30 s (cookie mode) | `pre-request` |
 | The step-up (upgrade) commit | `upgrade` |
 | The scheduled retry, when no new caller asked | `retry` |
@@ -477,25 +477,35 @@ check on the answer's id token `sub`.
   `/auth/refresh` keeps answering 5xx, the app sees `RefreshFailing` and no `SessionExpired`.
 - The access cookie cannot be read, so there is no refresh before an SDK call. Its expiry shows as a
   401 on the call: the API client then asks the controller for one refresh and sends the call once
-  more. Calls answered 401 while that refresh is pending share it. When the refresh fails or the
-  session has ended, or the second send is also answered 401, the call rejects with the 401 and the
-  session is marked invalid. In cookie mode there is one exception: when the refresh is refused with
-  `error.api.origin.not.allowed`, the call rejects with that 403 and the session is not marked invalid.
+  more. Calls answered 401 while that refresh is pending share it. The call is not repeated when the
+  signed-in user changed: it rejects with its 401, and the session is not marked invalid. When the
+  refresh fails or the session has ended, or the second send is also answered 401, the call rejects
+  with the 401 and the session is marked invalid. In cookie mode there is one exception: when the
+  refresh is refused with `error.api.origin.not.allowed`, the call rejects with that 403 and the session is not marked invalid.
   The one refresh does not apply to `/auth/refresh`, logout, the sign-in calls
   under `/auth/`, the hosted session's calls, a call made with its own bearer, or a 401 that
   belongs to a step-up.
-- In JSON mode only a 401 `error.token.blocked` starts a refresh: the server ended the session before
-  the access token expired. The API client asks the controller for one refresh and sends the call once
-  more with the new access token. Calls answered 401 while that refresh is pending share it. The calls
-  excluded above are excluded here too. So is a call sent for another user than the stored tokens' one.
+- In JSON mode only a 401 with one of five ids starts a refresh: `error.token.blocked`,
+  `error.token.access_ended`, `error.grant.predates_credential_reset`, `error.api.user.blocked` or
+  `error.user.not_found`. The server no longer accepts the access token, although it has not expired.
+  The API client asks the controller for one refresh and sends the call once more with the new access
+  token. Calls answered 401 while that refresh is pending share it. As in the other modes, the call is
+  not repeated when the signed-in user changed. The calls excluded above are excluded here too. So is a
+  call sent for another user than the stored tokens' one.
   - When the refresh is also refused with `error.token.blocked`, the session ends with
     `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401. Without the refresh
     lock (`refreshCoordination: 'none'` or the fallback) the tab first waits up to 20 s for a
     successor. The call waits too, and the session then ends with
     `SessionExpired{successor_timeout, this-tab}`.
+  - When the refresh is refused with `error.token.access_ended`, the session ends at once with
+    `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401.
+  - When the refresh is refused with `error.grant.predates_credential_reset`, `error.api.user.blocked` or
+    `error.user.not_found`, the call rejects with its 401 at once. The retry schedule runs, and the
+    session ends with `SessionExpired{refresh_failed, this-tab}` after `refreshStrikes` refusals, about 4
+    to 5 s by default. The app needs no second call for that.
   - When the refresh fails on the network, a 429 or a 5xx, the call rejects with its 401, the tokens
-    stay and the retry schedule runs. A call answered this 401 while a retry is pending waits for that
-    retry.
+    stay and the retry schedule runs. A call answered one of these 401s while a retry is pending
+    waits for that retry.
   - When the second send is also answered 401, the call rejects with that 401. There is no second refresh.
   - A session without a refresh token gets no refresh: the call rejects with its 401, no
     `SessionExpired` follows and the tokens stay.

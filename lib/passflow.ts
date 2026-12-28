@@ -376,6 +376,7 @@ export class Passflow {
       } else {
         client.setRefreshHandler((request) => this.authService.refresh.ensureFresh(request));
         client.setSessionEnded(() => this.authService.refresh.ended);
+        client.setSessionUser(() => this.authService.refresh.identity());
       }
     }
 
@@ -2907,7 +2908,7 @@ export class Passflow {
    * @param payload - Invitation request configuration
    * @param payload.email - Email address to send invitation to
    * @param payload.tenantID - Tenant ID for the invitation
-   * @param payload.send_to_email - Whether to send email automatically (default: true)
+   * @param payload.send_to_email - Whether to send the email (default: true with an email, false without)
    * @returns Promise with invitation link response
    * @throws {PassflowError} If request fails
    *
@@ -2923,11 +2924,10 @@ export class Passflow {
    */
   async requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
     try {
-      // default is true
-      if (payload.send_to_email === undefined) {
-        payload.send_to_email = true;
-      }
-      return await this.invitationService.requestInviteLink(payload);
+      return await this.invitationService.requestInviteLink({
+        ...payload,
+        send_to_email: payload.send_to_email === undefined ? !!payload.email : payload.send_to_email,
+      });
     } catch (error) {
       this.handleError(error, 'invitation.request-link', 'Request invite link');
     }

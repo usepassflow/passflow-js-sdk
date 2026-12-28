@@ -34,7 +34,7 @@ import type { Tokens } from '../types';
 import type { UpgradeChallenge } from '../upgrade/challenge';
 import { parseUpgradeChallenge } from '../upgrade/challenge';
 import { UpgradeErrorIds } from '../upgrade/errors';
-import { hasUpgradeTransactionMarker, markSentBy } from '../upgrade/markers';
+import { hasUpgradeTransactionMarker, markSentBy, sentByOf } from '../upgrade/markers';
 
 import {
   ADDRESS_CHANGE_PROOF_REQUIRED_ERROR_ID,
@@ -121,7 +121,7 @@ export type AxiosUpgradeHandler = (error: AxiosError, challenge: UpgradeChalleng
  * bearer instead of waiting for the retry.
  *
  * In cookie and BFF mode the same handler runs after a 401 instead, with `allowStale` false. In JSON
- * mode it also runs after a 401 `error.token.blocked`, with `allowStale` false.
+ * mode it also runs after a 401 with one of `SESSION_REFUSED_IDS`, with `allowStale` false.
  */
 export type AxiosRefreshHandler = (request: { trigger: 'pre-request'; allowStale: boolean }) => Promise<Tokens | undefined>;
 
@@ -289,6 +289,15 @@ export const sessionEndedError = (url = 'unknown'): PassflowError =>
 /** Config key marking a request that authenticates with the bearer it carries. Never sent on the wire. */
 const OWN_BEARER_MARKER = '__passflowOwnBearer';
 
+/** The 401s that say the server no longer accepts this user's token (its check of the current access). */
+const SESSION_REFUSED_IDS: readonly string[] = [
+  BLOCKED_REFRESH_TOKEN_ID,
+  UpgradeErrorIds.tokenAccessEnded,
+  UpgradeErrorIds.grantPredatesCredentialReset,
+  UpgradeErrorIds.userNotFound,
+  'error.api.user.blocked',
+];
+
 /** Config key marking a request already refreshed for after a 401. Never sent on the wire. */
 const REFRESHED_AFTER_401_MARKER = '__passflowRefreshedAfter401';
 
@@ -428,6 +437,9 @@ export class AxiosClient {
   /** Set by `Passflow`: whether the session ended in this tab, although the cookies may still be good. */
   private sessionEnded?: () => boolean;
 
+  /** Set by `Passflow`: the user of this tab's session. Without it, the user a call is sent as is unknown. */
+  private sessionUser?: () => string | undefined;
+
   /** Set by `Passflow` on its auth client. Absent elsewhere: no request is marked there. */
   private antiBotHandler?: AxiosAntiBotHandler;
 
@@ -516,6 +528,9 @@ export class AxiosClient {
       if (this.isNonAuthEndpoint(axiosConfig.url) || hasOwnBearer(axiosConfig) || isHostedSessionEndpoint(axiosConfig.url)) {
         return axiosConfig;
       }
+
+      // Checked before the call is repeated after a 401, in every mode.
+      markSentBy(axiosConfig, this.sessionUser?.());
 
       // Cookie mode handling. The stored mode, not the one this client loaded when it was built:
       // a sign-in on this page may have set it since.
@@ -643,11 +658,12 @@ export class AxiosClient {
       !this.isUpgradeTransactionError(e)
     ) {
       // Cookie and BFF mode: the access cookie cannot be read, so its expiry shows as this 401.
-      // JSON mode: the server ended the session before the access token expired.
+      // JSON mode: the server refused the token before it expired.
       if (e.config && (await this.refreshedAfterUnauthorized(e, e.config))) {
         return this.instance.request(e.config);
       }
-      this.tokenDeliveryManager.setSessionInvalid();
+      // Only while the signed-in user is still the one the request was sent as.
+      if (!e.config || this.isStillSender(e.config)) this.tokenDeliveryManager.setSessionInvalid();
     }
 
     // The server's attack protection asks this request to pass the anti-bot check the answer
@@ -756,6 +772,14 @@ export class AxiosClient {
   }
 
   /**
+   * Installs the reader of this tab's signed-in user (`sub`). It is recorded on every call on the session
+   * and checked before the call is repeated after a 401.
+   */
+  setSessionUser(user: () => string | undefined): void {
+    this.sessionUser = user;
+  }
+
+  /**
    * Makes every call one of the hosted login page's: it goes with credentials and the cookie
    * request's headers, never with a stored token; a 401 is judged by `session` and never replayed
    * after a refresh; an answer with a token rejects.
@@ -794,13 +818,12 @@ export class AxiosClient {
   }
 
   /**
-   * After a 401 in cookie or BFF mode, or a 401 `error.token.blocked` in JSON mode (see
-   * `isStoredSessionBlocked`): one refresh through the handler, at most once per request.
+   * After a 401 in cookie or BFF mode, or a 401 with one of `SESSION_REFUSED_IDS` in JSON mode (see
+   * `isStoredSessionRefused`): one refresh through the handler, at most once per request.
    * True when the session was refreshed and the request is to be sent again. False for a request
    * that does not carry the session, a second 401 of the same request, a failed refresh and an
-   * ended session: the 401 then stands. In JSON mode the check runs before and after the refresh: a
-   * session stored meanwhile may be another user's. In cookie mode a refresh refused for the page's
-   * origin rejects.
+   * ended session: the 401 then stands. The call is not repeated when the signed-in user changed, in
+   * every mode. In cookie mode a refresh refused for the page's origin rejects.
    */
   private async refreshedAfterUnauthorized(e: AxiosError, config: InternalAxiosRequestConfig): Promise<boolean> {
     const marked = config as InternalAxiosRequestConfig & { [REFRESHED_AFTER_401_MARKER]?: boolean };
@@ -810,7 +833,7 @@ export class AxiosClient {
     if (
       !this.refreshHandler ||
       marked[REFRESHED_AFTER_401_MARKER] ||
-      (json && !this.isStoredSessionBlocked(e, config)) ||
+      (json && !this.isStoredSessionRefused(e, config)) ||
       this.isNonAuthEndpoint(config.url) ||
       isLogoutEndpoint(config.url)
     ) {
@@ -820,7 +843,7 @@ export class AxiosClient {
     try {
       // The controller runs one refresh for every call that asks while it is pending.
       const tokens = await this.refreshHandler({ trigger: 'pre-request', allowStale: false });
-      return tokens !== undefined && (!json || this.isStoredSessionBlocked(e, config));
+      return tokens !== undefined && (json ? this.isStoredSessionRefused(e, config) : this.isStillSender(config));
     } catch (error) {
       // The app's setup is wrong, not its session: the call rejects with this refusal instead of its 401.
       if (mode === TokenDeliveryMode.Cookie && engineErrorId(error) === ORIGIN_NOT_ALLOWED_ID) throw error;
@@ -829,18 +852,26 @@ export class AxiosClient {
   }
 
   /**
-   * JSON mode: the answer says the session has ended, a refresh token is stored, and the request
+   * JSON mode: the answer has one of `SESSION_REFUSED_IDS`, a refresh token is stored, and the request
    * carried a bearer of the stored tokens' user. The stored token may be a newer one by now. Asked
-   * before the refresh, so that another user's session is not refreshed for this request, and after it,
-   * so that the request is not sent again as another user.
+   * before the refresh and after it: the call is repeated only when the signed-in user is still the same.
    */
-  private isStoredSessionBlocked(e: AxiosError, config: InternalAxiosRequestConfig): boolean {
-    if (responseErrorId(e) !== BLOCKED_REFRESH_TOKEN_ID) return false;
+  private isStoredSessionRefused(e: AxiosError, config: InternalAxiosRequestConfig): boolean {
+    if (!SESSION_REFUSED_IDS.includes(responseErrorId(e) ?? '')) return false;
     const tokens = this.storageManager.getTokens();
     if (!tokens?.refresh_token) return false;
     const bearer = String(config.headers[AUTHORIZATION_HEADER_KEY] ?? '').replace(/^Bearer /, '');
     const sentBy = tokensSubject({ access_token: bearer });
     return sentBy !== undefined && sentBy === tokensSubject(tokens);
+  }
+
+  /**
+   * Whether the signed-in user is still the one the request was sent as. True when that was not known.
+   * The signed-in user is the stored tokens' one, else this tab's own: no ID token may be stored.
+   */
+  private isStillSender(config: InternalAxiosRequestConfig): boolean {
+    const sentBy = sentByOf(config);
+    return sentBy === undefined || sentBy === (tokensSubject(this.storageManager.getTokens()) ?? this.sessionUser?.());
   }
 
   private isNonAuthEndpoint(url?: string): boolean {

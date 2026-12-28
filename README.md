@@ -2,6 +2,19 @@
 
 ## Changelog
 
+### Version 0.59.3
+
+- Fixed: in JSON mode, four more 401 answers of an SDK call start one refresh, as `error.token.blocked` does:
+  `error.token.access_ended`, `error.grant.predates_credential_reset`, `error.api.user.blocked` and
+  `error.user.not_found`. When the refresh succeeds, the call is sent once more. When the refresh is refused
+  too, the session ends with `SessionExpired`: at once for `error.token.access_ended`, after `refreshStrikes`
+  refusals for the other three (about 4 to 5 s by default). See [docs/token-refresh.md](docs/token-refresh.md).
+- Changed: the SDK checks the signed-in user before repeating a call after a 401, in every mode.
+- Fixed: `skip` of `tenant.getGroupInvitations()` and `tenant.getTenantInvitations()` also takes a string, so
+  the `next_page_skip` of one page can be passed on for the next. Only the types changed.
+- Fixed: `requestInviteLink()` without `send_to_email` sends `true` only when the payload has an `email`, and
+  `false` without one. It no longer changes the object you pass in.
+
 ### Version 0.59.2
 
 - Fixed: in JSON mode, a session that the server ended before its access token expired now ends in the app
@@ -2007,7 +2020,7 @@ const requestInvite = async () => {
       group: "group-id", // optional
       role: "role-name", // optional
       callback: "https://yourapp.com/onboarding", // optional
-      send_to_email: true, // optional
+      send_to_email: true, // optional, default: true with an email, false without
     });
     console.log("Invitation link created", response);
   } catch (error) {

@@ -51,8 +51,9 @@ answer states it as `refresh_challenge`.
 The key is created and enrolled after a second factor:
 
 - **Automatically**, when a sign-in completes its second factor (`twoFactor.verify`,
-  `useRecoveryCode`, `verifyV2`). The enrolment runs before the call resolves. If it fails, an
-  `Error` event with operation `device-key.enrol` reports it and the sign-in result is unchanged.
+  `useRecoveryCode`, `verifyV2`, `confirmEnrollment` with `completeLogin`). The enrolment runs
+  before the call resolves. If it fails, an `Error` event with operation `device-key.enrol` reports
+  it and the sign-in result is unchanged.
 - **On demand**, with `passflow.enrolDeviceKey()`, for example after a step-up. The server needs a
   second factor in the last 10 minutes; without one it answers 403
   `error.device.key.step_up_required` with an RFC 9470 challenge. With an upgrade prompt handler

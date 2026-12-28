@@ -18,6 +18,7 @@ import {
   TwoFactorConfirmResponse,
   TwoFactorDisableRequest,
   TwoFactorDisableResponse,
+  TwoFactorEnrollmentConfirmResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
   TwoFactorPreferredMethodResponse,
@@ -49,6 +50,9 @@ type RegisteredMethodsResponse = { registered_methods?: RegisteredTwoFactorMetho
 
 /** The verify-challenge body as sent: `response` and `trust_device` only when present. */
 type VerifyV2Body = { challenge_id: string; method: TwoFactorMethod; response?: string; trust_device?: true };
+
+/** The enrolment confirm body as sent: the flags only when asked for. */
+type EnrollmentConfirmBody = TwoFactorConfirmRequest & { complete_login?: true; trust_device?: true };
 
 /** POST /v2/auth/2fa/push/status as the server answers it (`expires_in_seconds` is omitted at 0). */
 type PushStatusAnswer = { status: 'pending' | 'approved'; expires_in_seconds?: number };
@@ -204,12 +208,15 @@ export class TwoFactorApiClient {
   /**
    * Confirm 2FA setup on the sign-in itself; `verify` with the next authenticator code then finishes it
    * POST /auth/2fa/setup/confirm
+   *
+   * With `complete_login` this code finishes the sign-in too, so the call goes with credentials, as
+   * `verify` does. An answer without `login_completed` leaves the sign-in to `verify`.
    */
-  confirmEnrollment(tfaToken: string, payload: TwoFactorConfirmRequest): Promise<TwoFactorConfirmResponse> {
-    return this.axiosClient.post<TwoFactorConfirmResponse, TwoFactorConfirmRequest>(
+  confirmEnrollment(tfaToken: string, payload: EnrollmentConfirmBody): Promise<TwoFactorEnrollmentConfirmResponse> {
+    return this.axiosClient.post<TwoFactorEnrollmentConfirmResponse, EnrollmentConfirmBody>(
       PassflowEndpointPaths.twoFactorEnrollmentConfirm,
       payload,
-      withOwnBearer(tfaToken),
+      { ...(payload.complete_login ? { withCredentials: true } : {}), ...withOwnBearer(tfaToken) },
     );
   }
 

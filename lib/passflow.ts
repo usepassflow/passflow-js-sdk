@@ -56,6 +56,8 @@ import {
   type TwoFactorCompletionOptions,
   type TwoFactorConfirmResponse,
   type TwoFactorDisableResponse,
+  type TwoFactorEnrollmentConfirmOptions,
+  type TwoFactorEnrollmentConfirmResponse,
   type TwoFactorEnrollmentResponse,
   type TwoFactorMethod,
   type TwoFactorRecoveryResponse,
@@ -3192,7 +3194,8 @@ export class Passflow {
    *
    * @returns The server's answer. Its `enrollment`: `verify`: ask for a code. `email_link`:
    * `sendTwoFactorSetupLink`, then the user signs in again after enrolling. `direct`:
-   * `beginTwoFactorEnrollment`, `confirmTwoFactorEnrollment`, then `verifyTwoFactor`.
+   * `beginTwoFactorEnrollment`, then `confirmTwoFactorEnrollment` with `completeLogin`, and
+   * `verifyTwoFactor` only when the answer has no `login_completed`.
    * `unavailable`: tell the user to contact the administrator. With a TOTP enrolment it also
    * carries `totp_digits` (6 or 8) and `totp_period`; `verifyTwoFactor` then expects that many digits.
    * @throws {PassflowError} A 401 means the sign-in is over: sign in again.
@@ -3237,13 +3240,49 @@ export class Passflow {
    * Confirm 2FA setup on the pending sign-in. The sign-in stays pending: show the recovery codes,
    * then `verifyTwoFactor` with the next authenticator code finishes it.
    *
+   * With `completeLogin: true` the same code finishes the sign-in too. The answer then has
+   * `login_completed: true` and what `verifyTwoFactor` answers. The SDK does not follow
+   * `redirect_url` or `form_post`: do it once the user has saved the codes. Without
+   * `login_completed` (an older server, for example) the sign-in is still pending.
+   *
+   * Show the codes in `beforeSignIn`: no `SignIn` is sent until it settles. Without it `SignIn` comes
+   * before this promise resolves, and a page that leaves its sign-in screen on `SignIn` would lose
+   * the codes.
+   *
+   * With cookie delivery the session is stored before `beforeSignIn`, because the cookies are set with
+   * the answer: `isAuthenticated()` is true during it, and only `TwoFactorVerified` and `SignIn` wait.
+   * In every other mode nothing is stored and `isAuthenticated()` stays false until it settles.
+   *
    * @param code - TOTP code from the authenticator app
-   * @returns Promise with the recovery codes the user must save
-   * @throws {PassflowError} 401 `error.api.request.2fa_code.invalid` on a wrong code
+   * @param options - `completeLogin: true` asks the server to finish the sign-in with this code. Only
+   *   together with it: `beforeSignIn`, awaited with the recovery codes before `SignIn` is sent,
+   *   and `trustDevice: true`, which asks the server to trust this device
+   * @returns Promise with the recovery codes the user must save. With `completeLogin` they are an
+   *   empty array when the server sent none; `enabled` can then be `false`
+   * @throws {PassflowError} 401 `error.api.request.2fa_code.invalid` on a wrong code. An error from
+   *   `beforeSignIn` is thrown as it is. With cookie delivery the session then stays, and `logOut()` ends
+   *   it. In every other mode nothing is stored, but the session on the server does not end
+   *
+   * @example
+   * ```typescript
+   * const confirmed = await passflow.confirmTwoFactorEnrollment(code, {
+   *   completeLogin: true,
+   *   beforeSignIn: async ({ recovery_codes }) => {
+   *     await showRecoveryCodes(recovery_codes); // resolves when the user has saved them
+   *   },
+   * });
+   * if (!confirmed.login_completed) {
+   *   await showRecoveryCodes(confirmed.recovery_codes ?? []);
+   *   await passflow.verifyTwoFactor(nextCode);
+   * }
+   * ```
    */
-  async confirmTwoFactorEnrollment(code: string): Promise<TwoFactorConfirmResponse> {
+  async confirmTwoFactorEnrollment(
+    code: string,
+    options?: TwoFactorEnrollmentConfirmOptions,
+  ): Promise<TwoFactorEnrollmentConfirmResponse> {
     try {
-      return await this.twoFactorService.confirmEnrollment(code);
+      return await this.twoFactorService.confirmEnrollment(code, options);
     } catch (error) {
       this.handleError(error, '2fa.setup.confirm', 'Confirm 2FA enrollment');
     }

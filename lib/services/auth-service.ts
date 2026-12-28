@@ -87,6 +87,9 @@ import { isValidEmail, isValidPhoneNumber, isValidUsername, sanitizeErrorMessage
 import { getDefaultLogger } from './logger';
 import { TokenCacheService } from './token-cache-service';
 
+/** Awaited before a finished sign-in is announced. `sessionStored`: whether its session is stored already. */
+type BeforeSignIn = (sessionStored: boolean) => void | Promise<void>;
+
 /** The trailing options argument of an `AuthAPI` call, left out entirely when there are none. */
 const optionArg = (options?: PassflowAuthOptions): [] | [PassflowAuthOptions] => (options ? [options] : []);
 
@@ -990,14 +993,16 @@ export class AuthService {
    * Finishes a PKCE sign-in whose code came from its second factor: redeems the
    * code with the first factor's verifier and applies the tokens. `TwoFactorService`
    * is the caller, and clears the pending state once this has succeeded.
+   * `beforeSignIn` is awaited after the code is redeemed: see `completeSecondFactor`.
    */
-  async completePkceSignIn(code: string): Promise<PassflowAuthorizationResponse> {
+  async completePkceSignIn(code: string, beforeSignIn?: BeforeSignIn): Promise<PassflowAuthorizationResponse> {
     const pending = this.readPendingPkce();
     if (!pending) {
       throw new Error(VERIFIER_GONE_MESSAGE);
     }
+    const scopes = pending.scopes ?? this.scopes;
     const tokens = await this.authApi.pkceExchange(code, pending.verifier);
-    await this.completeAuthResponse(tokens, pending.scopes ?? this.scopes);
+    await this.completeSecondFactor(tokens, scopes, beforeSignIn);
     return tokens;
   }
 
@@ -1005,13 +1010,57 @@ export class AuthService {
    * Applies tokens that were issued outside this service, honouring the delivery
    * mode: this is the one place they reach the BFF and browser storage, so no
    * caller saves them itself. An answer that carries no tokens is left alone.
+   * `beforeSignIn` is awaited whatever the answer carries: see `completeSecondFactor`.
    */
-  async applyTokens(tokens: Tokens): Promise<void> {
+  async applyTokens(tokens: Tokens, beforeSignIn?: BeforeSignIn): Promise<void> {
     const response = tokens as PassflowAuthorizationResponse;
+    // Read before the wait: the pending record can expire during it.
+    const scopes = response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes;
     if (!this.hostedSession && !response.access_token && !response.id_token && !response.token_delivery) {
+      await this.waitBeforeSignIn(response, false, beforeSignIn);
       return;
     }
-    await this.completeAuthResponse(response, response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes);
+    await this.completeSecondFactor(response, scopes, beforeSignIn);
+  }
+
+  /**
+   * Applies a second factor's answer and awaits `beforeSignIn`. With cookie delivery the session is stored
+   * first, because the cookies are set with the answer: a page left during the wait stays signed in. In
+   * every other mode nothing is stored until `beforeSignIn` settles.
+   */
+  private async completeSecondFactor(
+    response: PassflowAuthorizationResponse,
+    scopes: string[],
+    beforeSignIn?: BeforeSignIn,
+  ): Promise<void> {
+    if (this.deliversByCookie(response)) {
+      await this.completeAuthResponse(response, scopes);
+      await this.waitBeforeSignIn(response, true, beforeSignIn);
+    } else {
+      await this.waitBeforeSignIn(response, false, beforeSignIn);
+      await this.completeAuthResponse(response, scopes);
+    }
+  }
+
+  /**
+   * Awaits `beforeSignIn` and takes the seconds it took off `expires_in`, which counts from the server's answer.
+   * Rejects when a sign-out or another sign-in came during the wait.
+   */
+  private async waitBeforeSignIn(
+    response: PassflowAuthorizationResponse,
+    sessionStored: boolean,
+    beforeSignIn?: BeforeSignIn,
+  ): Promise<void> {
+    if (!beforeSignIn) return;
+    const startedAt = Date.now();
+    const { generation } = this.refresh;
+    await beforeSignIn(sessionStored);
+    if (this.refresh.generation !== generation) {
+      throw new Error('The session changed while the sign-in waited. Sign in again.');
+    }
+    if (typeof response.expires_in === 'number') {
+      response.expires_in = Math.max(0, response.expires_in - Math.floor((Date.now() - startedAt) / 1000));
+    }
   }
 
   /**

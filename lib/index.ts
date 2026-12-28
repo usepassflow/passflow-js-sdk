@@ -27,6 +27,8 @@ export type {
   TwoFactorDisableRequest,
   TwoFactorDisableResponse,
   TwoFactorEnrollment,
+  TwoFactorEnrollmentConfirmOptions,
+  TwoFactorEnrollmentConfirmResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorErrorCode,
   TwoFactorPolicy,

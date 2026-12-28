@@ -115,8 +115,14 @@ The callbacks of `session()` never run.
 
 **Second factor.** The step token stays in memory. Another `Passflow` instance on the page can finish
 the step, and a reload loses it: the user signs in again. Complete the step with `verifyTwoFactor`,
-`useTwoFactorRecoveryCode` or `twoFactor.verifyV2`. Do not call `twoFactor.verify()` or
+`useTwoFactorRecoveryCode`, `twoFactor.verifyV2` or, for a user who enrols at this sign-in,
+`confirmTwoFactorEnrollment` with `completeLogin: true`. Do not call `twoFactor.verify()` or
 `twoFactor.useRecoveryCode()` directly: they send no `SignIn` and enrol no device key.
+`twoFactor.confirmEnrollment()` with `completeLogin` does both.
+
+With `completeLogin`, show the recovery codes in `beforeSignIn`: the session is read and `SignIn` is sent only
+after it settles. The session cookie is already set by then, so a reload during it is signed in and the codes
+are gone from the page. Do not call `hostedSession.refresh()` until it settles: that shows the user as signed in.
 
 **Invitations.** `joinInvitation` answers `{ tenant_id }` and does not read the session. A join that also
 proves the user's email ends the session on the server; the next request then turns the state `signed-out`.

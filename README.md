@@ -2,10 +2,25 @@
 
 ## Changelog
 
+### Version 0.60.0
+
+- Added: `confirmTwoFactorEnrollment(code, { completeLogin: true })` also finishes the sign-in, so the user
+  enters one authenticator code, not two. The answer then has `login_completed: true` and what
+  `verifyTwoFactor` answers. Older servers ignore the option: `login_completed` is absent, and
+  `verifyTwoFactor` with the next code finishes the sign-in as before.
+  - `beforeSignIn` runs with the recovery codes before `SignIn` is sent, so a page that leaves its sign-in
+    screen on `SignIn` can show them. The session is stored after it. In a cookie-delivery app it is stored
+    before it, so the app keeps its session state when the user leaves the recovery codes.
+  - `trustDevice: true` asks the server to trust the device.
+  - Without `completeLogin` nothing changes. `twoFactor.confirmEnrollment()` takes the same options.
+  - See [Two-factor sign-in and first-time enrolment](#two-factor-sign-in-and-first-time-enrolment).
+- Added: the types `TwoFactorEnrollmentConfirmOptions` and `TwoFactorEnrollmentConfirmResponse`.
+
 ### Version 0.59.6
 
 - Fixed: a BFF tab whose session ended stays signed out until a sign-in or a reload, as in cookie mode:
-  `isAuthenticated()` is false, `getTokens()` gives nothing and SDK calls reject.
+  `isAuthenticated()` is false, `getTokens()` gives nothing, `restoreSession()` resolves `false` and SDK
+  calls reject.
 - Fixed: `logOut()` and `reset()` in a BFF tab without `refreshUrl` whose user is no longer the stored one end
   only that tab.
 - Fixed: a tab where nobody signed in emits no `SignOut`.
@@ -1718,8 +1733,17 @@ switch (enrollment) {
     break;
   case "direct": { // no factor, no validated email: enrol on this sign-in
     const setup = await passflow.beginTwoFactorEnrollment(); // setup.secret, setup.qr_code (base64 PNG)
-    const { recovery_codes } = await passflow.confirmTwoFactorEnrollment(code); // show these once
-    await passflow.verifyTwoFactor(nextCode); // the next authenticator code finishes the sign-in
+    const confirmed = await passflow.confirmTwoFactorEnrollment(code, {
+      completeLogin: true, // the same code finishes the sign-in
+      beforeSignIn: async ({ recovery_codes }) => {
+        await showRecoveryCodes(recovery_codes); // resolves when the user has saved them
+      },
+    });
+    // No login_completed (an older server): show the codes, then the next authenticator code finishes it
+    if (!confirmed.login_completed) await showRecoveryCodes(confirmed.recovery_codes ?? []);
+    const answer = confirmed.login_completed ? confirmed : await passflow.verifyTwoFactor(nextCode);
+    if (answer.form_post) submitForm(answer.form_post);
+    else if (answer.redirect_url) window.location.assign(answer.redirect_url);
     break;
   }
   case "unavailable": // no way to enrol here: tell the user to contact the administrator
@@ -1727,6 +1751,45 @@ switch (enrollment) {
 }
 ```
 
+- **One code to enrol and sign in.** With `completeLogin: true`, `confirmTwoFactorEnrollment` works in this
+  order: `TwoFactorEnabled` with the codes, `beforeSignIn`, the session is stored, `TwoFactorVerified`,
+  `SignIn`, then the promise resolves. Only in a cookie-delivery app the session is stored before `beforeSignIn`.
+  - **With `beforeSignIn`**, nothing is stored and `isAuthenticated()` stays false until it settles, so a page
+    that swaps its sign-in screen on `SignIn` keeps showing the codes. It is not called when there are no codes
+    or the sign-in is still pending. If it throws or rejects, the call rejects with that error, an `Error` event
+    with operation `2fa.setup.confirm` is sent and nothing is stored.
+  - **In a cookie-delivery app** the server sets the cookies with its answer, so the session is stored before
+    `beforeSignIn`, and only `TwoFactorVerified` and `SignIn` wait for it. `isAuthenticated()` is already true
+    while the codes show, also in a tab opened meanwhile: leave the sign-in screen on `SignIn`, not by
+    `isAuthenticated()`. When the callback rejects, the call rejects as above and the user stays signed in
+    without a `SignIn` event; `logOut()` ends the session.
+  - **Rejecting does not end the session on the server.** On the hosted login page the session cookie is already
+    set.
+  - **A sign-out in the same tab during the wait** makes the call reject, and the user stays signed out. So does
+    another sign-in, whose session then stays, but only one that has completed. In a cookie-delivery app a sign-out
+    in another tab does it too. A sign-out is not noticed, and the sign-in goes on, on the hosted login page and,
+    without cookie delivery, in a tab whose earlier session had already ended in any way since the page was loaded
+    (a sign-out here or in another tab, or an expired session). Do not resolve `beforeSignIn` after you sign the
+    user out.
+  - **Do not show or hide the codes screen by `isTwoFactorVerificationRequired()`.** It turns false 5 minutes
+    after the password step, also while `beforeSignIn` waits, and it stays true after a rejection although that
+    sign-in is over.
+  - **Without it**, `SignIn` comes before the promise resolves. Such a page would lose the codes, so it must
+    keep its sign-in screen until the user has saved them.
+  - **If the wait is longer than the access token lives**, the `expiredSession` callback of `session()` runs after
+    `SignIn`, although the user is signed in: `isAuthenticated()` is true and `getTokensWithRefresh()` refreshes.
+  - **If the page is closed or reloaded while the SDK waits**, the user signs in again with the authenticator.
+    In a cookie-delivery app and on the hosted login page (`hostedSession: true`) the user is signed in after the
+    reload, and the codes are gone from the page.
+  - **Redirects.** The SDK follows neither `redirect_url` nor `form_post`: follow it after the codes are saved.
+    It can expire within minutes.
+  - `login_completed` says that the sign-in is over, not that the user is signed in: `redirect_url` can ask for
+    a new sign-in. `enabled` can be `false` with it; then there is no authenticator and there are no codes.
+  - If finishing fails after the server ended the sign-in, the call rejects and the user signs in again with
+    the authenticator. The rejection carries no codes: they were in `TwoFactorEnabled`, and in `beforeSignIn`
+    if it ran. When the server itself answers with the error, neither ran and no codes were shown: the user makes
+    new ones after signing in.
+  - Older servers ignore the option: `login_completed` is absent and the sign-in is still pending.
 - **Trusted devices.** `device_trust_available` on the enrolment and on a v2 challenge says whether
   to offer "trust this device" (`trust_device`) on this sign-in. Older servers leave it out: absent
   means unknown, so hide the option only when it is `false`.

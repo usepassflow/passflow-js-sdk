@@ -2,20 +2,27 @@
 
 Authored 2026-10-28 by `/dev:release` in autonomous mode. No interview was run; every
 line below is what detection could read out of the repo, and anything it could not read
-is marked `unknown` with what would settle it.
+is marked `unknown` with what would settle it. Checked again on 2026-12-29 against
+`.github/workflows/publish.yml`, `.github/workflows/node.js.yml`, `package.json` and
+`CONTRIBUTING.md`.
 
 ## Authority
 
 - `.github/workflows/publish.yml` — owns publishing. It is the ONLY publisher; nothing
   publishes from a developer machine.
-- `.github/workflows/node.js.yml` — owns the pre-merge gate (lint, test, build) on
-  pushes to `main` and on PRs into it.
-- `package.json` — owns the version, the entry points and the published file set.
-- `CLAUDE.md` — says nothing about releasing. Checked; it is not an authority here.
+- `.github/workflows/node.js.yml` — owns the pre-merge gate on pushes to `main`, on PRs
+  into it and on manual dispatch: frozen install, `pnpm lint`, `pnpm corpus:check`,
+  `pnpm test`, `pnpm build` and `pnpm check:types-consumer --skip-build`, on Node 22.x,
+  24.x and 26.x.
+- `package.json` — owns the version, the entry points, the published file set, and the
+  pnpm version (`packageManager`, read by `pnpm/action-setup` in both workflows).
+- `CONTRIBUTING.md` — owns the tooling and the dependency age policy
+  (`pnpm-workspace.yaml`'s `minimumReleaseAge`, which every install re-checks, the
+  publish job's included). It says nothing about releasing.
+- `CLAUDE.md` — has no release procedure. It is not an authority here.
 
-There is no RELEASE.md, no CONTRIBUTING.md, and no release tooling (no changesets, no
-release-please, no semantic-release, no standard-version). The CI workflow is the whole
-of the machinery.
+There is no RELEASE.md and no release tooling (no changesets, no release-please, no
+semantic-release, no standard-version). The CI workflow is the whole of the machinery.
 
 ## Artifacts
 
@@ -26,16 +33,24 @@ workflow concluded success, and the registry serves the version.
 
 ## Stages
 
-`none`. One publish job on one trigger, straight to the public registry. There is no
-prerelease channel, no dist-tag other than `latest`, and no environment gating in either
-workflow.
+One publish job on one trigger, straight to the public registry, with two channels
+chosen by the version in `package.json` ("Pick the dist-tag"):
+
+- `X.Y.Z` goes out under the dist-tag `latest`.
+- `X.Y.Z-rc.N` is a release candidate: it goes out under the dist-tag `rc`, so
+  `npm install @passflow/core` never resolves to it, and its GitHub release is marked
+  as a prerelease.
+- Any other version fails the run before the tests run, and nothing is published.
+
+There is no environment gating in either workflow.
 
 ## Dependencies
 
-1. **Lockfile in sync** — `pnpm install --frozen-lockfile` proves it. Note that
-   `publish.yml` itself runs a bare `pnpm install`, which will happily resolve a
-   drifted lockfile rather than fail; the frozen check therefore has to happen in
-   preflight, not in CI.
+1. **Lockfile in sync** — `pnpm install --frozen-lockfile` proves it, and both workflows
+   run exactly that, so a drifted lockfile fails CI and the publish job. The same install
+   re-checks every locked version against the 3-day `minimumReleaseAge` (see
+   `CONTRIBUTING.md`): a lockfile holding a version younger than that fails the publish
+   too.
 2. **Internal lockstep** — none. Single package, no workspace, no
    `optionalDependencies`, no platform packages.
 3. **External prerequisites** — none blocking. `passflow-react-sdk` consumes this
@@ -44,11 +59,15 @@ workflow.
 
 ## CI/CD
 
-`publish.yml`, triggered on `push` of a tag matching `v*`. Two jobs: `publish`
-installs, runs `pnpm test`, builds, runs `pnpm check:types-consumer --skip-build` (the packed tarball must type-check under node16, nodenext, bundler and CJS), then `npm publish --provenance --access public`
-with `id-token: write` and `NODE_AUTH_TOKEN: ''` — the empty token is deliberate; auth
-is OIDC trusted publishing, so no npm secret exists and a local npm login is
-irrelevant. `release-page` then `needs: publish` and creates the GitHub release.
+`publish.yml`, triggered on `push` of a tag matching `v*`, on GitHub-hosted
+`ubuntu-24.04-arm` runners with Node 24.x. Two jobs: `publish` runs
+`pnpm install --frozen-lockfile`, checks the tag against the version, picks the dist-tag,
+runs `pnpm test`, `pnpm build` and `pnpm check:types-consumer --skip-build` (the packed
+tarball must type-check under node16, nodenext, bundler and CJS), then
+`npm publish --provenance --access public --tag <dist-tag>` with `id-token: write` and
+`NODE_AUTH_TOKEN: ''` — the empty token is deliberate; auth is OIDC trusted publishing,
+so no npm secret exists and a local npm login is irrelevant. `release-page` then
+`needs: publish` and creates the GitHub release (a prerelease for an `rc` version).
 
 The split is on purpose and should survive a tidy-up: it keeps `contents: write` out
 of the job that runs `pnpm install`, `pnpm test` and `pnpm build`, i.e. third-party
@@ -75,12 +94,15 @@ re-run does not fail on "release already exists". A release created with
 that event.
 
 There are no `if:` conditions, no `continue-on-error`, and no guard job that can
-decide "nothing to publish", so a skipped job is not a shape this project produces.
+decide "nothing to publish", so a skipped job is not a shape this project produces. A
+version that is neither `X.Y.Z` nor `X.Y.Z-rc.N` fails the run; it is not skipped.
 
-**Known drift from the sibling repo**, deliberately not reconciled during a release:
-`actions/checkout@v4` vs react-sdk's `@v7`, Node 24 vs 22, and `pnpm install` vs
-`--frozen-lockfile`. The last one matters most — without the flag the resolved
-dependency set can drift at publish time.
+Every action is pinned by commit SHA (`actions/checkout` v7.0.1, `pnpm/action-setup`
+v6.1.1, `actions/setup-node` v7.1.0).
+
+**Known drift from the sibling repo**, deliberately not reconciled during a release: the
+publish job runs Node 24.x, `passflow-react-sdk`'s runs 22.x. The checkout pin and the
+frozen install now match.
 
 ## Deploy monitoring
 
@@ -94,7 +116,8 @@ endpoint. There is nothing to watch after the registry serves the version.
 - `https://registry.npmjs.org/@passflow/core/X.Y.Z` returns 200. Query the registry
   directly rather than through `npm view`: npm's local metadata cache served a stale
   `0.14.1` for several minutes after 0.15.0 published.
-- `dist-tags.latest` has moved to the new version. Observed propagation for 0.15.0 was
+- The version's dist-tag has moved to it: `dist-tags.latest`, or `dist-tags.rc` for a
+  release candidate (then `latest` must not move). Observed propagation for 0.15.0 was
   roughly nine minutes between the workflow reporting success and the single-version
   endpoint answering 200, with `latest` flipping after that. An early 404 is lag, not
   failure; poll.
@@ -127,4 +150,4 @@ irreversible step as it happens rather than pausing for it.
   per-session scratch stays out of history and the durable notes do not.
 - `Decisions` is `unknown`, as above.
 
-verified: 2026-10-28 @ c7b698d
+verified: 2026-12-29 @ 713c583

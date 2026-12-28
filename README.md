@@ -1763,6 +1763,11 @@ switch (enrollment) {
     while the codes show, also in a tab opened meanwhile: leave the sign-in screen on `SignIn`, not by
     `isAuthenticated()`. When the callback rejects, the call rejects as above and the user stays signed in
     without a `SignIn` event; `logOut()` ends the session.
+  - **When a cookie-delivery app cannot store the session**, `beforeSignIn` does not run: storing comes first,
+    so when it fails (the answer set no cookies, for example) the call rejects at once, with an `Error` event
+    with operation `2fa.setup.confirm`, and neither `TwoFactorVerified` nor `SignIn` is sent. The recovery codes
+    are then only in the `TwoFactorEnabled` event, which comes before the session is stored: subscribe to it
+    before the call if the page must show the codes in that case too.
   - **Rejecting does not end the session on the server.** On the hosted login page the session cookie is already
     set.
   - **A sign-out in the same tab during the wait** makes the call reject, and the user stays signed out. So does

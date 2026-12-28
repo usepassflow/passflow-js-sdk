@@ -1,5 +1,6 @@
 /**
- * A 401 in cookie or BFF mode: one refresh, then the call once more.
+ * A 401 in cookie or BFF mode: one refresh, then the call once more. A 429 in every mode: a wait, then
+ * the call once more.
  *
  * Real AxiosClient over a real StorageManager; only the HTTP adapter is stubbed. In the first
  * block the refresh handler stands in for the refresh controller; the second runs a real `Passflow`.
@@ -45,10 +46,10 @@ const ok = (config: InternalAxiosRequestConfig): AxiosResponse => ({
   config,
 });
 
-const unauthorized = (config: InternalAxiosRequestConfig): Promise<AxiosResponse> =>
+const unauthorized = (config: InternalAxiosRequestConfig, id?: string): Promise<AxiosResponse> =>
   Promise.reject(
     new AxiosError('Request failed with status code 401', 'ERR_BAD_REQUEST', config, null, {
-      data: {},
+      data: id ? { error: { id, message: 'Unauthorized', status: 401 } } : {},
       status: 401,
       statusText: '401',
       headers: {},
@@ -63,6 +64,20 @@ const unauthorizedTimes = (count: number): Adapter => {
     seen += 1;
     return seen <= count ? unauthorized(config) : Promise.resolve(ok(config));
   };
+};
+
+/** The server asks to wait 0 s; `duringWait` runs before the client's own wait is over. */
+const rateLimited = (config: InternalAxiosRequestConfig, duringWait: () => void = () => undefined): Promise<AxiosResponse> => {
+  setTimeout(duringWait, 0);
+  return Promise.reject(
+    new AxiosError('Request failed with status code 429', 'ERR_BAD_REQUEST', config, null, {
+      data: {},
+      status: 429,
+      statusText: '429',
+      headers: { 'retry-after': '0' },
+      config,
+    }),
+  );
 };
 
 const idToken = (sub = 'user-1') => jwt({ sub, exp: 4_102_444_800, iat: 1_700_000_000, jti: 'id-1', type: 'id' });
@@ -168,6 +183,92 @@ describe('AxiosClient: a 401 in cookie or BFF mode', () => {
       });
     },
   );
+
+  describe.each([TokenDeliveryMode.JsonBody, TokenDeliveryMode.Cookie, TokenDeliveryMode.BFF])(
+    '%s mode, a call answered 429: check the signed-in user before repeating a call',
+    (mode) => {
+      const signInAs = (sub: string): void => {
+        const claims = { sub, exp: 4_102_444_800, iat: 1_700_000_000 };
+        const tokens = {
+          access_token: jwt({ ...claims, jti: `access-${sub}`, type: 'access' }),
+          refresh_token: jwt({ ...claims, jti: `refresh-${sub}`, type: 'refresh' }),
+          id_token: idToken(sub),
+        };
+        storage.saveTokens(tokens, mode, { replace: true });
+        sessionUser = sub;
+      };
+
+      /** Answers in order, then 200. */
+      const clientAnswering = (...answers: Adapter[]): AxiosClient => {
+        signInAs('user-1');
+        handler.mockImplementation(() => Promise.resolve(storage.getTokens()));
+        return clientIn(mode, (config) => answers.shift()?.(config) ?? Promise.resolve(ok(config)));
+      };
+
+      test('the call is not repeated when the signed-in user changed during the wait', async () => {
+        const client = clientAnswering(
+          (config) => rateLimited(config, () => signInAs('user-2')),
+          (config) => unauthorized(config, 'error.token.blocked'),
+        );
+
+        const outcome = await client.get('/user/me').catch((error: unknown) => error);
+
+        expect(tokensSubject(storage.getTokens())).toBe('user-2');
+        expect({ sent: sent.length, refreshes: handler.mock.calls.length, outcome }).toMatchObject({
+          sent: 1,
+          refreshes: 0,
+          outcome: { response: { status: 429 } },
+        });
+      });
+
+      test('the call is repeated when the signed-in user is the same', async () => {
+        const client = clientAnswering((config) => rateLimited(config));
+
+        await expect(client.get('/user/me')).resolves.toEqual({ ok: true });
+
+        expect(sent).toHaveLength(2);
+        expect(handler).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  describe('hosted session, a call answered 429: check the signed-in user before repeating a call', () => {
+    /** The hosted login page stores no token: only the session names its user. */
+    const hostedClient = (duringWait: (signInAs: (sub: string) => void) => void): AxiosClient => {
+      let sub = 'user-1';
+      let seen = 0;
+      storage = new StorageManager({ storage: memoryStorage(), appId: 'app' });
+      const client = new AxiosClient({ url: 'https://api.example.com', appId: 'app', platform: createMockPlatform() }, storage);
+      client.setHostedSession({ onUnauthorized: vi.fn(), sessionSub: () => sub });
+      (client as unknown as { instance: { defaults: { adapter: Adapter } } }).instance.defaults.adapter = (config) => {
+        sent.push(config);
+        seen += 1;
+        if (seen > 1) return Promise.resolve(ok(config));
+        return rateLimited(config, () =>
+          duringWait((next) => {
+            sub = next;
+          }),
+        );
+      };
+      return client;
+    };
+
+    test('the call is repeated when the signed-in user is the same', async () => {
+      const client = hostedClient(() => undefined);
+
+      await expect(client.get('/user/me')).resolves.toEqual({ ok: true });
+
+      expect(sent).toHaveLength(2);
+    });
+
+    test('the call is not repeated when the signed-in user changed during the wait', async () => {
+      const client = hostedClient((signInAs) => signInAs('user-2'));
+
+      const outcome = await client.get('/user/me').catch((error: unknown) => error);
+
+      expect({ sent: sent.length, outcome }).toMatchObject({ sent: 1, outcome: { response: { status: 429 } } });
+    });
+  });
 
   test('a failed refresh: the call fails with the 401 and the session is invalid', async () => {
     handler.mockRejectedValue(new Error('refresh failed'));
@@ -513,6 +614,15 @@ describe('Passflow in BFF mode', () => {
       };
     };
 
+    /** The keys that hold an access or refresh token. */
+    const accessOrRefreshKeys = (entries: string[][]) =>
+      entries
+        .filter(
+          ([key = '', value = '']) =>
+            /(^|_)(access|refresh)$/.test(key) || value.includes(accessToken) || value.includes(refreshToken),
+        )
+        .map(([key]) => key);
+
     test('sign in, sign out and sign in again on the same page', async () => {
       const page = openPage();
       await page.signIn();
@@ -526,13 +636,36 @@ describe('Passflow in BFF mode', () => {
       expect({
         callbacks: page.fetchedFrom(CALLBACK_URL),
         storedMode: page.storedMode(),
-        accessOrRefreshKeys: entries
-          .filter(
-            ([key = '', value = '']) =>
-              /(^|_)(access|refresh)$/.test(key) || value.includes(accessToken) || value.includes(refreshToken),
-          )
-          .map(([key]) => key),
+        accessOrRefreshKeys: accessOrRefreshKeys(entries),
       }).toEqual({ callbacks: 2, storedMode: TokenDeliveryMode.BFF, accessOrRefreshKeys: [] });
+    });
+
+    describe('BFF mode: setTokens() sets the delivery mode', () => {
+      const allTokens = { access_token: accessToken, refresh_token: refreshToken, id_token: idToken() };
+      const storedAfter = (page: ReturnType<typeof openPage>) => ({
+        idTokenStored: page.entries().some(([, value]) => value === idToken()),
+        storedMode: page.storedMode(),
+        accessOrRefreshKeys: accessOrRefreshKeys(page.entries()),
+      });
+      const onlyIdToken = { idTokenStored: true, storedMode: TokenDeliveryMode.BFF, accessOrRefreshKeys: [] };
+
+      test('after a sign-in and a sign-out on the same page: only the ID token is stored', async () => {
+        const page = openPage();
+        await page.signIn();
+        await page.instance.logOut();
+
+        page.instance.setTokens(allTokens);
+
+        expect(storedAfter(page)).toEqual(onlyIdToken);
+      });
+
+      test('on a page opened with nothing stored: only the ID token is stored', () => {
+        const page = openPage();
+
+        page.instance.setTokens(allTokens);
+
+        expect(storedAfter(page)).toEqual(onlyIdToken);
+      });
     });
 
     test('a page opened with no ID token stored: the ID token is read and a call answered 401 is repeated', async () => {

@@ -296,6 +296,7 @@ const SESSION_REFUSED_IDS: readonly string[] = [
   UpgradeErrorIds.grantPredatesCredentialReset,
   UpgradeErrorIds.userNotFound,
   'error.api.user.blocked',
+  'error.device.is.detached',
 ];
 
 /** Config key marking a request already refreshed for after a 401. Never sent on the wire. */
@@ -529,7 +530,7 @@ export class AxiosClient {
         return axiosConfig;
       }
 
-      // Checked before the call is repeated after a 401, in every mode.
+      // Checked before the call is repeated after a 401 or a 429, in every mode.
       markSentBy(axiosConfig, this.sessionUser?.());
 
       // Cookie mode handling. The stored mode, not the one this client loaded when it was built:
@@ -773,7 +774,7 @@ export class AxiosClient {
 
   /**
    * Installs the reader of this tab's signed-in user (`sub`). It is recorded on every call on the session
-   * and checked before the call is repeated after a 401.
+   * and checked before the call is repeated after a 401 or a 429.
    */
   setSessionUser(user: () => string | undefined): void {
     this.sessionUser = user;
@@ -786,6 +787,7 @@ export class AxiosClient {
    */
   setHostedSession(session: Pick<HostedSessionCore, 'onUnauthorized' | 'sessionSub'>): void {
     this.hostedSession = session;
+    this.sessionUser = () => session.sessionSub();
   }
 
   /**
@@ -946,6 +948,8 @@ export class AxiosClient {
 
     // Wait for the calculated delay
     await new Promise((resolve) => setTimeout(resolve, delayMs));
+    // Check the signed-in user before repeating a call.
+    if (!this.isStillSender(config)) return Promise.reject(e);
 
     // Increment retry count and retry the request
     (config as AxiosRequestConfig & { _retryCount?: number })._retryCount = retryCount + 1;

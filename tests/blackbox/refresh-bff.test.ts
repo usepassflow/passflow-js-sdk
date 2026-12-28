@@ -9,11 +9,13 @@ import {
 } from '../../lib/index';
 import {
   BASE,
+  ends,
   errors,
   expectClearAtEnd,
   expectNoEnd,
   expectRefreshOrder,
   observe,
+  type PublicTab,
   pair,
   type World,
   world,
@@ -52,8 +54,10 @@ function bff(
   const w = world(() => 'hold', { mode, config: { tokenExchange } });
   const refreshes: FetchRecord[] = [];
   const logouts: FetchRecord[] = [];
+  const fetched: string[] = [];
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    fetched.push(url);
     return new Promise<Response>((resolve, reject) => {
       const call: FetchRecord = { url, init, at: w.now(), resolve, reject };
       if (url === BFF.refreshUrl) {
@@ -68,7 +72,7 @@ function bff(
       else reject(new Error('Unexpected BFF URL: ' + url));
     });
   });
-  return { w, refreshes, logouts };
+  return { w, refreshes, logouts, fetched };
 }
 
 function seedId(w: World) {
@@ -474,5 +478,67 @@ describe('BFF unreadable-token refresh through fetch only', () => {
     expect(a.sdk.getCachedTokens()?.id_token).not.toBe(foreign.id_token);
     expect([...w.shared.items.values()]).not.toContain(foreign.id_token);
     expect(a.of(PassflowEvent.Refresh).some((event) => event.tokens?.id_token === foreign.id_token)).toBe(false);
+  });
+
+  describe('a BFF tab ends when another user signed in', () => {
+    const endedOnce = [{ event: PassflowEvent.SessionExpired, payload: { reason: 'identity_changed', origin: 'this-tab' } }];
+    const endsOf = (tab: PublicTab) => ends(tab).map(({ event, payload }) => ({ event, payload }));
+
+    /** Tabs A and B of one user, then a sign-in in B. */
+    const signInInB = async (sub: string, mode: 'custom' | 'none' = 'custom') => {
+      const { w, logouts, fetched } = bff(() => response(200, {}), mode);
+      seedId(w);
+      const a = w.open('A');
+      const b = w.open('B');
+      await w.ready();
+      fetched.length = 0;
+      const next = pair(1_900_000_010, { sub, sid: 'next-session', expired: false });
+      b.sdk.setTokens({ id_token: next.id_token, scopes: next.scopes });
+      await w.run();
+      return { w, a, b, next, logouts, fetched };
+    };
+
+    test("the other user's ID token is stored: the tab ends once, sends nothing and leaves it stored", async () => {
+      const { w, a, b, next, fetched } = await signInInB('other-user');
+      await w.run(60_000);
+
+      expect(endsOf(a)).toEqual(endedOnce);
+      expect(fetched).toEqual([]);
+      expectNoEnd(b);
+      expect((await w.stored())?.id_token).toBe(next.id_token);
+    });
+
+    test('logOut() in that tab calls no logoutUrl and leaves the stored ID token', async () => {
+      const { w, a, b, next, logouts } = await signInInB('other-user');
+
+      const logout = observe(a.sdk.logOut());
+      await w.run();
+
+      expect(logout.status).toBe('resolved');
+      expect(logouts).toEqual([]);
+      expectNoEnd(b);
+      expect((await w.stored())?.id_token).toBe(next.id_token);
+    });
+
+    test('without storage events the tab ends when it comes to the foreground', async () => {
+      const { w, a, next, fetched } = await signInInB('other-user', 'none');
+      expectNoEnd(a);
+
+      a.wake();
+      await w.run();
+
+      expect(endsOf(a)).toEqual(endedOnce);
+      expect(fetched).toEqual([]);
+      expect((await w.stored())?.id_token).toBe(next.id_token);
+    });
+
+    test('the same user signed in again: no tab ends', async () => {
+      const { w, a, b, next } = await signInInB('qa-user');
+      a.wake();
+      await w.run(60_000);
+
+      expectNoEnd(a, b);
+      expect((await w.stored())?.id_token).toBe(next.id_token);
+    });
   });
 });

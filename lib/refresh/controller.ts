@@ -109,6 +109,8 @@ export interface RefreshTransport {
    * change of either after a blocked answer is the successor (§2.11). Absent: the stored id token.
    */
   opaqueMarker?(): string | undefined;
+  /** BFF mode, with or without a `refreshUrl`: it stores only the ID token. */
+  idTokenOnly?(): boolean;
 }
 
 /** The token cache the controller writes (TokenCacheService). The optional members are absent in test fakes. */
@@ -362,6 +364,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     storage,
     cache,
     identity,
+    idTokenOnly: () => transport.idTokenOnly?.() ?? false,
     schedule: (fn, ms) => clock.setTimeout(fn, ms),
     onStorageChange: (listener) => {
       storageListeners.add(listener);
@@ -609,11 +612,11 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
   };
 
   /**
-   * Cookie mode: another tab signed in as another user. The stored ID token and the cookies this tab
+   * Cookie and BFF mode: another tab signed in as another user. The stored ID token and the cookies this tab
    * shares are that user's, so this tab may end only itself.
    */
   const heldByAnotherUser = (): boolean => {
-    if (mode() !== 'cookie') return false;
+    if (mode() === 'json') return false;
     const mine = identity();
     const stored = tokensSubject(storage.getTokens());
     return mine !== undefined && stored !== undefined && stored !== mine;

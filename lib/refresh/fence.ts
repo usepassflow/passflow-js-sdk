@@ -153,6 +153,8 @@ export interface CredentialFenceDeps {
   };
   /** This tab's identity (per session generation). Without it the cached tokens' `sub` stands in. */
   identity?: () => string | undefined;
+  /** BFF mode stores only the ID token: alone it is a session, not an emptied storage. */
+  idTokenOnly?: () => boolean;
   /** A cancellable timer (the clock's setTimeout), for the emptied-storage wait. */
   schedule: (fn: () => void, ms: number) => () => void;
   /** Shared lineage memory. Default: a new one. */
@@ -318,9 +320,10 @@ export function createCredentialFence(deps: CredentialFenceDeps): CredentialFenc
     return current.sid !== ref.sid || lineage.isAfter(current, ref);
   };
 
-  // An access-only session: an access token stored, and no refresh token stored or cached.
+  // An access-only session: an access token stored, and no refresh token stored or cached. BFF mode
+  // stores only the ID token.
   const accessOnly = (stored: Tokens | undefined): boolean =>
-    !!stored?.access_token && !stored.refresh_token && !cache.getTokens()?.refresh_token;
+    !!stored && !stored.refresh_token && (stored.access_token ? !cache.getTokens()?.refresh_token : !!deps.idTokenOnly?.());
 
   const signedOutSince = (seq: number): boolean => {
     const sub = tabSubject();

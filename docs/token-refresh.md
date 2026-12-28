@@ -13,7 +13,7 @@ Every refresh in a `Passflow` instance goes through one refresh controller. Thes
 | `passflow.getTokensWithRefresh()` | `token-check` |
 | An SDK API call whose access token expires within 30 s (JSON mode) | `pre-request` |
 | An SDK API call answered 401 (cookie and BFF modes) | `pre-request` |
-| An SDK API call answered 401 with one of five ids (listed under "Cookie and BFF modes"), with a refresh token stored (JSON mode) | `pre-request` |
+| An SDK API call answered 401 with one of six ids (listed under "Cookie and BFF modes"), with a refresh token stored (JSON mode) | `pre-request` |
 | A `withAuth`, `attachAuth` or `createClient` request whose access cookie ends within 30 s (cookie mode) | `pre-request` |
 | The step-up (upgrade) commit | `upgrade` |
 | The scheduled retry, when no new caller asked | `retry` |
@@ -171,7 +171,7 @@ rejects because its pre-request refresh failed is reported once, with that call'
 | `error.token.blocked` | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`, `SessionExpired{refresh_failed, this-tab}` | `SessionExpired{refresh_failed, other-tab}` |
 | `error.token.blocked` without the refresh lock | `RefreshStart`, `Error{refresh, blocked, willRetry:false}`; later `Refresh{adopted}` (successor found) or `SessionExpired{successor_timeout, this-tab}` after 20 s | nothing |
 | `logOut()` / `reset()` here | `SignOut{this-tab, userId}` | `SignOut{other-tab, userId}` in every tab of that user |
-| Another user's tokens appear in storage | `SessionExpired{identity_changed, this-tab}`, then `SignIn{other-tab}` with the new user's tokens | (each tab that sees it does the same) |
+| Another user's tokens appear in storage | `SessionExpired{identity_changed, this-tab}`, then in JSON mode only `SignIn{other-tab}` with the new user's tokens | (each tab that sees it does the same) |
 | Shared storage emptied with no sign-out or end message within 2 s | `SignOut{other-tab}` | |
 
 Example: a two-tab, 2-attempt outage that then recovers, as tab A (holder) and tab B (waiting) see
@@ -238,7 +238,7 @@ or 403, and `PassflowError` defaults a missing status to 500.
 
 | # | Match (first wins) | Kind |
 |---|---|---|
-| 0 | id starting with `error.device.` (`deviceKey: true` only; see [device-key.md](device-key.md)), or id `error.token.access_ended` (any status) | **auth**, terminal |
+| 0 | id starting with `error.device.` (`error.device.is.detached` also without `deviceKey: true`; see [device-key.md](device-key.md)), or id `error.token.access_ended` (any status) | **auth**, terminal |
 | 1 | id `error.token.blocked` | **blocked** |
 | 2 | id in `REFRESH_AUTH_FAILURE_IDS`: `error.token.invalid.error`, `error.api.token.parse.error`, `error.api.user.blocked`, `error.2fa.required_by_app`, `error.validation.token.invalid.subject`, `error.not.found` (any status) | **auth** |
 | 3 | status 429 | **transient** |
@@ -379,7 +379,7 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    refresh token does end, after the same wait, when the stored one is removed.
 9. **Identity change.** If storage holds another user's tokens, a tab clears its cache, emits
    `SessionExpired{identity_changed}`, deletes nothing, then emits `SignIn{other-tab}` with the new
-   user's tokens. In cookie mode no `SignIn` follows (see "Cookie and BFF modes").
+   user's tokens. In cookie and BFF modes no `SignIn` follows (see "Cookie and BFF modes").
 10. **Revival.** An ended tab that sees a new session in storage (another `sid` or `sub`) caches it
     and emits `SignIn{other-tab}`. It never revives on the token that ended it.
 
@@ -445,9 +445,10 @@ check on the answer's id token `sub`.
   `false` with no request, and every SDK call on the session but `logOut()` rejects with 401
   `error.api.request.token.invalid` without being sent. So do `withAuth`, `attachAuth` and `createClient`
   requests (see [cookie-delivery.md](cookie-delivery.md)).
-- In cookie mode a tab that sees another user's ID token in storage, on a storage event or when it comes back
-  to the foreground, ends with `SessionExpired{identity_changed, this-tab}` and deletes nothing. `logOut()` and `reset()` in a tab
-  whose user is no longer the stored ID token's end only that tab: no request, no message, nothing deleted.
+- In cookie and BFF modes a tab that sees another user's ID token in storage, on a storage event or when it
+  comes back to the foreground, ends with `SessionExpired{identity_changed, this-tab}` and deletes nothing.
+  In cookie mode, and in BFF mode with `refreshUrl`, `logOut()` and `reset()` in a tab whose user is no longer
+  the stored ID token's end only that tab: no request, no message, nothing deleted.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
   401, a 2xx without a user or with another user than the stored ID token's (cookie mode), or a 2xx
   whose body has no truthy `authenticated` (a BFF's `statusUrl`). It then clears the token cache and emits `SessionExpired{token_invalid, this-tab}`. It
@@ -485,9 +486,12 @@ check on the answer's id token `sub`.
   The one refresh does not apply to `/auth/refresh`, logout, the sign-in calls
   under `/auth/`, the hosted session's calls, a call made with its own bearer, or a 401 that
   belongs to a step-up.
-- In JSON mode only a 401 with one of five ids starts a refresh: `error.token.blocked`,
-  `error.token.access_ended`, `error.grant.predates_credential_reset`, `error.api.user.blocked` or
-  `error.user.not_found`. The server no longer accepts the access token, although it has not expired.
+- In every mode the SDK checks the signed-in user before repeating a call, after a 429 too.
+- Request the `openid` scope: in cookie and BFF mode the SDK knows the signed-in user from the ID token.
+- In JSON mode only a 401 with one of six ids starts a refresh: `error.token.blocked`,
+  `error.token.access_ended`, `error.grant.predates_credential_reset`, `error.api.user.blocked`,
+  `error.user.not_found` or `error.device.is.detached`. The server no longer accepts the access token,
+  although it has not expired.
   The API client asks the controller for one refresh and sends the call once more with the new access
   token. Calls answered 401 while that refresh is pending share it. As in the other modes, the call is
   not repeated when the signed-in user changed. The calls excluded above are excluded here too. So is a
@@ -497,8 +501,8 @@ check on the answer's id token `sub`.
     lock (`refreshCoordination: 'none'` or the fallback) the tab first waits up to 20 s for a
     successor. The call waits too, and the session then ends with
     `SessionExpired{successor_timeout, this-tab}`.
-  - When the refresh is refused with `error.token.access_ended`, the session ends at once with
-    `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401.
+  - When the refresh is refused with `error.token.access_ended` or `error.device.is.detached`, the session
+    ends at once with `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401.
   - When the refresh is refused with `error.grant.predates_credential_reset`, `error.api.user.blocked` or
     `error.user.not_found`, the call rejects with its 401 at once. The retry schedule runs, and the
     session ends with `SessionExpired{refresh_failed, this-tab}` after `refreshStrikes` refusals, about 4
@@ -523,12 +527,17 @@ check on the answer's id token `sub`.
   request fails, `logOut()` rejects with one `Error`, no other tab is told, nothing local is cleared and
   no `SignOut` follows. Callers that waited for a refresh have rejected by then
   (`error.refresh.signed_out`), and a pending retry is dropped, so the next call refreshes at once.
-- BFF mode: a sign-in sets the delivery mode again and removes stored JSON-mode tokens.
+- BFF mode: a sign-in sets the delivery mode again and removes stored JSON-mode tokens. `setTokens()` sets
+  the delivery mode again too.
 - BFF mode (`tokenExchange.refreshUrl`) sends `POST refreshUrl` with `credentials: 'include'`. A
   non-OK answer becomes a `PassflowError` with the HTTP status and the body's `error.id` (or
   `error.http.<status>`), and is classified like any other answer. BFF without a `refreshUrl`
-  refreshes in JSON mode, as before. An upgrade commit is refused in BFF mode before any request
-  and before `RefreshStart`. A step-up in BFF mode is a redirect sign-in with `acrValues` and
+  refreshes only a stored JSON token pair, in JSON mode. With an ID token stored and no stored pair, a
+  missing refresh token does not end the session, and a 401 on an SDK call starts no refresh request. When
+  the 401 stands, the call rejects with it and the stored session state is marked invalid. No
+  `SessionExpired` or `SignOut` follows, only `Error`. `isAuthenticated()` keeps its answer on the open page
+  and is `false` after the next page load, until a new sign-in. An upgrade commit is refused in BFF mode
+  before any request and before `RefreshStart`. A step-up in BFF mode is a redirect sign-in with `acrValues` and
   `maxAge`: see "Step-up in BFF mode" in `docs/pkce-sign-in.md`.
 - Blocked in fallback (no channel): the successor is a change of the stored id token or CSRF token
   after the send; failing that, one retry 1 s after the blocked answer.

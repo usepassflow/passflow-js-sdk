@@ -111,7 +111,7 @@ import {
   type PassflowSubscriber,
 } from './store';
 import { isTokenExpired, parseToken, sessionMembership, TokenType, type UserMembership } from './token';
-import { TokenDeliveryMode } from './token/delivery-manager';
+import { isOpaqueMode, TokenDeliveryMode } from './token/delivery-manager';
 import { verifyUrlTokens } from './token/verify';
 import type { ParsedTokens, SessionParams, Tokens } from './types';
 import {
@@ -440,9 +440,9 @@ export class Passflow {
           const cookieMode = this.getDeliveryMode() === TokenDeliveryMode.Cookie;
           if (cookieMode) await this.authService.ensureCookieAccess();
           // In an ended tab the cookies may be another user's. After a sign-out they are only when a user
-          // signed in since, and the stored mode tells: this tab's own one is no longer cookie.
+          // signed in since: then a cookie or BFF mode and an ID token are stored.
           const { ended, signedOut } = this.authService.refresh;
-          if (ended && (cookieMode || this.storageManager.getDeliveryMode() === TokenDeliveryMode.Cookie)) {
+          if (ended && (cookieMode || isOpaqueMode(this.storageManager.getDeliveryMode()))) {
             if (!signedOut || this.storageManager.getIdToken()) throw sessionEndedError();
           }
           if (cookieMode) return this.isAuthenticated() ? COOKIE_SESSION : undefined;

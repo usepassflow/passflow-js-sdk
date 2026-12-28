@@ -376,7 +376,8 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    waits up to 2 s for `session-ended` or `signed-out`, then ends with `SignOut{other-tab}`. A tab
    whose session has no refresh token does not wait: it ends as soon as its access token is gone
    from storage. A missing refresh token alone does not end such a session. A tab that holds a
-   refresh token does end, after the same wait, when the stored one is removed.
+   refresh token does end, after the same wait, when the stored one is removed. A tab where nobody was
+   signed in emits nothing.
 9. **Identity change.** If storage holds another user's tokens, a tab clears its cache, emits
    `SessionExpired{identity_changed}`, deletes nothing, then emits `SignIn{other-tab}` with the new
    user's tokens. In cookie and BFF modes no `SignIn` follows (see "Cookie and BFF modes").
@@ -440,14 +441,14 @@ check on the answer's id token `sub`.
   terminal failure, or the successor timeout): then the session is marked invalid, the local id
   token and CSRF token are cleared, and `SessionExpired` follows. In cookie mode a successor timeout
   leaves both stored, because it ends this tab only and the other tabs and a reload still use them.
-- In cookie mode a tab whose session ended stays signed out until it signs in or loads again:
+- In cookie and BFF modes a tab whose session ended stays signed out until it signs in or loads again:
   `isAuthenticated()` is false, `getTokens()` resolves `undefined`, `restoreSession()` resolves
   `false` with no request, and every SDK call on the session but `logOut()` rejects with 401
   `error.api.request.token.invalid` without being sent. So do `withAuth`, `attachAuth` and `createClient`
   requests (see [cookie-delivery.md](cookie-delivery.md)).
 - In cookie and BFF modes a tab that sees another user's ID token in storage, on a storage event or when it
   comes back to the foreground, ends with `SessionExpired{identity_changed, this-tab}` and deletes nothing.
-  In cookie mode, and in BFF mode with `refreshUrl`, `logOut()` and `reset()` in a tab whose user is no longer
+  In cookie and BFF modes, `logOut()` and `reset()` in a tab whose user is no longer
   the stored ID token's end only that tab: no request, no message, nothing deleted.
 - The session check (on page load, and `restoreSession()`) ends the session only on a definite answer: a
   401, a 2xx without a user or with another user than the stored ID token's (cookie mode), or a 2xx
@@ -488,6 +489,8 @@ check on the answer's id token `sub`.
   belongs to a step-up.
 - In every mode the SDK checks the signed-in user before repeating a call, after a 429 too.
 - Request the `openid` scope: in cookie and BFF mode the SDK knows the signed-in user from the ID token.
+  In BFF mode, without an ID token `isAuthenticated()` is `false`, and a sign-out in another tab may not be
+  noticed.
 - In JSON mode only a 401 with one of six ids starts a refresh: `error.token.blocked`,
   `error.token.access_ended`, `error.grant.predates_credential_reset`, `error.api.user.blocked`,
   `error.user.not_found` or `error.device.is.detached`. The server no longer accepts the access token,

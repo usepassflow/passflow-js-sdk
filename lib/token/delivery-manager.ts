@@ -22,6 +22,10 @@ export enum TokenDeliveryMode {
   BFF = 'bff',
 }
 
+/** Cookie and BFF mode: the page holds only the ID token. */
+export const isOpaqueMode = (mode: string | undefined): boolean =>
+  mode === TokenDeliveryMode.Cookie || mode === TokenDeliveryMode.BFF;
+
 export enum SessionState {
   Unknown = 'unknown', // Initial state, not yet determined
   Valid = 'valid', // Session is valid (cookie mode trust state)

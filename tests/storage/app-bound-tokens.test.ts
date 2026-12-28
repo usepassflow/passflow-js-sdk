@@ -128,6 +128,19 @@ describe('a new cookie or BFF session leaves no ID token of the previous one', (
 
       expect(storage.getItem(key as string)).toBe(otherApp);
     });
+
+    test(`${mode}: another app's JSON-mode tokens stay`, () => {
+      const storage = new FakeStorage();
+      const other = new StorageManager({ storage, appId: 'app-b' });
+      const tokens = tokensFor(['app-b']);
+      other.saveTokens(tokens);
+
+      new StorageManager({ storage, appId: 'app-a' }).saveTokens({ id_token: tokenFor(['app-a'], 'id') }, mode, {
+        replace: true,
+      });
+
+      expect(other.getTokens()).toEqual(tokens);
+    });
   }
 });
 

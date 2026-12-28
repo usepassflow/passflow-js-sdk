@@ -647,7 +647,8 @@ export class AuthService {
 
     // BFF mode overrides server-returned delivery mode
     if (this.tokenExchangeConfig?.enabled) {
-      // Don't change mode from BFF
+      // BFF mode: a sign-in sets the delivery mode again.
+      this.setBffModeIfConfigured();
     } else if ('token_delivery' in response && response.token_delivery) {
       // Detect and update delivery mode from server
       this.tokenDeliveryManager.setMode(response.token_delivery as TokenDeliveryMode);

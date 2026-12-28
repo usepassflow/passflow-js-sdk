@@ -179,14 +179,14 @@ export class StorageManager {
    * A token or scope list that `tokens` does not name stays stored, as a refresh answer needs. With
    * `replace` (a new session) it is removed instead, so nothing of the previous session is left
    * beside the new one: in JSON mode when the answer has an access token, in cookie/BFF mode the ID
-   * token, and in cookie mode the JSON tokens too. Another app's tokens always stay, and so do its
+   * token and the JSON tokens, but not the scopes. Another app's tokens always stay, and so do its
    * scopes when only its session is stored.
    */
   saveTokens(tokens: Tokens, deliveryMode?: TokenDeliveryMode, options?: { replace?: boolean }): void {
     const { id_token, access_token, refresh_token, scopes } = tokens;
 
     if (deliveryMode === TokenDeliveryMode.Cookie || deliveryMode === TokenDeliveryMode.BFF) {
-      if (options?.replace && deliveryMode === TokenDeliveryMode.Cookie) {
+      if (options?.replace) {
         // Before the ID token is saved: with a storage prefix and no app id both can have the same key.
         for (const type of [TokenType.access_token, TokenType.refresh_token, TokenType.id_token]) {
           this.removeOwnToken(this.getKeyForTokenType(type));

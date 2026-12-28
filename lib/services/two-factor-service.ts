@@ -8,6 +8,8 @@ import {
   TwoFactorCompletionOptions,
   TwoFactorConfirmResponse,
   TwoFactorDisableResponse,
+  TwoFactorEnrollmentConfirmOptions,
+  TwoFactorEnrollmentConfirmResponse,
   TwoFactorEnrollmentResponse,
   TwoFactorMethod,
   TwoFactorPushStatusResponse,
@@ -58,12 +60,15 @@ interface TwoFactorRequiredPayload {
 /**
  * Owns what a second factor's answer turns into: this service never stores tokens
  * or holds the PKCE verifier. `AuthService` implements it.
+ *
+ * `beforeStore` is awaited before anything is stored, forwarded or announced; when it rejects,
+ * nothing is.
  */
 export interface SignInCompleter {
   /** Redeems the code a second factor answered with on a PKCE sign-in, and applies the tokens. */
-  completePkceSignIn(code: string): Promise<Tokens>;
+  completePkceSignIn(code: string, beforeStore?: () => void | Promise<void>): Promise<Tokens>;
   /** Applies the tokens a second factor answered with directly. */
-  applyTokens(tokens: Tokens): Promise<void>;
+  applyTokens(tokens: Tokens, beforeStore?: () => void | Promise<void>): Promise<void>;
   hasPendingPkceSignIn(): boolean;
   forgetPkceSignIn(): void;
   /** Reports a finished sign-in: emits `SignIn` with these tokens, then runs the session check. */
@@ -237,12 +242,57 @@ export class TwoFactorService {
   /**
    * Confirm 2FA setup on the sign-in itself (`direct`). The sign-in stays pending:
    * show the recovery codes, then `verify` with the next authenticator code finishes it.
+   *
+   * With `completeLogin` the same code finishes the sign-in when the server answers
+   * `login_completed`. The order is `TwoFactorEnabled` with the recovery codes, `beforeSignIn`, the
+   * session stored, `TwoFactorVerified`, `SignIn`. Without `login_completed` it stays pending.
+   *
+   * @param options.completeLogin - ask the server to finish the sign-in with this code too
+   * @param options.trustDevice - with `completeLogin`, ask the server to trust this device
+   * @param options.beforeSignIn - with `completeLogin`, awaited with the codes before the session is stored
    */
-  async confirmEnrollment(code: string): Promise<TwoFactorConfirmResponse> {
+  async confirmEnrollment(
+    code: string,
+    options?: TwoFactorEnrollmentConfirmOptions,
+  ): Promise<TwoFactorEnrollmentConfirmResponse> {
     this.assertTotpCode(code);
 
     try {
-      return this.setupConfirmed(await this.twoFactorApi.confirmEnrollment(this.requirePendingTfaToken(), { code }));
+      const tfaToken = this.requirePendingTfaToken();
+      if (!options?.completeLogin) {
+        return this.setupConfirmed(await this.twoFactorApi.confirmEnrollment(tfaToken, { code }));
+      }
+
+      // The recovery codes come off first: the rest is stored, forwarded and sent in events.
+      const { enabled, recovery_codes, login_completed, ...answer } = await this.twoFactorApi.confirmEnrollment(tfaToken, {
+        code,
+        complete_login: true,
+        ...(options.trustDevice ? { trust_device: true } : {}),
+      });
+      const confirmed = { enabled, recovery_codes: recovery_codes ?? [] };
+      // Before finishing, so the codes reach a subscriber even when finishing fails.
+      if (enabled !== false) {
+        this.setupConfirmed(confirmed);
+      }
+      if (login_completed !== true) {
+        return { ...answer, ...confirmed };
+      }
+
+      const { beforeSignIn } = options;
+      const completed = await this.finishSignIn(
+        answer,
+        beforeSignIn && confirmed.recovery_codes.length > 0
+          ? () => beforeSignIn({ recovery_codes: confirmed.recovery_codes })
+          : undefined,
+      );
+      this.subscribeStore.notify(PassflowEvent.TwoFactorVerified, {
+        tokens: {
+          access_token: completed.access_token,
+          refresh_token: completed.refresh_token,
+        },
+      });
+      await this.signInCompleter?.notifySignedIn(completed);
+      return { ...completed, ...confirmed, login_completed };
     } catch (error) {
       this.emitErrorAndThrow(error, '2fa.setup.confirm', 'Confirm 2FA enrollment');
     }
@@ -516,8 +566,12 @@ export class TwoFactorService {
    * subscriber ever gets a code where tokens belong. Tokens are applied once, by
    * the completer, in the app's delivery mode. The pending state goes only after
    * that has worked, except when no verifier can ever redeem the code.
+   * `beforeStore` is awaited after the code is redeemed and before the tokens are applied.
    */
-  private async finishSignIn<T extends { code?: string }>(response: T): Promise<T & Tokens> {
+  private async finishSignIn<T extends { code?: string }>(
+    response: T,
+    beforeStore?: () => void | Promise<void>,
+  ): Promise<T & Tokens> {
     const { code, ...rest } = response;
     if (code && !this.signInCompleter?.hasPendingPkceSignIn()) {
       this.clearPartialAuthState();
@@ -528,10 +582,10 @@ export class TwoFactorService {
 
     let completed = response as T & Tokens;
     if (code && this.signInCompleter) {
-      const tokens = await this.signInCompleter.completePkceSignIn(code);
+      const tokens = await this.signInCompleter.completePkceSignIn(code, beforeStore);
       completed = { ...rest, ...tokens } as unknown as T & Tokens;
     } else {
-      await this.signInCompleter?.applyTokens(completed);
+      await this.signInCompleter?.applyTokens(completed, beforeStore);
     }
     await this.signInCompleter?.secondFactorCompleted?.();
 

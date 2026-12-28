@@ -29,7 +29,7 @@ const SENDERS: Record<string, { count: number; why: string }> = {
   'api/invitation.ts': { count: 1, why: GUARDED_CLIENT },
   'api/setting.ts': { count: 1, why: GUARDED_CLIENT },
   'api/tenant.ts': { count: 1, why: GUARDED_CLIENT },
-  'api/two-factor.ts': { count: 3, why: GUARDED_CLIENT },
+  'api/two-factor.ts': { count: 4, why: GUARDED_CLIENT },
   'api/upgrade.ts': { count: 2, why: GUARDED_CLIENT },
   'api/user.ts': { count: 1, why: GUARDED_CLIENT },
   'hosted-session/requests.ts': { count: 2, why: HOSTED },

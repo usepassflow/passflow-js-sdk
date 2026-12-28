@@ -990,14 +990,17 @@ export class AuthService {
    * Finishes a PKCE sign-in whose code came from its second factor: redeems the
    * code with the first factor's verifier and applies the tokens. `TwoFactorService`
    * is the caller, and clears the pending state once this has succeeded.
+   * `beforeStore` is awaited between the two.
    */
-  async completePkceSignIn(code: string): Promise<PassflowAuthorizationResponse> {
+  async completePkceSignIn(code: string, beforeStore?: () => void | Promise<void>): Promise<PassflowAuthorizationResponse> {
     const pending = this.readPendingPkce();
     if (!pending) {
       throw new Error(VERIFIER_GONE_MESSAGE);
     }
+    const scopes = pending.scopes ?? this.scopes;
     const tokens = await this.authApi.pkceExchange(code, pending.verifier);
-    await this.completeAuthResponse(tokens, pending.scopes ?? this.scopes);
+    await this.waitBeforeStore(tokens, beforeStore);
+    await this.completeAuthResponse(tokens, scopes);
     return tokens;
   }
 
@@ -1005,13 +1008,37 @@ export class AuthService {
    * Applies tokens that were issued outside this service, honouring the delivery
    * mode: this is the one place they reach the BFF and browser storage, so no
    * caller saves them itself. An answer that carries no tokens is left alone.
+   * `beforeStore` is awaited first, whatever the answer carries.
    */
-  async applyTokens(tokens: Tokens): Promise<void> {
+  async applyTokens(tokens: Tokens, beforeStore?: () => void | Promise<void>): Promise<void> {
     const response = tokens as PassflowAuthorizationResponse;
+    // Read before the wait: the pending record can expire during it.
+    const scopes = response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes;
+    await this.waitBeforeStore(response, beforeStore);
     if (!this.hostedSession && !response.access_token && !response.id_token && !response.token_delivery) {
       return;
     }
-    await this.completeAuthResponse(response, response.scopes ?? this.readPendingPkce()?.scopes ?? this.scopes);
+    await this.completeAuthResponse(response, scopes);
+  }
+
+  /**
+   * Awaits `beforeStore` and takes the seconds it took off `expires_in`, which counts from the server's answer.
+   * Rejects when a sign-out or another sign-in came during the wait.
+   */
+  private async waitBeforeStore(
+    response: PassflowAuthorizationResponse,
+    beforeStore?: () => void | Promise<void>,
+  ): Promise<void> {
+    if (!beforeStore) return;
+    const startedAt = Date.now();
+    const { generation } = this.refresh;
+    await beforeStore();
+    if (this.refresh.generation !== generation) {
+      throw new Error('The session changed while the sign-in waited. Sign in again.');
+    }
+    if (typeof response.expires_in === 'number') {
+      response.expires_in = Math.max(0, response.expires_in - Math.floor((Date.now() - startedAt) / 1000));
+    }
   }
 
   /**

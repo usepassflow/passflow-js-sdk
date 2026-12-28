@@ -1733,6 +1733,33 @@ export type TwoFactorCompletionOptions = {
 };
 
 /**
+ * Options for the call that confirms a 2FA setup on a pending sign-in. `trustDevice` and
+ * `beforeSignIn` count only together with `completeLogin`.
+ */
+export type TwoFactorEnrollmentConfirmOptions = TwoFactorCompletionOptions & {
+  /** Ask the server to finish the sign-in with this code too. */
+  completeLogin?: boolean;
+  /**
+   * Runs with the recovery codes once the server has finished the sign-in, before the SDK stores
+   * the session or sends `SignIn`: resolve it when the user has saved the codes. Not called when the
+   * sign-in is still pending or there are no codes. When it throws or rejects, the confirm rejects
+   * with that error and nothing is stored, but the session on the server does not end.
+   */
+  beforeSignIn?: (answer: { recovery_codes: string[] }) => void | Promise<void>;
+};
+
+/**
+ * What confirming a 2FA setup on a pending sign-in answers. With `login_completed` the sign-in is
+ * over and the rest is what `verifyTwoFactor` answers: tokens, or `redirect_url` or `form_post`,
+ * which the caller follows. Without it the sign-in is still pending.
+ */
+export type TwoFactorEnrollmentConfirmResponse = TwoFactorConfirmResponse &
+  TwoFactorVerifyResponse & {
+    /** Only after `completeLogin`. Absent when the sign-in is still pending, and from older servers. */
+    login_completed?: true;
+  };
+
+/**
  * A device of the user's on this app: one that holds a grant to stand in for
  * their second factor, a device key, or both.
  */

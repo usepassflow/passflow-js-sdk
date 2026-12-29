@@ -1664,14 +1664,19 @@ export class AuthService {
     const endCookieSession = async () => {
       samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
     };
+    let left = false;
     const cleanup = async (newest?: string) => {
-      if (!cookieMode) samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
+      // A page that was left has sent its logout, and has no tokens any more.
+      if (!cookieMode && !left) samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();
       this.clearLocalSession();
     };
-    const stopWatching = this.platform.onPageHide?.(() => this.logOutOnLeave(cookieMode, requestSent));
+    const stopWatching = this.platform.onPageHide?.(() => {
+      left = true;
+      this.logOutOnLeave(cookieMode, requestSent);
+    });
     try {
       await this.refresh.signOut(cleanup, cookieMode && !requestSent ? endCookieSession : undefined);
     } finally {

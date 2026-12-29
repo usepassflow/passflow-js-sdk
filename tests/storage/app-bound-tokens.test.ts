@@ -251,4 +251,29 @@ describe('the hosted sign-in record is bound to the app', () => {
     manager.setAppId('app-b');
     expect(manager.getHostedSignIn()).toBeUndefined();
   });
+
+  test('its ID token is read by the app that wrote it only', () => {
+    const storage = new FakeStorage();
+    const idToken = tokenFor(['app-a'], 'id');
+    const a = new StorageManager({ storage, appId: 'app-a' });
+    a.setHostedSignIn('https://a.example/cb', 'user-1', idToken);
+    expect(a.getHostedIdToken()).toBe(idToken);
+    expect(new StorageManager({ storage, appId: 'app-b' }).getHostedIdToken()).toBeUndefined();
+
+    a.setHostedSignIn('https://a.example/cb', 'user-1');
+    expect(a.getHostedIdToken()).toBeUndefined();
+  });
+
+  test.each(['deleteTokens', 'clearHostedSignIn'] as const)('its ID token is gone after %s', (clear) => {
+    const storage = new FakeStorage();
+    const idToken = tokenFor(['app-a'], 'id');
+    const manager = new StorageManager({ storage, appId: 'app-a' });
+    manager.setHostedSignIn('https://a.example/cb', 'user-1', idToken);
+    expect(manager.getHostedIdToken()).toBe(idToken);
+
+    manager[clear]();
+
+    expect(manager.getHostedIdToken()).toBeUndefined();
+    expect([...storage.data.values()].join()).not.toContain(idToken);
+  });
 });

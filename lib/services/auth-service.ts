@@ -1689,26 +1689,41 @@ export class AuthService {
   }
 
   /**
-   * Where the page goes to end the hosted login's own session, when the stored session came from
-   * the hosted login; undefined otherwise. The hosted login keeps a session cookie on the Passflow
+   * Where the page goes to end the hosted login's own session, when this browser still has a hosted
+   * sign-in from the app; undefined otherwise. The hosted login keeps a session cookie on the Passflow
    * host that only a top-level visit to `/oidc/end_session` can end. With the stored ID token as
    * `id_token_hint` the server ends it at once and redirects to `post_logout_redirect_uri`, which
    * must match one of the app's registered redirect URLs: by default the address the hosted
    * sign-in landed on. Read before `logOut()`, which deletes what it is built from.
    *
+   * When another user has signed in in the app itself since, the hint is the ID token of the hosted
+   * sign-in, never the stored user's. Without that ID token, and in a cookie app, there is no address.
+   *
    * The hosted login is on the ID token's issuer. A cookie app's `url` can be another host, so in
    * cookie mode the address comes from the token, and without a readable one there is none.
    */
   hostedEndSessionUrl(postLogoutRedirectUri?: string): string | undefined {
-    const landedOn = this.hostedLanding();
+    const cookieMode = this.refreshMode() === 'cookie';
+    let landedOn = this.hostedLanding();
+    let idToken = this.storageManager.getToken(TokenType.id_token) ?? this.storageManager.getIdToken();
+    if (!landedOn && !cookieMode) {
+      // Another user's hosted sign-in: only its own ID token can name that session.
+      idToken = this.storageManager.getHostedIdToken();
+      if (idToken) landedOn = this.storageManager.getHostedSignIn();
+    }
     if (!landedOn) return undefined;
-    const base = this.refreshMode() === 'cookie' ? this.idTokenIssuer() : this.url;
+    const base = cookieMode ? this.idTokenIssuer() : this.url;
     if (!base) return undefined;
     const params: Record<string, string> = { post_logout_redirect_uri: postLogoutRedirectUri ?? landedOn };
     if (this.appId) params.client_id = this.appId;
-    const idToken = this.storageManager.getToken(TokenType.id_token) ?? this.storageManager.getIdToken();
     if (idToken) params.id_token_hint = idToken;
     return `${base.replace(/\/+$/, '')}/oidc/end_session?${new URLSearchParams(params)}`;
+  }
+
+  /** Records a completed hosted sign-in. In BFF mode without the ID token: the page keeps no token of it there. */
+  recordHostedSignIn(returnUrl: string, tokens: Tokens): void {
+    const idToken = this.tokenDeliveryManager.isBFFMode() ? undefined : tokens.id_token;
+    this.storageManager.setHostedSignIn(returnUrl, tokensSubject(tokens), idToken);
   }
 
   /** Where the stored user's hosted sign-in landed. Another user can have signed in in the app since. */
@@ -3067,7 +3082,7 @@ export class AuthService {
       await Promise.resolve();
       const { tokens, scopes, returnUrl, state } = await redeem();
       await this.processAuthResponse(tokens, scopes);
-      this.storageManager.setHostedSignIn(returnUrl, tokensSubject(tokens));
+      this.recordHostedSignIn(returnUrl, tokens);
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),

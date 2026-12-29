@@ -304,10 +304,12 @@ export class StorageManager {
 
   /**
    * Records that the stored session came from the hosted login, with the address it landed on.
-   * The hosted login keeps a session of its own, which that user's sign-out then ends too.
+   * The hosted login keeps a session of its own, which the next sign-out in the app then ends too:
+   * `idToken`, the ID token of that sign-in, names it when another user has signed in in the app
+   * since. The record, with its ID token, is deleted with the app's tokens.
    */
-  setHostedSignIn(returnUrl: string, sub?: string): void {
-    this.storage.setItem(this.hostedSignInKey(), JSON.stringify({ appId: this.appId ?? '', returnUrl, sub }));
+  setHostedSignIn(returnUrl: string, sub?: string, idToken?: string): void {
+    this.storage.setItem(this.hostedSignInKey(), JSON.stringify({ appId: this.appId ?? '', returnUrl, sub, idToken }));
   }
 
   /**
@@ -315,15 +317,21 @@ export class StorageManager {
    * origin does not count, nor, with `sub`, one of another user.
    */
   getHostedSignIn(sub?: string): string | undefined {
+    const record = this.hostedSignInRecord();
+    if (sub && record?.sub && record.sub !== sub) return undefined;
+    return record?.returnUrl || undefined;
+  }
+
+  /** The ID token of the hosted sign-in, whichever user is stored now. Another app's record does not count. */
+  getHostedIdToken(): string | undefined {
+    return this.hostedSignInRecord()?.idToken;
+  }
+
+  /** The hosted sign-in record this app wrote, or undefined. */
+  private hostedSignInRecord(): { returnUrl: string; sub?: string; idToken?: string } | undefined {
     try {
-      const record = JSON.parse(this.storage.getItem(this.hostedSignInKey()) ?? '') as {
-        appId?: unknown;
-        returnUrl?: unknown;
-        sub?: unknown;
-      };
-      if (record.appId !== (this.appId ?? '') || typeof record.returnUrl !== 'string') return undefined;
-      if (sub && record.sub && record.sub !== sub) return undefined;
-      return record.returnUrl || undefined;
+      const record = JSON.parse(this.storage.getItem(this.hostedSignInKey()) ?? '');
+      return record.appId === (this.appId ?? '') && typeof record.returnUrl === 'string' ? record : undefined;
     } catch {
       return undefined;
     }

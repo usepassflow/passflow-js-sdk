@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.60.2
+
+- Changed: `logOut()` also ends the session of the hosted login page that this tab opened when a hosted
+  sign-in was followed by a sign-in with the app's own form in the same tab. The page then leaves for
+  `/oidc/end_session`, as after any hosted sign-in. Cookie apps: unchanged.
+
 ### Version 0.60.1
 
 - Fixed: a sign-in call with `{ agentTool: true }` sends `X-Passflow-Agent-Tool: 1` also on the PKCE code
@@ -1117,7 +1123,9 @@ Otherwise the next hosted sign-in would go through with no password. Once the lo
 its `SignOut` event have run, the page leaves for the server's `/oidc/end_session`, which returns
 the browser to `postLogoutRedirectUri`. By default that is the address the hosted sign-in landed
 on, and it must match one of the app's registered redirect URLs. Code after `await logOut()` may
-not run then. The session of a user who signed in only in the app itself never navigates.
+not run then. `logOut()` also ends the session of the hosted login page that this tab opened when a
+hosted sign-in was followed by a sign-in with the app's own form in the same tab. With no hosted
+sign-in before, the page does not navigate. Cookie apps: unchanged.
 
 ```javascript
 await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-out" });
@@ -1125,9 +1133,9 @@ await passflow.logOut({ postLogoutRedirectUri: "https://app.example.com/signed-o
 
 A session from a SAML connection can also end at the identity provider: `logOut()` resolves with
 `{ samlLogoutUrl }` when the server returns one, and `logOut({ followSamlLogout: true })` goes there.
-After a hosted sign-in it goes there instead of `/oidc/end_session`, so the identity provider ends
-its session too. The logout request carries `postLogoutRedirectUri` when set; after a hosted
-sign-in it carries the address the hosted sign-in landed on by default. The identity provider's
+With `followSamlLogout` the page goes to the identity provider's logout and not to the hosted sign-out
+(`/oidc/end_session`), so the identity provider ends its session too. The logout request carries
+`postLogoutRedirectUri` when set; after a hosted sign-in it carries the address the hosted sign-in landed on by default. The identity provider's
 logout then returns the browser there instead of Passflow's signed-out page (Passflow server
 v0.137.1 or later; older servers ignore it). See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
 

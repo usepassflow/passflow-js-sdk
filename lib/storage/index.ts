@@ -212,7 +212,8 @@ export class StorageManager {
       if (id_token) this.storage.setItem(this.getKeyForTokenType(TokenType.id_token), id_token);
       if (access_token) this.storage.setItem(this.getKeyForTokenType(TokenType.access_token), access_token);
       if (refresh_token) this.storage.setItem(this.getKeyForTokenType(TokenType.refresh_token), refresh_token);
-      if (scopes) this.storage.setItem(this.scopes, scopes.join(','));
+      // The scopes of the stored access token: an answer with only a redirect must not change them.
+      if (scopes && access_token) this.storage.setItem(this.scopes, scopes.join(','));
     }
   }
 

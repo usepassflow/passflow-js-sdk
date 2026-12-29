@@ -259,6 +259,15 @@ export interface PlatformAdapter {
   onBeforeUnload(callback: () => void): () => void;
 
   /**
+   * Optional. Register a callback invoked when the page is left: a navigation, a reload or a closed tab.
+   * `logOut()` uses it to finish the server logout then. Returns an unsubscribe function.
+   *
+   * On web: window.addEventListener('pagehide', ...)
+   * On React Native: leave it unset.
+   */
+  onPageHide?(callback: () => void): () => void;
+
+  /**
    * Returns true if the app is currently in the foreground (page visible).
    * On web: !document.hidden
    * On React Native: AppState.currentState === 'active'

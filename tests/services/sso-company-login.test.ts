@@ -199,6 +199,12 @@ describe('ssoCompanyLogin: failures', () => {
     expect('cause' in error).toBe(false);
   });
 
+  test('a 503 rejects with the id a page asks the user to try again later for', async () => {
+    const id = 'error.rate_limit.unavailable';
+    const { error } = await refused(fault(503, { error: { id, message: 'Try again later.', status: 503 } }));
+    expect(error).toMatchObject({ id, message: 'Try again later.', status: 503 });
+  });
+
   test('a server without the call answers 404: the fallback id, the status stays', async () => {
     const { error } = await refused(fault(404, '404 page not found'));
     expect(error).toMatchObject({ id: 'error.sso.company_login', status: 404 });

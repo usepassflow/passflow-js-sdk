@@ -66,7 +66,9 @@ async function onEmailSubmit(email: string) {
   try {
     answer = await passflow.ssoCompanyLogin(email);
   } catch (error) {
-    if (error instanceof PassflowError && error.id === 'error.api.request.body.email.invalid') return showError(error);
+    // Not a valid email, or the server asks to try again later.
+    const stop = ['error.api.request.body.email.invalid', 'error.rate_limit.unavailable'];
+    if (error instanceof PassflowError && stop.includes(error.id)) return showError(error);
   }
   if (answer.company_login === 'none') return showNextStep(email);
 
@@ -83,7 +85,8 @@ async function onEmailSubmit(email: string) {
 
 - Ask once, when the user submits the email, not on every key. Do not keep the answer: it can change.
 - **A failed call means `none`.** Go on with the usual step: the server refuses a wrong sign-up by itself.
-  Show an error only for `error.api.request.body.email.invalid`, the address is not a valid email.
+  Two answers are different. Show an error for `error.api.request.body.email.invalid`, the address is not a valid
+  email. On 503 `error.rate_limit.unavailable` ask the user to try again later, and send nothing.
 - Ask before `passwordlessSignIn`. That call never says that a company login is needed: it succeeds, and no
   code comes to a new address of the company.
 - Never put the email in an address: not in a link, a redirect or a GET request. The SDK sends it in the
@@ -261,6 +264,7 @@ const sso = passflow.getParsedTokens()?.id_token?.pf_sso; // { connection_id, te
 | `SSO_EMAIL_TAKEN_ERROR_ID` | `error.sso.email.taken` | `?error=` at `redirect_url`: an account with this email exists and is not connected |
 | `COMPANY_LOGIN_REQUIRED_ERROR_ID` | `error.company.login_required` | A sign-up, a change of the email or a password sign-in, 403, and `?error=` at `redirect_url`: the address belongs to a company. `connection_id` can be missing |
 | none | `error.api.request.body.email.invalid` | `ssoCompanyLogin`, 400: not a valid email |
+| none | `error.rate_limit.unavailable` | `ssoCompanyLogin`, 503: the server cannot answer now. Ask the user to try again later |
 | none | `error.sso.company_login` | `ssoCompanyLogin`: it failed without an error id of the server, as on a server without the call (404) |
 | none | `error.sso.start_failed` | The start, 500: the server is not set up. Usually its public address is missing (`general.host` or `PASSFLOW_HOST_NAME`); the message is generic, and only the server's log names the setting |
 | none | `error.sso.connection_id_required` | The start, 400: `connection_id` is missing |

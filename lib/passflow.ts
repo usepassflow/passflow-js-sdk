@@ -1717,6 +1717,10 @@ export class Passflow {
    * sign-in landed on. Code after `await logOut()` may then not run. The session of a user who
    * signed in only in the app itself never navigates.
    *
+   * The page may navigate, reload or close right after the call: the logout request is then finished by the
+   * browser. After a hosted sign-in await it instead, and do not navigate yourself: another navigation takes the
+   * place of the `/oidc/end_session` visit. Offline only this browser is signed out.
+   *
    * A session from a SAML connection with SP-initiated logout also has a session at the identity
    * provider. The server then answers with its logout address, returned as `samlLogoutUrl` after
    * the local session is cleared. With `followSamlLogout: true` the page goes there after the one
@@ -1842,11 +1846,12 @@ export class Passflow {
    * @param email - The address the user submitted
    * @returns `none`; or `possible` (offer the company's login beside the other ways) or `required` (open
    * it at once) with the `connection_id` for `ssoWithRedirect`
-   * @throws {PassflowError} When the call fails, also on a server without it. Go on as with `none`
+   * @throws {PassflowError} When the call fails, also on a server without it. Go on as with `none`, except on
+   * 503 `error.rate_limit.unavailable`: ask the user to try again later
    *
    * @example
    * ```typescript
-   * const answer = await passflow.ssoCompanyLogin(email).catch(() => ({ company_login: 'none' as const }));
+   * const answer = await passflow.ssoCompanyLogin(email); // docs/sso.md shows what to do when it fails
    * if (answer.company_login === 'required') {
    *   passflow.ssoWithRedirect({ connection_id: answer.connection_id, redirect_url, login_hint: email });
    * }

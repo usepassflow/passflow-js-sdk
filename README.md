@@ -28,8 +28,8 @@ a server release with the `/auth/sso` routes, with the server's public address s
 - Added: `AppSettings.sso`, `{ enabled, only, connections }`. With `only: true` the server refuses every other
   sign-in, so show only the connection's button.
 - Added: `ssoCompanyLogin(email)` answers whether an email belongs to a company with a login of its own: `none`,
-  or `possible` or `required` with a `connection_id`. A failed call means `none`. No error or event holds the
-  email.
+  or `possible` or `required` with a `connection_id`. A failed call means `none`, except 503
+  `error.rate_limit.unavailable`: ask the user to try again later. No error or event holds the email.
 - Added: `PassflowError.connection_id`, the connection to offer when a sign-up or a password sign-in is refused with
   `COMPANY_LOGIN_REQUIRED_ERROR_ID` (`error.company.login_required`). It can be missing.
 - Added: `PassflowError.retryAfter`, the seconds of a 429's `Retry-After` when the page can read it, on the calls
@@ -40,13 +40,29 @@ a server release with the `/auth/sso` routes, with the server's public address s
   failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.
 - Added: `authRedirect({ connection })` sends the hosted sign-in through one SSO connection.
 - Added: `Token.pf_sso`, `{ connection_id, tenant_id? }`, the connection a login came through.
-- Added: `AppSettings.registration_requires_proven_email`. With `true`, ask for an email in a passkey or
-  security-key sign-up too, except in a passkey sign-up with an invitation emailed to its address. It is absent on
-  servers that do not report it.
 - Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
   `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
   come too: show the server's message.
 - SAML single logout (`logOut({ followSamlLogout })`) is unchanged.
+
+### Version 0.60.2
+
+- `logOut()` finishes the server logout also when the page navigates right after it, reloads or closes, awaited
+  or not. In an app that keeps its tokens in the browser they are deleted at once. The page needs no change.
+  - `logOut()` refreshes an expired access token first.
+  - After a hosted sign-in (`authRedirect()`), await `logOut()` and do not navigate yourself: only the visit to
+    `/oidc/end_session` it makes ends the hosted login's own session.
+  - Offline, or when the server does not answer, only this browser is signed out. For an app with a secret whose
+    access token has expired when the page leaves, end the session from your server.
+  - Finishing the request after the page is left needs `fetch` with `keepalive`: Chrome 66, Safari 13, Firefox 133 or
+    later. In an older browser, await `logOut()` before you navigate.
+- Added: `PlatformAdapter.onPageHide`, optional. `WebAdapter` sets it.
+- Fixed: a sign-in answered with only `redirect_url` no longer replaces the stored scopes of the session that is
+  signed in.
+- Changed: a read before sign-in, such as `getAppSettings()`, no longer creates the device ID. It sends the ID only
+  when one is stored; the first sign-in call creates it.
+- Added: `registration_requires_proven_email` to the type `AppSettings`: whether a passkey or security-key
+  sign-up on the app needs an email.
 
 ### Version 0.60.1
 
@@ -1613,7 +1629,8 @@ in the list. Its login page gets the connection id from its address and calls `s
 answers `{ company, connection }`.
 
 When the user submits an email, ask `ssoCompanyLogin(email)` once, before `passwordlessSignIn`. It answers whether
-to offer the company's login, with the `connection_id` to start. A failed call means `none`.
+to offer the company's login, with the `connection_id` to start. A failed call means `none`, except 503
+`error.rate_limit.unavailable`: ask the user to try again later.
 
 A failed start stays on the page and emits `Error` with operation `sso.redirect`. The landing works as the
 federated one. It needs a server release with the `/auth/sso` routes. Contract and error ids:
@@ -2447,7 +2464,7 @@ Configuration options:
 
 | Method          | Description                                                   |
 | --------------- | ------------------------------------------------------------- |
-| `getDeviceId()` | The id that identifies this browser or device, sent with every request |
+| `getDeviceId()` | The id that identifies this browser or device, sent with every request. A read before sign-in, such as the app settings, sends it only when it exists |
 
 **Event Methods**
 

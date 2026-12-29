@@ -500,8 +500,11 @@ export class AxiosClient {
     });
 
     this.instance.interceptors.request.use(async (axiosConfig: InternalAxiosRequestConfig) => {
-      // Read per request, so constructing a client never reads or creates the device id.
-      axiosConfig.headers[DEVICE_ID_HEADER_KEY] = this.deviceService.getDeviceId();
+      // Read per request, so constructing a client never reads or creates the device id. A read that needs no
+      // sign-in, such as the app settings, does not create one either: it sends the stored id, or none.
+      const publicRead = axiosConfig.method?.toLowerCase() === 'get' && this.isNonAuthEndpoint(axiosConfig.url);
+      const deviceId = publicRead ? this.storageManager.getDeviceId() : this.deviceService.getDeviceId();
+      if (deviceId) axiosConfig.headers[DEVICE_ID_HEADER_KEY] = deviceId;
 
       // Per request, so a resend gets a new value and new provider ids. Both are produced at once,
       // so a proof-of-work solve and a risk provider's call do not add up. An anti-bot throw

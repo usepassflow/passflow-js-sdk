@@ -40,6 +40,7 @@ export enum PassflowEndpointPaths {
   passwordlessApprovalDecide = '/auth/passwordless/approval/decide',
   logout = '/user/logout',
   cookieLogout = '/auth/logout',
+  revoke = '/oidc/revoke',
   refresh = '/auth/refresh',
   validateSession = '/user/me',
   sendPasswordResetEmail = '/auth/password/reset',

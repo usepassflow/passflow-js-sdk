@@ -28,6 +28,7 @@ import type { PassflowAuthorizationResponse, UpgradeRefreshField } from '../api/
 import type { PlatformAdapter } from '../platform';
 import { getDefaultLogger, type Logger } from '../services/logger';
 import type { StorageManager } from '../storage';
+import { hasExpired } from '../token/service';
 import type { Tokens } from '../types';
 import { UpgradeErrorIds } from '../upgrade/errors';
 import type { UpgradeSessionPin } from '../upgrade/session';
@@ -147,8 +148,8 @@ export interface RefreshController {
   ensureFresh(request: { trigger: 'pre-request'; allowStale: boolean }): Promise<Tokens | undefined>;
   commitUpgrade(upgrade: UpgradeRefreshField, pin?: UpgradeSessionPin): Promise<PassflowAuthorizationResponse>;
   /**
-   * logOut (§2.8): rejects plain callers, stops the timers, waits for this tab's request in
-   * flight, takes the lock (≤ 5 s), posts signed-out naming the newest stored token, runs
+   * logOut (§2.8): refreshes an expired access token (JSON mode), which could not log out, rejects
+   * plain callers, stops the timers, waits for this tab's request in flight, takes the lock (≤ 5 s), posts signed-out naming the newest stored token, runs
    * `cleanup(newestRefreshToken)`, ends the session here and releases. Emits nothing: the caller
    * emits its one SignOut. `remote` runs first under the lock; when it rejects, so does this, with
    * nothing posted, deleted or ended.
@@ -156,6 +157,8 @@ export interface RefreshController {
   signOut(cleanup: (newest?: string) => Promise<void>, remote?: () => Promise<void>): Promise<void>;
   /** reset() (A2): the same without the lock or an API call, synchronously. */
   signOutNow(cleanup: (newest?: string) => void): void;
+  /** Cookie and BFF mode: another tab signed in as another user, so this tab may end only itself. */
+  heldByAnotherUser(): boolean;
   /** A new session in this tab (sign-in, register, setTokens): new generation, counters reset. */
   sessionStarted(): void;
   /** Counts the sessions of this tab: an answer asked for under an earlier number is not applied. */
@@ -1582,6 +1585,25 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     endedFp = undefined;
   };
 
+  /**
+   * The logout request needs a valid access token (JSON mode). Waits at most `maxWaitMs`, not at all while a
+   * retry is pending, and a failure does not stop the sign-out.
+   */
+  const refreshedForSignOut = async (maxWaitMs: number): Promise<void> => {
+    const stored = storage.getTokens();
+    if (mode() !== 'json' || !stored?.access_token || !stored.refresh_token || !hasExpired(stored.access_token)) return;
+    if (state.kind === 'ended' || state.kind === 'backoff' || state.kind === 'blocked-wait') return;
+    if (schedule && schedule.nextAt > now()) return;
+    await new Promise<void>((resolve) => {
+      const cancel = clock.setTimeout(resolve, maxWaitMs);
+      const done = () => {
+        cancel();
+        resolve();
+      };
+      dispatch('pre-request', undefined).then(done, done);
+    });
+  };
+
   const signOut = async (cleanup: (newest?: string) => Promise<void>, remote?: () => Promise<void>): Promise<void> => {
     // A disposed instance has no lock, channel or cycle left; local cleanup still runs.
     if (disposed) {
@@ -1589,6 +1611,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       return cleanup(storage.getTokens()?.refresh_token);
     }
     const deadline = now() + LOGOUT_LOCK_WAIT_MS;
+    await refreshedForSignOut(LOGOUT_LOCK_WAIT_MS);
     stopForSignOut();
     // A request already in flight is not abandoned: its answer lands before the logout.
     await settledInFlight(deadline - now());
@@ -1673,6 +1696,7 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
     commitUpgrade,
     signOut,
     signOutNow,
+    heldByAnotherUser,
     sessionStarted,
     identity,
     get generation() {

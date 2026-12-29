@@ -87,7 +87,8 @@ async function onEmailSubmit(email: string) {
 - Ask before `passwordlessSignIn`. That call never says that a company login is needed: it succeeds, and no
   code comes to a new address of the company.
 - Never put the email in an address: not in a link, a redirect or a GET request. The SDK sends it in the
-  request body, and `ssoWithRedirect` does the same with `login_hint`.
+  request body, and `ssoWithRedirect` does the same with `login_hint`. The server passes a `login_hint` on to an
+  OpenID Connect identity provider in that provider's own login address.
 - Do not show a company name or say who owns the domain. The answer does not say whether an account exists,
   so do not hint at it.
 
@@ -116,6 +117,9 @@ try {
   }
 }
 ```
+
+A password `signIn` is refused with the same id when the address may log in only through its company. Then the
+connection is the only way in: start it at once, as for `required`.
 
 After a provider's redirect the same refusal comes back as `?error=`, `message` and `connection_id` at
 `redirect_url`. Anybody can write such an address, so show your own text for the id, not `message`. Do not
@@ -255,7 +259,7 @@ const sso = passflow.getParsedTokens()?.id_token?.pf_sso; // { connection_id, te
 | `SSO_CONNECTION_UNAVAILABLE_ERROR_ID` | `error.sso.unavailable` | The start, 400, and `?error=` at `redirect_url`: the connection cannot be used |
 | `SSO_CONNECTION_REQUIRED_ERROR_ID` | `error.auth.flow.connection.required` | Any other sign-in, 403: the app allows SSO only |
 | `SSO_EMAIL_TAKEN_ERROR_ID` | `error.sso.email.taken` | `?error=` at `redirect_url`: an account with this email exists and is not connected |
-| `COMPANY_LOGIN_REQUIRED_ERROR_ID` | `error.company.login_required` | A sign-up or a change of the email, 403, and `?error=` at `redirect_url`: the address belongs to a company. `connection_id` can be missing |
+| `COMPANY_LOGIN_REQUIRED_ERROR_ID` | `error.company.login_required` | A sign-up, a change of the email or a password sign-in, 403, and `?error=` at `redirect_url`: the address belongs to a company. `connection_id` can be missing |
 | none | `error.api.request.body.email.invalid` | `ssoCompanyLogin`, 400: not a valid email |
 | none | `error.sso.company_login` | `ssoCompanyLogin`: it failed without an error id of the server, as on a server without the call (404) |
 | none | `error.sso.start_failed` | The start, 500: the server is not set up. Usually its public address is missing (`general.host` or `PASSFLOW_HOST_NAME`); the message is generic, and only the server's log names the setting |

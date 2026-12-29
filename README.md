@@ -30,7 +30,7 @@ a server release with the `/auth/sso` routes, with the server's public address s
 - Added: `ssoCompanyLogin(email)` answers whether an email belongs to a company with a login of its own: `none`,
   or `possible` or `required` with a `connection_id`. A failed call means `none`. No error or event holds the
   email.
-- Added: `PassflowError.connection_id`, the connection to offer when a sign-up is refused with
+- Added: `PassflowError.connection_id`, the connection to offer when a sign-up or a password sign-in is refused with
   `COMPANY_LOGIN_REQUIRED_ERROR_ID` (`error.company.login_required`). It can be missing.
 - Added: `PassflowError.retryAfter`, the seconds of a 429's `Retry-After` when the page can read it, on the calls
   that reject every 429 with a plain `PassflowError`, such as `ssoCompanyLogin`, `passwordlessSignIn` and the PKCE

@@ -519,9 +519,9 @@ export const SSO_CONNECTION_REQUIRED_ERROR_ID = 'error.auth.flow.connection.requ
 /** An account with this email exists and is not connected: `?error=` at `redirect_url`. */
 export const SSO_EMAIL_TAKEN_ERROR_ID = 'error.sso.email.taken';
 /**
- * The address belongs to a company, and a new account with it is made only through the company's login
- * (403, and `?error=` at `redirect_url`). `PassflowError.connection_id` names the connection; it can be
- * missing.
+ * The address belongs to a company: a new account with it is made only through the company's login, and
+ * the company can require that login for every sign-in (403, and `?error=` at `redirect_url`).
+ * `PassflowError.connection_id` names the connection; it can be missing.
  */
 export const COMPANY_LOGIN_REQUIRED_ERROR_ID = 'error.company.login_required';
 

@@ -40,8 +40,11 @@ if (sso?.enabled) {
 }
 ```
 
-Start a listed connection directly. Do not check it with `ssoLoginPage` first: a connection whose login
-page is switched off is still listed, and `ssoLoginPage` answers 404 for it.
+The list can be empty with `enabled: true`: show the app's other ways to sign in, or, when there are none, a text
+that asks the user to use their company's login address.
+
+Start a listed connection directly. Do not check it with `ssoLoginPage` first: with `only: true` the connection
+is listed also when its login page is switched off, and `ssoLoginPage` then answers 404.
 
 ## An email that belongs to a company
 
@@ -141,14 +144,17 @@ try {
 }
 ```
 
-This page can also start the login at once, without a button. Do that one time per address, so that a user who
-comes back from a failed login sees the page and not the next redirect. After a return with `?error=`, show
-the message and a button.
-
 Every reason the page is not available gives the same 404. The request carries the app id header and never
 the anti-bot header. A failure rejects and emits one `Error` with operation `sso.login-page`. A 429 is sent
 again up to three times, after the time the server names, as for every GET of the SDK, so the page can stay
 in its loading state for a while.
+
+## A link to your app with a connection
+
+A page of your own app can take a link that names the connection, such as `?connection=<id>`, and call
+`ssoWithRedirect` at once, without a button. Do that one time per address, so that a user who comes back from a
+failed login sees the page and not the next redirect. Never do it when the address holds an `error`: show your
+text for it and a button.
 
 ## The start
 

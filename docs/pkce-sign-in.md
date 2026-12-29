@@ -238,7 +238,7 @@ subscriber attached right after the call hears it.
 `authRedirect({ connection })` sends the id of an SSO connection as `connection`: the hosted sign-in then goes
 through that connection, and only a sign-in through it completes the request. Use it, for example, with the
 `connection_id` of a refused sign-up ([sso.md](sso.md#when-a-sign-up-is-refused)). Left out or empty, the
-request is the same as without the option. A connection the app cannot use lands with one `Error` with
+request is the same as without the option. With it, `prompt: 'create'` opens no sign-up page. A connection the app cannot use lands with one `Error` with
 operation `oidc.redirect`.
 
 ### Step-up: `acrValues` and `maxAge`

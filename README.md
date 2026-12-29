@@ -29,8 +29,8 @@ a server release with the `/auth/sso` routes, with the server's public address s
   email.
 - Added: `PassflowError.connection_id`, the connection to offer when a sign-up is refused with
   `COMPANY_LOGIN_REQUIRED_ERROR_ID` (`error.company.login_required`). It can be missing.
-- Added: `PassflowError.retryAfter`, the seconds of a 429's `Retry-After`, on the calls that reject a 429 with a
-  `PassflowError`, such as `ssoCompanyLogin`, `passwordlessSignIn` and the PKCE exchange.
+- Added: `PassflowError.retryAfter`, the seconds of a 429's `Retry-After` when the page can read it, on the calls
+  that reject every 429 with a plain `PassflowError`: `ssoCompanyLogin`, `passwordlessSignIn`, the PKCE exchange.
 - Added: `ssoLoginPage(connectionId)` answers the company's name and the connection for a company's login page.
 - Added: `ssoWithRedirect(payload, options?)` starts the sign-in with a POST on every app and leaves the page. A
   failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.

@@ -88,7 +88,8 @@ async function onEmailSubmit(email: string) {
 The SDK reads a value it does not know as `possible`, and an answer without a connection id as `none`. The
 request carries the app id header and never the anti-bot header. A failure rejects with a `PassflowError` and
 emits one `Error` with operation `sso.company-login`; neither holds the email. After a 429 the error's
-`retryAfter` is the seconds to wait, when the server sent them. A server without this call
+`retryAfter` is the seconds to wait, when the page can read them: on another origin than the server, the browser
+hides `Retry-After` unless the server exposes it, so do not rely on it. A server without this call
 answers 404, which is such a failure.
 
 ### When a sign-up is refused
@@ -113,7 +114,7 @@ try {
 After a provider's redirect the same refusal comes back as `?error=`, `message` and `connection_id` at
 `redirect_url`. Anybody can write such an address, so show your own text for the id, not `message`. Do not
 start the connection by yourself: show a button. Use the id only as the `connection_id` of
-`ssoWithRedirect`, and remove the three values from the address after reading them. Keep the
+`ssoWithRedirect` or the `connection` of `authRedirect`, and remove the three values from the address after reading them. Keep the
 other parameters: the hosted login page still needs `appid` and `parent_challenge_id`.
 
 ## A company's login page
@@ -196,7 +197,7 @@ passflow.subscribe(
 ```
 
 - A 429 has no `code`: `originalError` is the raw HTTP error, and
-  `originalError.response.headers['retry-after']` holds seconds. It is not sent again.
+  `originalError.response.headers['retry-after']` holds seconds, when the page can read it. It is not sent again.
 - A request that the browser cancels because the user leaves the page is reported like any failure.
 
 ## The landing

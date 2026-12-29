@@ -2403,7 +2403,7 @@ Configuration options:
 
 | Method          | Description                                                   |
 | --------------- | ------------------------------------------------------------- |
-| `getDeviceId()` | The id that identifies this browser or device, sent with every request |
+| `getDeviceId()` | The id that identifies this browser or device, sent with every request. A read before sign-in, such as the app settings, sends it only when it exists |
 
 **Event Methods**
 

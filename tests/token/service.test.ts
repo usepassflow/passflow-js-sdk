@@ -66,6 +66,13 @@ describe('token service', () => {
       expect(token?.sub).toBe('1234567890');
       expect(token?.iat).toBe(1516239022);
     });
+    test('parse token with the SSO claim, with and without a company', () => {
+      const ofCompany = { connection_id: 'c1', tenant_id: 't1' };
+      const ofService = { connection_id: 'c2' };
+      expect(parseToken(tokenString({ ...emptyToken(), pf_sso: ofCompany })).pf_sso).toEqual(ofCompany);
+      expect(parseToken(tokenString({ ...emptyToken(), pf_sso: ofService })).pf_sso).toEqual(ofService);
+      expect(parseToken(tokenString(emptyToken())).pf_sso).toBeUndefined();
+    });
     test('parse token with the tenants claim', () => {
       const tenants = [
         { id: 't1', name: 'Workspace', roles: ['owner'], groups: [{ id: 'g1', name: 'Engineering', roles: ['editor'] }] },

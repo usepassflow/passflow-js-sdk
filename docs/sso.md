@@ -232,6 +232,20 @@ The `SignIn` after a second factor has no `source` and no `provider`.
 
 The server makes `user_state`; it is not the `state` you gave. A `?code=` without it is not exchanged.
 
+## The claim in the tokens
+
+After an SSO login the ID token and the access token carry `pf_sso`, also after a second factor and after a
+refresh. The refresh token does not.
+
+```typescript
+const sso = passflow.getParsedTokens()?.access_token?.pf_sso; // { connection_id, tenant_id? } or undefined
+```
+
+- The claim belongs to the login, not to the user: the same person has none after a password login.
+- `tenant_id` is the company of the connection. It is absent for a connection of the whole service, and for a
+  third-party app whose grant has neither `tenant:all` nor `tenant:<that id>`.
+- `amr` is `fed`, as after a social login. Read `pf_sso` to tell the two apart.
+
 ## Errors
 
 | Constant | Id | Where |

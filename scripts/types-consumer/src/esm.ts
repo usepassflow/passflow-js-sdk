@@ -121,3 +121,4 @@ export const companyConnection: Promise<string | undefined> = companyLogin.then(
 export const refusedConnection: string | undefined = refreshError.connection_id;
 export const ssoPayload: PassflowSsoAuthPayload = { connection_id: 'acme', redirect_url: 'https://app.example.com' };
 export const startSso = (): void => pf.ssoWithRedirect(ssoPayload);
+export const ssoTenant: string | undefined = pf.getParsedTokens()?.access_token?.pf_sso?.tenant_id;

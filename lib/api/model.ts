@@ -908,6 +908,12 @@ export type AppSettings = {
   custom_sms_messages?: boolean;
   registration_allowed: boolean;
   invite_only_registration?: boolean;
+  /**
+   * `true`: a passkey or security-key sign-up on this app needs an email, except a passkey sign-up
+   * with an invitation emailed to its address. It says nothing about other sign-ups. Absent on
+   * servers that do not report it.
+   */
+  registration_requires_proven_email?: boolean;
   passwordless_registration_allowed: boolean;
   anonymous_registration_allowed: boolean;
   create_tenant_on_registration?: 'never' | 'always' | 'optional';

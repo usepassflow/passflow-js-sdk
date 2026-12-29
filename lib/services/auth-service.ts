@@ -676,7 +676,9 @@ export class AuthService {
     // In BFF mode, only ID token is saved locally
     // A new session takes the request's scopes; any other answer (a join, a cookie-mode refresh)
     // keeps the stored ones: saveTokens leaves a list the answer does not name in place.
-    if (options?.replace) response.scopes = scopes;
+    // An answer with only a redirect starts no session here, so it brings no scopes either.
+    const redirectOnly = this.tokenDeliveryManager.isJsonMode() && !response.access_token;
+    if (options?.replace && !redirectOnly) response.scopes = scopes;
     this.storageManager.saveTokens(response, this.tokenDeliveryManager.getMode(), options);
     // A new session replaces the cache; any other answer is merged over what is stored, token
     // field by token field (the refresh controller's rule), so a token the answer does not carry

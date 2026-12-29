@@ -18,11 +18,8 @@ import {
   type PassflowAuthorizationResponse,
   type PassflowConfig,
   type PassflowEmailCodePayload,
-  type PassflowEnterpriseAuthPayload,
-  type PassflowEnterpriseResolveResponse,
   PassflowError,
   PassflowFederatedAuthPayload,
-  type PassflowFederatedStartResponse,
   type PassflowGoogleNativePayload,
   type PassflowPasskeyAuthenticateStartPayload,
   type PassflowPasskeyRegisterStartPayload,
@@ -40,6 +37,9 @@ import {
   type PassflowSettingsAll,
   type PassflowSignInPayload,
   type PassflowSignUpPayload,
+  type PassflowSsoAuthPayload,
+  type PassflowSsoCompanyLogin,
+  type PassflowSsoLoginPage,
   type PassflowSuccessResponse,
   type PassflowTenantResponse,
   type PassflowUserPasskey,
@@ -1833,101 +1833,91 @@ export class Passflow {
   }
 
   /**
-   * Which enterprise (OIDC or SAML) connections the app offers for the email's domain.
+   * Whether an email belongs to a company with a login of its own.
    *
-   * The email is sent as given; the server checks it. The call is never anti-bot covered.
+   * Ask once, when the user submits the email, and before `passwordlessSignIn`: that call never says
+   * that a company login is needed. The answer does not say whether an account exists. The email goes in
+   * the request body only: no event and no error holds it. The call is never anti-bot covered.
    *
-   * @param email - The address the user typed
-   * @returns `{ available, connections }`; `connections` is empty when nothing serves the domain
-   * @throws {PassflowError} `ENTERPRISE_EMAIL_INVALID_ERROR_ID` when the email is not one plain
-   * address. A 429 rejects with the raw HTTP error and is not retried.
+   * @param email - The address the user submitted
+   * @returns `none`; or `possible` (offer the company's login beside the other ways) or `required` (open
+   * it at once) with the `connection_id` for `ssoWithRedirect`
+   * @throws {PassflowError} When the call fails, also on a server without it. Go on as with `none`
    *
    * @example
    * ```typescript
-   * const { available, connections } = await passflow.enterpriseResolve('jane@corp.example');
-   * if (connections.length === 1) {
-   *   // Start the one connection
-   *   passflow.federatedAuthWithRedirect({
-   *     provider: `conn_${connections[0].connection_id}`,
-   *     redirect_url: window.location.origin,
-   *   });
-   * } else if (available) {
-   *   // Show a picker: connection.display_name and connection.protocol
+   * const answer = await passflow.ssoCompanyLogin(email).catch(() => ({ company_login: 'none' as const }));
+   * if (answer.company_login === 'required') {
+   *   passflow.ssoWithRedirect({ connection_id: answer.connection_id, redirect_url, login_hint: email });
    * }
    * ```
    */
-  async enterpriseResolve(email: string): Promise<PassflowEnterpriseResolveResponse> {
+  async ssoCompanyLogin(email: string): Promise<PassflowSsoCompanyLogin> {
     try {
-      return await this.authApi.enterpriseResolve(email);
+      return await this.authApi.ssoCompanyLogin(email);
     } catch (error) {
-      this.handleError(error, 'enterprise.resolve', 'Enterprise resolve');
+      this.handleError(error, 'sso.company-login', 'SSO company login');
     }
   }
 
   /**
-   * The address of a GET enterprise start, for a plain link or a server-rendered page.
+   * What a connection's own login page shows: the company's name and the connection's button.
    *
-   * Sends no request and emits no event. A `human_only` app refuses this form with 403, it cannot
-   * pass a forced challenge when the app's attack protection may ask for one, and every refusal
-   * lands on the server's error page, not on the app. A sign-in button and its picker use
-   * `enterpriseStart()` or the federated flows with `conn_<connection_id>` instead. No PKCE pair is
-   * created: on a PKCE app, pass your own `code_challenge` and keep the verifier.
+   * A company's connection is not in `AppSettings.sso.connections`; its login page is reached by a
+   * link that carries the connection id. The call is never anti-bot covered.
    *
-   * @param payload - `connection_id` or `email`, plus the federated start fields
-   * @returns The `/auth/enterprise/start?...` URL to navigate to
+   * @param connectionId - The connection id from the page's address
+   * @returns `{ company, connection }`; `company` is absent for a connection of the whole service
+   * @throws {PassflowError} `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID` for every reason the page is not
+   * available
+   *
+   * @example
+   * ```typescript
+   * const { company, connection } = await passflow.ssoLoginPage(connectionId);
+   * showButton(`Sign in to ${company ?? 'your account'} with ${connection.name}`);
+   * ```
+   */
+  async ssoLoginPage(connectionId: string): Promise<PassflowSsoLoginPage> {
+    try {
+      return await this.authApi.ssoLoginPage(connectionId);
+    } catch (error) {
+      this.handleError(error, 'sso.login-page', 'SSO login page');
+    }
+  }
+
+  /**
+   * Sign in through an SSO connection with a full-page redirect. There is no popup form.
+   *
+   * The start is a POST on every app. The page then goes to the address the server answered, exactly
+   * as answered: always an address on the Passflow server, which sets the sign-in's cookie and goes on
+   * to the identity provider. It works only as a top-level navigation, which this method does. The
+   * server needs its public address set (`general.host`); without it, it refuses the start.
+   *
+   * The sign-in ends as a federated redirect does: `SignIn` with `source: 'federated-landing'` and
+   * `provider: 'sso'`, `TwoFactorRequired`, or an `Error` with operation `federated.redirect`. A
+   * failed start stays on the page and emits one `Error` with operation `sso.redirect`.
+   *
+   * @param payload - Which connection, and the federated start fields
+   * @param payload.connection_id - From `AppSettings.sso.connections` or `ssoLoginPage()`
+   * @param payload.login_hint - The user's email, passed to the identity provider
+   * @param payload.parent_challenge_id - With it the server ignores `redirect_url` and `state`
+   * @param options - `agentTool` sends `X-Passflow-Agent-Tool: 1`
    * @throws {Error} When the SDK has no app id
    *
    * @example
    * ```typescript
-   * const url = passflow.createEnterpriseAuthUrl({
-   *   connection_id: 'c1',
-   *   redirect_url: window.location.origin + '/auth/callback',
-   * });
-   * window.location.assign(url);
-   * ```
-   */
-  createEnterpriseAuthUrl(payload: PassflowEnterpriseAuthPayload): string {
-    return this.authService.createEnterpriseAuthUrl(payload);
-  }
-
-  /**
-   * Starts an enterprise sign-in with a POST and answers the address to navigate to.
-   *
-   * Works on every bot mode: on a `human_only` app the request carries the anti-bot header. The
-   * SDK never navigates; the caller does. No PKCE pair is created.
-   *
-   * @param payload - `connection_id` or `email`, plus the federated start fields
-   * @param options - `agentTool` sends `X-Passflow-Agent-Tool: 1`
-   * @returns `{ auth_url }`, an http or https address
-   * @throws {PassflowError} `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID` when several connections
-   * serve the email's domain (show the picker and start again by `connection_id`),
-   * `ENTERPRISE_NO_CONNECTION_ERROR_ID`, `ENTERPRISE_EMAIL_INVALID_ERROR_ID`,
-   * `ENTERPRISE_START_INPUT_ERROR_ID`, or the federated start's own ids
-   *
-   * @example
-   * ```typescript
-   * try {
-   *   const { auth_url } = await passflow.enterpriseStart({
-   *     email: 'jane@corp.example',
-   *     redirect_url: window.location.origin,
+   * const { sso } = await passflow.getAppSettings();
+   * const [connection] = sso?.connections ?? [];
+   * if (sso?.enabled && connection) {
+   *   passflow.ssoWithRedirect({
+   *     connection_id: connection.id,
+   *     redirect_url: window.location.origin + '/auth/callback',
    *   });
-   *   window.location.assign(auth_url);
-   * } catch (error) {
-   *   if (error instanceof PassflowError && error.id === ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID) {
-   *     // Show the picker from enterpriseResolve(), then start by connection_id
-   *   }
    * }
    * ```
    */
-  async enterpriseStart(
-    payload: PassflowEnterpriseAuthPayload,
-    options?: PassflowAuthOptions,
-  ): Promise<PassflowFederatedStartResponse> {
-    try {
-      return await this.authService.enterpriseStart(payload, options);
-    } catch (error) {
-      this.handleError(error, 'enterprise.start', 'Enterprise start');
-    }
+  ssoWithRedirect(payload: PassflowSsoAuthPayload, options?: PassflowAuthOptions): void {
+    this.authService.ssoWithRedirect(payload, options);
   }
 
   /**
@@ -3042,6 +3032,7 @@ export class Passflow {
    * @param options.acrValues - Sent as `acr_values` (e.g. `'2'` from a step-up challenge)
    * @param options.maxAge - Sent as `max_age`, a non-negative integer of seconds
    * @param options.prompt - `'create'` opens the hosted login on its sign-up page
+   * @param options.connection - Sent as `connection`, the id of the SSO connection to sign in through
    * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `APP_ID_MISSING`,
    * `CONFIDENTIAL_CLIENT`, `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`,
    * `COOKIE_DELIVERY_NOT_SUPPORTED`; or the error of a failed settings read

@@ -341,7 +341,7 @@ export const withLoginSendRefusals = (config: AxiosRequestConfig = {}): AxiosReq
   ({ ...config, [SEND_REFUSAL_MARKER]: LOGIN_SEND }) as AxiosRequestConfig;
 
 /** Seconds from a `Retry-After` header: delta-seconds, or an HTTP date from now (never below 0). */
-const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefined => {
+export const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefined => {
   const value = response ? axiosHeaderReader(response)('Retry-After')?.trim() : undefined;
   if (!value) return undefined;
   if (/^\d+$/.test(value)) return Number.parseInt(value, 10);

@@ -114,9 +114,10 @@ export enum PassflowEndpointPaths {
   // Anti-bot proof-of-work challenges: the app's own, and the device verification page's.
   antiBotChallenge = '/auth/anti-bot/challenge',
   deviceAntiBotChallenge = '/oidc/device/anti-bot/challenge',
-  // Enterprise sign-in: which connections serve an email's domain, and the start through one.
-  enterpriseResolve = '/auth/enterprise/resolve',
-  enterpriseStart = '/auth/enterprise/start',
+  // SSO: whether an email belongs to a company, a connection's own login page, and the start of a sign-in.
+  ssoCompanyLogin = '/auth/sso/company-login',
+  ssoLoginPage = '/auth/sso/login-page',
+  ssoStart = '/auth/sso/start',
   // Device keys: a one-use challenge for an enrol or sign-in proof, and the enrolment itself.
   deviceChallenge = '/auth/device/challenge',
   userDeviceKey = '/user/device/key',
@@ -451,6 +452,8 @@ export type PassflowResponseError = {
     status: number;
     location: string;
     time: string;
+    /** The SSO connection to sign in with instead, as on `error.company.login_required`. */
+    connection_id?: string;
   };
 };
 
@@ -466,6 +469,13 @@ export class PassflowError extends Error {
   status: number;
   location: string;
   time: string;
+  /**
+   * The SSO connection to sign in with instead, when the server's answer names one, as
+   * `COMPANY_LOGIN_REQUIRED_ERROR_ID` can. Start it with `ssoWithRedirect`.
+   */
+  connection_id?: string;
+  /** Seconds to wait, from the `Retry-After` of the answer, on a call whose 429 is a `PassflowError`, as `ssoCompanyLogin`. */
+  retryAfter?: number;
   /** Declared here rather than inherited: `Error.cause` is ES2022 and this build targets ES2021 libs. */
   readonly cause?: unknown;
 
@@ -477,6 +487,7 @@ export class PassflowError extends Error {
     this.status = error?.status ?? 500;
     this.location = error?.location ?? 'unknown';
     this.time = error?.time ?? new Date().toISOString();
+    if (typeof error?.connection_id === 'string') this.connection_id = error.connection_id;
     if (options?.cause !== undefined) this.cause = options.cause;
   }
 }
@@ -499,14 +510,20 @@ export const ANTI_BOT_PROVIDER_FAILED_ERROR_ID = 'error.anti_bot.provider_failed
 /** The built-in proof of work could not be solved: no Web Crypto, a worker error, or no number found. */
 export const ANTI_BOT_SOLVE_FAILED_ERROR_ID = 'error.anti_bot.solve_failed';
 
-/** The email is not one plain address (enterprise resolve and start, 400). */
-export const ENTERPRISE_EMAIL_INVALID_ERROR_ID = 'error.api.enterprise.email_invalid';
-/** The enterprise start named neither or both of `connection_id` and `email` (400). */
-export const ENTERPRISE_START_INPUT_ERROR_ID = 'error.api.enterprise.start_input';
-/** No connection the picker shows serves the email's domain (400). */
-export const ENTERPRISE_NO_CONNECTION_ERROR_ID = 'error.api.enterprise.no_connection';
-/** Several connections serve the email's domain: show the picker and start by `connection_id` (400). */
-export const ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID = 'error.api.enterprise.connection_ambiguous';
+/** The connection has no login page to show, whatever the reason (`ssoLoginPage`, 404). */
+export const SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID = 'error.sso.login_page.not_found';
+/** The connection cannot be used: the SSO start's 400, or `?error=` at `redirect_url`. */
+export const SSO_CONNECTION_UNAVAILABLE_ERROR_ID = 'error.sso.unavailable';
+/** The app allows SSO only, and another sign-in was tried (403). */
+export const SSO_CONNECTION_REQUIRED_ERROR_ID = 'error.auth.flow.connection.required';
+/** An account with this email exists and is not connected: `?error=` at `redirect_url`. */
+export const SSO_EMAIL_TAKEN_ERROR_ID = 'error.sso.email.taken';
+/**
+ * The address belongs to a company, and a new account with it is made only through the company's login
+ * (403, and `?error=` at `redirect_url`). `PassflowError.connection_id` names the connection; it can be
+ * missing.
+ */
+export const COMPANY_LOGIN_REQUIRED_ERROR_ID = 'error.company.login_required';
 
 /** The sign-in was refused until the user changes the password; no token comes with it. */
 export class PassflowPasswordChangeRequiredError extends PassflowError {
@@ -830,12 +847,9 @@ export type AppType = 'web' | 'spa' | 'bff' | 'android' | 'ios' | 'desktop' | 'm
 
 export type TokenDeliveryMethod = 'json_body' | 'cookie' | '';
 
-/** One connection in `AppSettings.connections`. */
-export type AppSettingsConnection = {
-  /**
-   * The bare connection id. The provider for `federatedAuthWithRedirect` and
-   * `federatedAuthWithPopup` is `conn_<id>`: pass `` `conn_${id}` ``.
-   */
+/** One SSO connection a sign-in page shows a button for. */
+export type AppSettingsSsoConnection = {
+  /** The `connection_id` of `ssoWithRedirect`. */
   id: string;
   /** What the sign-in button shows. */
   name: string;
@@ -843,11 +857,27 @@ export type AppSettingsConnection = {
   provider: string;
 };
 
+/** Single sign-on, as the app's sign-in page shows it. */
+export type AppSettingsSso = {
+  /** `false`: show nothing about SSO. */
+  enabled: boolean;
+  /**
+   * `true`: the server refuses every other sign-in. `enabled` is then always `true` and `connections`
+   * holds exactly one connection: show only its button.
+   */
+  only: boolean;
+  /**
+   * The connections of the whole service; a company's own connection is never listed. Start one with
+   * `ssoWithRedirect` directly: `ssoLoginPage` can answer 404 for a listed connection.
+   */
+  connections: AppSettingsSsoConnection[];
+};
+
 /**
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * `connections`, `defaults`, `google`, `security_keys` and `token_delivery` when the server has them; the rest come
+ * `defaults`, `google`, `security_keys`, `sso` and `token_delivery` when the server has them; the rest come
  * with admin reads.
  */
 export type AppSettings = {
@@ -873,11 +903,8 @@ export type AppSettings = {
    * on servers that do not report it.
    */
   public_client?: boolean;
-  /**
-   * The enabled, verified connections a sign-in button may offer for this app. Empty when the app
-   * has none; absent when the server has no connection storage.
-   */
-  connections?: AppSettingsConnection[];
+  /** Single sign-on. Absent on a server without SSO support. */
+  sso?: AppSettingsSso;
   custom_sms_messages?: boolean;
   registration_allowed: boolean;
   invite_only_registration?: boolean;
@@ -1010,7 +1037,6 @@ export type PassflowFederatedStartBody = {
   code_challenge?: string;
   code_challenge_method?: 'S256';
   state?: string;
-  login_hint?: string;
 };
 
 export type PassflowFederatedStartResponse = {
@@ -1074,27 +1100,29 @@ export type PassflowFederatedNativeCompleteBody = {
   id_token: string;
 };
 
-/** The identity provider protocol of an enterprise connection. */
-export type PassflowEnterpriseProtocol = 'oidc' | 'saml';
-
-/** One connection a picker can offer: nothing more of the connection is sent. */
-export type PassflowEnterpriseConnection = {
+/** `POST /auth/sso/start`: the federated start's fields plus the connection. */
+export type PassflowSsoStartBody = PassflowFederatedStartBody & {
   connection_id: string;
-  display_name: string;
-  protocol: PassflowEnterpriseProtocol;
+  login_hint?: string;
 };
 
-/** `POST /auth/enterprise/resolve`. `connections` is always an array, empty when not available. */
-export type PassflowEnterpriseResolveResponse = {
-  available: boolean;
-  connections: PassflowEnterpriseConnection[];
+/**
+ * `Passflow.ssoCompanyLogin`: whether to offer the company's login for an email.
+ *
+ * - `none`: go on as usual.
+ * - `possible`: offer it beside the other ways.
+ * - `required`: open the connection at once.
+ */
+export type PassflowSsoCompanyLogin =
+  | { company_login: 'none' }
+  | { company_login: 'possible' | 'required'; connection_id: string };
+
+/** `Passflow.ssoLoginPage`: what a connection's own login page shows. */
+export type PassflowSsoLoginPage = {
+  /** The company's name. Absent for a connection of the whole service. */
+  company?: string;
+  connection: AppSettingsSsoConnection;
 };
-
-/** Exactly one of a connection id, or an email whose domain has exactly one connection. */
-export type PassflowEnterpriseTarget = { connection_id: string; email?: never } | { email: string; connection_id?: never };
-
-/** `POST /auth/enterprise/start`: the federated start body plus the connection or email. */
-export type PassflowEnterpriseStartBody = PassflowFederatedStartBody & PassflowEnterpriseTarget;
 
 /**
  * A write-only app secret that the admin API clears by name with
@@ -1285,15 +1313,8 @@ export type PassflowSecurityKeyAuthenticatePayload = PassflowPasskeyPayload & {
 };
 
 export type PassflowFederatedAuthPayload = {
-  /**
-   * A social provider, or `conn_<connection_id>` for an enterprise (OIDC or SAML) connection. The
-   * `connection_id` comes from `enterpriseResolve()`. A "Sign in with SSO" button and its picker
-   * should resolve the email, then run `federatedAuthWithRedirect` or `federatedAuthWithPopup`
-   * with `conn_<connection_id>` (which keep PKCE and the landing exchange), or call
-   * `enterpriseStart()`. They should never use `createEnterpriseAuthUrl()`: a refused GET start
-   * lands on the server's error page, not on the app, and a `human_only` app refuses it with 403.
-   */
-  provider: Providers | `conn_${string}`;
+  /** A social provider. An SSO connection starts with `ssoWithRedirect`. */
+  provider: Providers;
   redirect_url: string;
   scopes?: string[];
   invite_token?: string;
@@ -1304,20 +1325,25 @@ export type PassflowFederatedAuthPayload = {
   state?: string;
   /** The hosted login's OIDC parent sign-in, when the federated sign-in runs under one. */
   parent_challenge_id?: string;
-  /**
-   * The email the user typed, passed to the identity provider so it can skip asking again. Sent
-   * only for a `conn_<connection_id>` provider; a social provider ignores it.
-   */
-  login_hint?: string;
 };
 
 export type PassflowFederatedAuthExtendedPayload = PassflowFederatedAuthPayload & {
   device?: string;
 };
 
-/** An enterprise start: the federated start's fields, with the connection or email instead of a provider. */
-export type PassflowEnterpriseAuthPayload = Omit<PassflowFederatedAuthPayload, 'provider' | 'login_hint'> &
-  PassflowEnterpriseTarget;
+/**
+ * `Passflow.ssoWithRedirect`: the federated payload with a connection instead of a provider. With
+ * `parent_challenge_id` the server ignores `redirect_url` and `state`.
+ */
+export type PassflowSsoAuthPayload = Omit<
+  PassflowFederatedAuthPayload,
+  'provider' | 'code_challenge' | 'code_challenge_method'
+> & {
+  /** `AppSettingsSsoConnection.id`. */
+  connection_id: string;
+  /** The user's email, passed to the identity provider so it need not ask again. */
+  login_hint?: string;
+};
 
 export type PassflowValidatePayload = {
   otp: string;

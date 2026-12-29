@@ -145,6 +145,9 @@ leaving, and listen for failures:
 - A missing `appId` still throws synchronously.
 - Any later failure emits `Error` with operation `federated.redirect`, and the page stays.
 
+`ssoWithRedirect` keeps its verifier and lands the same way, but a failed start has operation `sso.redirect`.
+See [sso.md](sso.md).
+
 `federatedAuthWithPopup` finishes in the opening tab as before. If the browser blocks the popup, the
 SDK falls back to a redirect, so a popup host's `redirect_url` page must also handle a landing. On a
 PKCE app the popup's callback must carry a code; a callback with tokens instead (query or fragment) is
@@ -229,6 +232,14 @@ secret and none of the SDK's own headers.
 Every refused landing clears the slot, removes `code`, `state`, `iss`, `error` and `error_description`
 from the URL, stores nothing, and is not retried. Every outcome is emitted after an `await`, so a
 subscriber attached right after the call hears it.
+
+### Through an SSO connection: `connection`
+
+`authRedirect({ connection })` sends the id of an SSO connection as `connection`: the hosted sign-in then goes
+through that connection, and only a sign-in through it completes the request. Use it, for example, with the
+`connection_id` of a refused sign-up ([sso.md](sso.md#when-a-sign-up-is-refused)). Left out or empty, the
+request is the same as without the option. With it, `prompt: 'create'` opens no sign-up page. A connection the app cannot use lands with one `Error` with
+operation `oidc.redirect`.
 
 ### Step-up: `acrValues` and `maxAge`
 

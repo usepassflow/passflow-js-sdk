@@ -54,6 +54,8 @@ export const startOidcAuthorization = async (options: {
   maxAge?: number;
   /** Sent as `prompt` when given. */
   prompt?: 'create';
+  /** Sent as `connection` when given. */
+  connection?: string;
   /** The caller's own `state`, stored for the landing. */
   appState?: string;
 }): Promise<string> => {
@@ -97,6 +99,7 @@ export const startOidcAuthorization = async (options: {
     ...(options.acrValues ? { acr_values: options.acrValues } : {}),
     ...(options.maxAge !== undefined ? { max_age: String(options.maxAge) } : {}),
     ...(options.prompt ? { prompt: options.prompt } : {}),
+    ...(options.connection ? { connection: options.connection } : {}),
   }).toString();
   return authorize.toString();
 };

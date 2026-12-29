@@ -1103,19 +1103,17 @@ export type PassflowEnterpriseStartBody = PassflowFederatedStartBody & PassflowE
  *
  * - `debug_otp_code_for_registration`: an `AppSettings` field. Answers return it as an empty
  *   string; `AppSettings.debug_otp_code_set` tells whether one is stored.
- * - `fcm_server_key`, `webpush_vapid_private_key`: push settings in the app's
- *   `two_factor_settings`. Both are absent from every answer; `webpush_vapid_public_key` is
- *   still returned.
+ * - `webpush_vapid_private_key`: a push setting in the app's `two_factor_settings`. It is
+ *   absent from every answer; `webpush_vapid_public_key` is still returned.
  *
  * On write, a blank or absent value keeps the stored secret and a non-blank value replaces it.
  * DELETE is the only way to clear one. See docs/admin-secrets.md.
  */
-export type AppSecretName = 'debug_otp_code_for_registration' | 'fcm_server_key' | 'webpush_vapid_private_key';
+export type AppSecretName = 'debug_otp_code_for_registration' | 'webpush_vapid_private_key';
 
 /** Every `AppSecretName`, in the order the type lists them. */
 export const APP_SECRET_NAMES: readonly AppSecretName[] = Object.freeze([
   'debug_otp_code_for_registration',
-  'fcm_server_key',
   'webpush_vapid_private_key',
 ]);
 
@@ -1336,10 +1334,8 @@ export type PassflowSettingsAll = {
 };
 
 export type PassflowPasswordPolicySettings = {
-  restrict_min_password_length: boolean;
   min_password_length: number;
   reject_compromised: boolean;
-  enforce_password_strength: 'none' | 'weak' | 'average' | 'strong';
   require_lowercase: boolean;
   require_uppercase: boolean;
   require_number: boolean;
@@ -1355,13 +1351,10 @@ export type PassflowPasskeySettings = {
   registration?: {
     user_verification: PassflowPasskeyProviderOption;
     authenticator_attachment: 'platform' | 'cross-platform' | 'any';
-    discoverable_key: PassflowPasskeyProviderOption;
-    attestation_metadata: PassflowPasskeyProviderOption;
     extensions: unknown;
   };
   authentication?: {
     user_verification: PassflowPasskeyProviderOption;
-    attestation_metadata: PassflowPasskeyProviderOption;
     extensions: unknown;
   };
 };

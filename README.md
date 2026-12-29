@@ -2565,7 +2565,7 @@ type AppSettings = {
   debug_otp_code_for_registration?: string; // write-only: answers return ""
   debug_otp_code_set?: boolean; // read-only: true when a code is stored
 };
-type AppSecretName = "debug_otp_code_for_registration" | "fcm_server_key" | "webpush_vapid_private_key";
+type AppSecretName = "debug_otp_code_for_registration" | "webpush_vapid_private_key";
 const APP_SECRET_NAMES: readonly AppSecretName[]; // DELETE /admin/apps/{id}/secrets/{name}
 
 type MaskedSecret = string; // "mask://********" or "mask://********/<16 hex>"

@@ -15,8 +15,8 @@ import {
 } from '../../lib/index';
 
 describe('app secrets', () => {
-  test('APP_SECRET_NAMES lists the three clearable secrets in order', () => {
-    expect(APP_SECRET_NAMES).toEqual(['debug_otp_code_for_registration', 'fcm_server_key', 'webpush_vapid_private_key']);
+  test('APP_SECRET_NAMES lists the two clearable secrets in order', () => {
+    expect(APP_SECRET_NAMES).toEqual(['debug_otp_code_for_registration', 'webpush_vapid_private_key']);
   });
 
   test('APP_SECRET_NAMES cannot be changed at runtime', () => {
@@ -25,9 +25,7 @@ describe('app secrets', () => {
 
   test('APP_SECRET_NAMES is typed as the AppSecretName union', () => {
     expectTypeOf(APP_SECRET_NAMES).toEqualTypeOf<readonly AppSecretName[]>();
-    expectTypeOf<AppSecretName>().toEqualTypeOf<
-      'debug_otp_code_for_registration' | 'fcm_server_key' | 'webpush_vapid_private_key'
-    >();
+    expectTypeOf<AppSecretName>().toEqualTypeOf<'debug_otp_code_for_registration' | 'webpush_vapid_private_key'>();
   });
 
   test('AppSettings carries the debug OTP code as write-only and its presence as read-only', () => {

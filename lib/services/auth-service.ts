@@ -677,8 +677,7 @@ export class AuthService {
     // A new session takes the request's scopes; any other answer (a join, a cookie-mode refresh)
     // keeps the stored ones: saveTokens leaves a list the answer does not name in place.
     // An answer with only a redirect starts no session here, so it brings no scopes either.
-    const redirectOnly =
-      !this.tokenDeliveryManager.isCookieMode() && !this.tokenDeliveryManager.isBFFMode() && !response.access_token;
+    const redirectOnly = this.tokenDeliveryManager.isJsonMode() && !response.access_token;
     if (options?.replace && !redirectOnly) response.scopes = scopes;
     this.storageManager.saveTokens(response, this.tokenDeliveryManager.getMode(), options);
     // A new session replaces the cache; any other answer is merged over what is stored, token

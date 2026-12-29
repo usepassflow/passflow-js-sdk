@@ -235,10 +235,11 @@ The server makes `user_state`; it is not the `state` you gave. A `?code=` withou
 ## The claim in the tokens
 
 After an SSO login the ID token and the access token carry `pf_sso`, also after a second factor and after a
-refresh. The refresh token does not.
+refresh. The refresh token does not. The ID token needs the `openid` scope; in a
+[cookie app](cookie-delivery.md) it is the only token the page has.
 
 ```typescript
-const sso = passflow.getParsedTokens()?.access_token?.pf_sso; // { connection_id, tenant_id? } or undefined
+const sso = passflow.getParsedTokens()?.id_token?.pf_sso; // { connection_id, tenant_id? } or undefined
 ```
 
 - The claim belongs to the login, not to the user: the same person has none after a password login.

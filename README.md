@@ -16,7 +16,7 @@ a server release with the `/auth/sso` routes, with the server's public address s
   | `enterpriseStart(payload)`, `createEnterpriseAuthUrl(payload)` | `ssoWithRedirect(payload)`, by `connection_id` |
   | The provider `conn_<id>` and `login_hint` on `federatedAuthWithRedirect` and `federatedAuthWithPopup` | `ssoWithRedirect({ connection_id, login_hint })` |
   | `AppSettings.connections`, type `AppSettingsConnection` | `AppSettings.sso.connections`, type `AppSettingsSsoConnection` |
-  | The `PassflowEnterprise*` types | `PassflowSsoAuthPayload`, `PassflowSsoStartBody`, `PassflowSsoLoginPage` |
+  | The `PassflowEnterprise*` types | `PassflowSsoAuthPayload`, `PassflowSsoStartBody`, `PassflowSsoLoginPage`, `PassflowSsoCompanyLogin` |
   | The `ENTERPRISE_*_ERROR_ID` constants | The `SSO_*_ERROR_ID` constants |
   | The operations `enterprise.resolve` and `enterprise.start` | `sso.company-login`, `sso.login-page` and `sso.redirect` |
   | `restrict_min_password_length` in the password policy type | `min_password_length`: a length above 0 applies |
@@ -33,14 +33,16 @@ a server release with the `/auth/sso` routes, with the server's public address s
 - Added: `PassflowError.connection_id`, the connection to offer when a sign-up is refused with
   `COMPANY_LOGIN_REQUIRED_ERROR_ID` (`error.company.login_required`). It can be missing.
 - Added: `PassflowError.retryAfter`, the seconds of a 429's `Retry-After` when the page can read it, on the calls
-  that reject every 429 with a plain `PassflowError`: `ssoCompanyLogin`, `passwordlessSignIn`, the PKCE exchange.
+  that reject every 429 with a plain `PassflowError`, such as `ssoCompanyLogin`, `passwordlessSignIn` and the PKCE
+  exchange.
 - Added: `ssoLoginPage(connectionId)` answers the company's name and the connection for a company's login page.
 - Added: `ssoWithRedirect(payload, options?)` starts the sign-in with a POST on every app and leaves the page. A
   failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.
 - Added: `authRedirect({ connection })` sends the hosted sign-in through one SSO connection.
 - Added: `Token.pf_sso`, `{ connection_id, tenant_id? }`, the connection a login came through.
 - Added: `AppSettings.registration_requires_proven_email`. With `true`, ask for an email in a passkey or
-  security-key sign-up too. It is absent on servers that do not report it.
+  security-key sign-up too, except in a passkey sign-up with an invitation emailed to its address. It is absent on
+  servers that do not report it.
 - Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
   `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
   come too: show the server's message.

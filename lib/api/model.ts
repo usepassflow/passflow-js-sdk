@@ -876,7 +876,7 @@ export type AppSettingsSso = {
 /**
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
- * merge flags, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
+ * merge flags, `registration_requires_proven_email`, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
  * `defaults`, `google`, `security_keys`, `sso` and `token_delivery` when the server has them; the rest come
  * with admin reads.
  */

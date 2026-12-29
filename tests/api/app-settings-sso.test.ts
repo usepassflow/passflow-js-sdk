@@ -10,7 +10,7 @@ describe('getAppSettings: sso', () => {
   test('returns the sso block the server answered, unchanged', async () => {
     const answered: AppSettingsSso = {
       enabled: true,
-      only: true,
+      only: false,
       connections: [
         { id: 'acme', name: 'Acme Corp', provider: 'okta' },
         { id: '01hzy3', name: 'Globex', provider: 'entra' },
@@ -22,7 +22,7 @@ describe('getAppSettings: sso', () => {
 
     expect(sso).toEqual({
       enabled: true,
-      only: true,
+      only: false,
       connections: [
         { id: 'acme', name: 'Acme Corp', provider: 'okta' },
         { id: '01hzy3', name: 'Globex', provider: 'entra' },

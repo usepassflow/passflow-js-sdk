@@ -993,7 +993,8 @@ export type PassflowAuthOptions = {
   /**
    * Sends `X-Passflow-Agent-Tool: 1`. Set only by agent tool actions; the server then refuses a
    * device parent. A federated start with it is sent as a POST, because a header cannot ride a
-   * navigation.
+   * navigation. The PKCE code exchange made in the same call sends the header too; a later step
+   * sends it only when its own call gets the option.
    */
   agentTool?: boolean;
 };

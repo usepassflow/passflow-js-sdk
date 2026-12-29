@@ -172,6 +172,9 @@ another site that starts federated sign-in itself on a `human_only` app can fail
 which the server refuses a device parent. Only agent tool actions set it. With it, a federated
 start is always a POST.
 
+The header also goes on the PKCE code exchange made in the same call. A later step (a second factor,
+an emailed code, a redirect's return) sends it only if its own call was given the option.
+
 ```typescript
 await passflow.signIn({ email, password }, { agentTool: true });
 ```

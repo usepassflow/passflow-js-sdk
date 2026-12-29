@@ -425,12 +425,12 @@ export class AuthAPI {
    * Every exchange goes through here, so this is the one place that keeps the code and the
    * verifier out of its errors: it rejects only with a `PassflowError`.
    */
-  async pkceExchange(code: string, verifier: string): Promise<PassflowAuthorizationResponse> {
+  async pkceExchange(code: string, verifier: string, options?: PassflowAuthOptions): Promise<PassflowAuthorizationResponse> {
     try {
       return await this.axiosClient.post<PassflowAuthorizationResponse, { authz_code: string; verifier: string }>(
         PassflowEndpointPaths.pkceExchange,
         { authz_code: code, verifier },
-        SIGN_IN_REQUEST_CONFIG,
+        callConfig(SIGN_IN_REQUEST_CONFIG, undefined, undefined, options),
       );
     } catch (error) {
       throw toPlainError(error, PassflowEndpointPaths.pkceExchange, 'error.pkce.exchange', SIGN_IN_FAILED_MESSAGE);

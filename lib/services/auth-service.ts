@@ -982,11 +982,12 @@ export class AuthService {
   private async exchangeCode(
     response: PassflowAuthorizationResponse,
     pkce: PkcePair | undefined,
+    options?: PassflowAuthOptions,
   ): Promise<PassflowAuthorizationResponse> {
     if (!response.code || !pkce) {
       return response;
     }
-    return await this.authApi.pkceExchange(response.code, pkce.verifier);
+    return await this.authApi.pkceExchange(response.code, pkce.verifier, ...optionArg(options));
   }
 
   /**
@@ -1170,7 +1171,7 @@ export class AuthService {
         return answer;
       }
 
-      const response = await this.exchangeCode(answer, pkce);
+      const response = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(response, payload.email)) {
         return response;
       }
@@ -1237,7 +1238,7 @@ export class AuthService {
         return answer;
       }
 
-      const response = await this.exchangeCode(answer, pkce);
+      const response = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(response, payload.user.email)) {
         return response;
       }
@@ -1357,7 +1358,7 @@ export class AuthService {
         if (!record) {
           throw new Error(VERIFIER_GONE_MESSAGE);
         }
-        exchanged = await this.authApi.pkceExchange(answer.code, record.verifier);
+        exchanged = await this.authApi.pkceExchange(answer.code, record.verifier, ...optionArg(options));
         if (this.handlePendingSecondFactor(exchanged)) {
           this.forgetPendingPasswordless();
           return { ...exchanged, redirect_url: answer.redirect_url ?? '' };
@@ -2264,7 +2265,7 @@ export class AuthService {
         return answer;
       }
 
-      const responseRegisterComplete = await this.exchangeCode(answer, pkce);
+      const responseRegisterComplete = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(responseRegisterComplete)) {
         return responseRegisterComplete;
       }
@@ -2319,7 +2320,7 @@ export class AuthService {
         return answer;
       }
 
-      const responseAuthenticateComplete = await this.exchangeCode(answer, pkce);
+      const responseAuthenticateComplete = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(responseAuthenticateComplete)) {
         return responseAuthenticateComplete;
       }
@@ -2382,7 +2383,7 @@ export class AuthService {
         return answer;
       }
 
-      const responseRegisterComplete = await this.exchangeCode(answer, pkce);
+      const responseRegisterComplete = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(responseRegisterComplete)) {
         return responseRegisterComplete;
       }
@@ -2437,7 +2438,7 @@ export class AuthService {
         return answer;
       }
 
-      const responseAuthenticateComplete = await this.exchangeCode(answer, pkce);
+      const responseAuthenticateComplete = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(responseAuthenticateComplete)) {
         return responseAuthenticateComplete;
       }
@@ -2562,7 +2563,7 @@ export class AuthService {
         return answer;
       }
 
-      const response = await this.exchangeCode(answer, pkce);
+      const response = await this.exchangeCode(answer, pkce, options);
       if (this.handlePendingSecondFactor(response)) {
         return response;
       }
@@ -2795,7 +2796,7 @@ export class AuthService {
       if (pkce) {
         // An SDK-mode app answers with a code; tokens in the URL are not accepted from it.
         if (!code) throw tokensInUrlNotAllowed();
-        tokensData = await this.authApi.pkceExchange(code, pkce.verifier);
+        tokensData = await this.authApi.pkceExchange(code, pkce.verifier, ...optionArg(options));
         if (this.handlePendingSecondFactor(tokensData)) {
           return;
         }

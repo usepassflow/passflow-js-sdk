@@ -123,6 +123,17 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   send `webauthn_data`; both starts carry anti-bot operations `security-key.*`; sign-in complete takes the
   device proof. `AppSettings.security_keys` gates them server-side. Contract: `docs/security-keys.md`.
 
+### SSO
+- A sign-in method of its own, not a federated provider: `AppSettings.sso` (`enabled`, `only`, `connections`),
+  `ssoLoginPage(connectionId)` (`GET /auth/sso/login-page`, not anti-bot covered) and `ssoWithRedirect`
+  (`POST /auth/sso/start` on every app, anti-bot operation `sso.start`, no popup). It goes to `auth_url` as
+  answered, never fetches it. A failed start is one `Error` with operation `sso.redirect`.
+- `ssoCompanyLogin(email)` (`POST /auth/sso/company-login`): the email goes in the body only, never in an
+  address, a log, an event or an error.
+- `AuthService.redirectToSignIn` is shared with `federatedAuthWithRedirect`: PKCE pair, federated slot (provider
+  `sso`), navigation. The landing is the federated one. Contract: `docs/sso.md`.
+- `authRedirect({ connection })` sends `connection` to `/oidc/authorize`: hosted sign-in through that connection.
+
 ### Event System
 - Centralized event notifications via `PassflowStore`
 - Events: signin, signout, register, error, refresh

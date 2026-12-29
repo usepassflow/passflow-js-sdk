@@ -30,8 +30,8 @@ export type Token = {
   tenants?: TenantClaim[];
   /**
    * The SSO connection this login came through, in the ID and access token. Absent after any other login.
-   * `tenant_id` is the connection's company: absent for a connection of the whole service, or when the
-   * app was not granted that tenant.
+   * `tenant_id` is the connection's company: absent for a connection of the whole service, or in the
+   * token of an OAuth client that was not granted that tenant.
    */
   pf_sso?: { connection_id: string; tenant_id?: string };
   payload?: unknown;

@@ -11,6 +11,8 @@
     `/oidc/end_session` it makes ends the hosted login's own session.
   - Offline, or when the server does not answer, only this browser is signed out. For an app with a secret whose
     access token has expired when the page leaves, end the session from your server.
+  - Finishing the request after the page is left needs `fetch` with `keepalive`: Chrome 66, Safari 13, Firefox 133 or
+    later. In an older browser, await `logOut()` before you navigate.
 - Added: `PlatformAdapter.onPageHide`, optional. `WebAdapter` sets it.
 - Fixed: a sign-in answered with only `redirect_url` no longer replaces the stored scopes of the session that is
   signed in.

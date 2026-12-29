@@ -2,6 +2,41 @@
 
 ## Changelog
 
+### Version 0.61.0
+
+Breaking. SSO is now a sign-in method of its own, for the connections of a service and of a company. It needs
+a server release with the `/auth/sso` routes, with the server's public address set (`general.host` or
+`PASSFLOW_HOST_NAME`). See [docs/sso.md](docs/sso.md).
+
+- Removed, with no alias:
+
+  | Gone | Use instead |
+  | --- | --- |
+  | `enterpriseResolve(email)` | `AppSettings.sso.connections` for the buttons, `ssoLoginPage(connectionId)` for a company's page, `ssoCompanyLogin(email)` for an email |
+  | `enterpriseStart(payload)`, `createEnterpriseAuthUrl(payload)` | `ssoWithRedirect(payload)`, by `connection_id` |
+  | The provider `conn_<id>` and `login_hint` on `federatedAuthWithRedirect` and `federatedAuthWithPopup` | `ssoWithRedirect({ connection_id, login_hint })` |
+  | `AppSettings.connections`, type `AppSettingsConnection` | `AppSettings.sso.connections`, type `AppSettingsSsoConnection` |
+  | The `PassflowEnterprise*` types | `PassflowSsoAuthPayload`, `PassflowSsoStartBody`, `PassflowSsoLoginPage` |
+  | The `ENTERPRISE_*_ERROR_ID` constants | The `SSO_*_ERROR_ID` constants |
+  | The operations `enterprise.resolve` and `enterprise.start` | `sso.company-login`, `sso.login-page` and `sso.redirect` |
+
+- **Company sign-in has no popup any more.** It worked with `federatedAuthWithPopup` and the provider
+  `conn_<id>`. `ssoWithRedirect` is a redirect only. The popup stays for the social providers.
+- Added: `AppSettings.sso`, `{ enabled, only, connections }`. With `only: true` the server refuses every other
+  sign-in, so show only the connection's button.
+- Added: `ssoCompanyLogin(email)` answers whether an email belongs to a company with a login of its own: `none`,
+  or `possible` or `required` with a `connection_id`. A failed call means `none`. No error or event holds the
+  email.
+- Added: `PassflowError.connection_id`, the connection to offer when a sign-up is refused with
+  `COMPANY_LOGIN_REQUIRED_ERROR_ID` (`error.company.login_required`). It can be missing.
+- Added: `ssoLoginPage(connectionId)` answers the company's name and the connection for a company's login page.
+- Added: `ssoWithRedirect(payload, options?)` starts the sign-in with a POST on every app and leaves the page. A
+  failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.
+- Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
+  `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
+  come too: show the server's message.
+- SAML single logout (`logOut({ followSamlLogout })`) is unchanged.
+
 ### Version 0.60.1
 
 - Fixed: a sign-in call with `{ agentTool: true }` sends `X-Passflow-Agent-Tool: 1` also on the PKCE code
@@ -645,7 +680,7 @@ Against an older server `googleNativeAvailable()` answers `false` and nothing el
   `saml_logout_url` (a SAML connection with SP-initiated logout), after the local session is
   cleared; `{}` otherwise. `logOut({ followSamlLogout: true })` also navigates there. Without the
   option nothing new navigates. `PassflowLogoutResponse.saml_logout_url` and `LogOutResult` are
-  new types. See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
+  new types. See [docs/sso.md](docs/sso.md#single-logout-saml).
 
 ### Version 0.39.4
 
@@ -765,7 +800,7 @@ Against an older server `googleNativeAvailable()` answers `false` and nothing el
   a sign-in through a connection, given its `connection_id` or an email, with a POST that answers
   `{ auth_url }` and carries the anti-bot header on a `human_only` app.
   `createEnterpriseAuthUrl(payload)` builds the same start as a GET address for a plain link.
-  Needs Passflow server v0.79.0 or later. See [docs/enterprise-sso.md](docs/enterprise-sso.md).
+  Needs Passflow server v0.79.0 or later. See [docs/sso.md](docs/sso.md).
 - Added: `federatedAuthWithRedirect` and `federatedAuthWithPopup` take `conn_<connection_id>` as
   the provider, so a "Sign in with SSO" button keeps PKCE and the landing exchange.
 - Added: the refusal ids `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID`,
@@ -1027,7 +1062,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
     - [Sign Out](#sign-out)
     - [Passwordless Authentication](#passwordless-authentication)
     - [Federated Authentication](#federated-authentication)
-    - [Enterprise SSO](#enterprise-sso)
+    - [SSO](#sso)
     - [Passkey Authentication](#passkey-authentication)
     - [Password Reset](#password-reset)
     - [Email verification](#email-verification)
@@ -1129,7 +1164,7 @@ After a hosted sign-in it goes there instead of `/oidc/end_session`, so the iden
 its session too. The logout request carries `postLogoutRedirectUri` when set; after a hosted
 sign-in it carries the address the hosted sign-in landed on by default. The identity provider's
 logout then returns the browser there instead of Passflow's signed-out page (Passflow server
-v0.137.1 or later; older servers ignore it). See [docs/enterprise-sso.md](docs/enterprise-sso.md#single-logout-saml).
+v0.137.1 or later; older servers ignore it). See [docs/sso.md](docs/sso.md#single-logout-saml).
 
 ### Quick Passwordless Authentication
 
@@ -1549,31 +1584,29 @@ SDK cannot tell which. So with `'native'`, a user whose browser does not show th
 gets no redirect from a click. An app that wants the second click to go to Google's page sets
 `'native-then-redirect'`.
 
-### Enterprise SSO
+### SSO
 
-An app can offer enterprise connections (OIDC or SAML) by email domain. `enterpriseResolve` answers
-which connections serve the email; the `connection_id` it returns starts one.
+An app's settings list the SSO connections to show as buttons. `ssoWithRedirect` starts one and leaves the page:
 
 ```typescript
-const { connections } = await passflow.enterpriseResolve("jane@corp.example");
-if (connections.length === 1) {
-  passflow.federatedAuthWithRedirect({
-    provider: `conn_${connections[0].connection_id}`,
-    redirect_url: window.location.origin,
-  });
-} else if (connections.length > 1) {
-  // Show a picker (display_name, protocol), then start the chosen connection the same way.
-} else {
-  // No connection serves this domain: SSO is not set up for it.
+const { sso } = await passflow.getAppSettings();
+if (sso?.enabled) {
+  for (const { id, name } of sso.connections) {
+    addButton(name, () => passflow.ssoWithRedirect({ connection_id: id, redirect_url: window.location.origin }));
+  }
 }
 ```
 
-A "Sign in with SSO" button and its picker use `enterpriseResolve` plus the federated flows with
-`conn_<connection_id>` (which keep PKCE and the landing exchange), or `enterpriseStart`, the POST form
-that answers `{ auth_url }` and rejects with `ENTERPRISE_CONNECTION_AMBIGUOUS_ERROR_ID` when the picker is
-needed. They never use `createEnterpriseAuthUrl`, the GET form: a refused GET lands on the server's error
-page, not on the app, and a `human_only` app refuses it with 403. Contract and error ids:
-[docs/enterprise-sso.md](docs/enterprise-sso.md).
+With `sso.only` the server refuses every other sign-in: show only that button. A company's own connection is not
+in the list. Its login page gets the connection id from its address and calls `ssoLoginPage(connectionId)`, which
+answers `{ company, connection }`.
+
+When the user submits an email, ask `ssoCompanyLogin(email)` once, before `passwordlessSignIn`. It answers whether
+to offer the company's login, with the `connection_id` to start. A failed call means `none`.
+
+A failed start stays on the page and emits `Error` with operation `sso.redirect`. The landing works as the
+federated one. It needs a server release with the `/auth/sso` routes. Contract and error ids:
+[docs/sso.md](docs/sso.md).
 
 ### Passkey Authentication
 
@@ -2348,9 +2381,9 @@ Configuration options:
 | `googleNativeSignIn(payload, options?)`                    | Sign in with Google's account picker   |
 | `googleSignInMethod(trigger)`                              | What a Google click or a page open does now |
 | `googleSignInNeedsRedirect(error)`                         | Whether a click whose picker failed must redirect at once |
-| `enterpriseResolve(email)`                                 | Enterprise connections for the email's domain |
-| `enterpriseStart(payload, options?)`                       | Start an enterprise sign-in; answers `{ auth_url }` |
-| `createEnterpriseAuthUrl(payload)`                         | The GET enterprise start address (not for `human_only` apps) |
+| `ssoCompanyLogin(email)`                                   | Whether an email belongs to a company with its own login |
+| `ssoLoginPage(connectionId)`                               | What a company's own login page shows  |
+| `ssoWithRedirect(payload, options?)`                       | Sign in through an SSO connection using redirect |
 | `passkeyRegister(payload)`                                 | Register a new passkey                 |
 | `passkeyAuthenticate(payload)`                             | Authenticate with a passkey            |
 | `sendPasswordResetEmail(payload)`                          | Send password reset email              |

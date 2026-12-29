@@ -145,6 +145,9 @@ leaving, and listen for failures:
 - A missing `appId` still throws synchronously.
 - Any later failure emits `Error` with operation `federated.redirect`, and the page stays.
 
+`ssoWithRedirect` keeps its verifier and lands the same way, but a failed start has operation `sso.redirect`.
+See [sso.md](sso.md).
+
 `federatedAuthWithPopup` finishes in the opening tab as before. If the browser blocks the popup, the
 SDK falls back to a redirect, so a popup host's `redirect_url` page must also handle a landing. On a
 PKCE app the popup's callback must carry a code; a callback with tokens instead (query or fragment) is

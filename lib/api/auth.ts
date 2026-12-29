@@ -25,8 +25,6 @@ import {
   PassflowConfig,
   PassflowEmailCodePayload,
   PassflowEndpointPaths,
-  PassflowEnterpriseResolveResponse,
-  PassflowEnterpriseStartBody,
   PassflowError,
   PassflowFederatedNativeCompleteBody,
   PassflowFederatedNativeStartBody,
@@ -64,6 +62,9 @@ import {
   PassflowSignInExtendedPayload,
   PassflowSignInPayload,
   PassflowSignUpPayload,
+  PassflowSsoCompanyLogin,
+  PassflowSsoLoginPage,
+  PassflowSsoStartBody,
   PassflowSuccessResponse,
   PassflowValidatePayload,
   PassflowValidationResponse,
@@ -106,6 +107,7 @@ const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, m
     status: typeof body?.status === 'number' ? body.status : error instanceof PassflowError ? error.status : 0,
     location: path,
     time: new Date().toISOString(),
+    connection_id: body?.connection_id,
   });
 };
 
@@ -290,24 +292,40 @@ export class AuthAPI {
     }
   }
 
-  /** Which enterprise connections the app offers for the email's domain. Not anti-bot covered. */
-  enterpriseResolve(email: string): Promise<PassflowEnterpriseResolveResponse> {
-    return this.axiosClient.post<PassflowEnterpriseResolveResponse, { email: string }>(
-      PassflowEndpointPaths.enterpriseResolve,
-      { email },
-    );
+  /**
+   * Whether the email belongs to a company with a login of its own. Not anti-bot covered. The body holds
+   * the email, so a failure rejects with a plain `PassflowError`. A value this version does not know
+   * reads as `possible`, and any answer without a connection as `none`.
+   */
+  async ssoCompanyLogin(email: string): Promise<PassflowSsoCompanyLogin> {
+    try {
+      const { company_login, connection_id } = await this.axiosClient.post<
+        { company_login?: string; connection_id?: unknown },
+        { email: string }
+      >(PassflowEndpointPaths.ssoCompanyLogin, { email });
+      if (company_login === 'none' || typeof connection_id !== 'string' || !connection_id) return { company_login: 'none' };
+      return { company_login: company_login === 'required' ? 'required' : 'possible', connection_id };
+    } catch (error) {
+      throw toPlainError(error, PassflowEndpointPaths.ssoCompanyLogin, 'error.sso.company_login', TRY_AGAIN_LATER_MESSAGE);
+    }
+  }
+
+  /** What a connection's own login page shows. Not anti-bot covered. */
+  ssoLoginPage(connectionId: string): Promise<PassflowSsoLoginPage> {
+    return this.axiosClient.get<PassflowSsoLoginPage>(PassflowEndpointPaths.ssoLoginPage, {
+      params: { connection_id: connectionId },
+    });
   }
 
   /**
-   * Starts an enterprise sign-in with a POST, which can carry the anti-bot and agent-tool headers,
-   * and answers the URL to navigate to. Sent with credentials, so the browser keeps the challenge
-   * cookie the answer sets. The anti-bot identifier is the email when the start is by email.
+   * Starts an SSO sign-in with a POST, which can carry the anti-bot and agent-tool headers, and
+   * answers the address on the Passflow server to navigate to.
    */
-  enterpriseStart(body: PassflowEnterpriseStartBody, options?: PassflowAuthOptions): Promise<PassflowFederatedStartResponse> {
-    return this.axiosClient.post<PassflowFederatedStartResponse, PassflowEnterpriseStartBody>(
-      PassflowEndpointPaths.enterpriseStart,
+  ssoStart(body: PassflowSsoStartBody, options?: PassflowAuthOptions): Promise<PassflowFederatedStartResponse> {
+    return this.axiosClient.post<PassflowFederatedStartResponse, PassflowSsoStartBody>(
+      PassflowEndpointPaths.ssoStart,
       body,
-      callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', body.email, options),
+      callConfig(SIGN_IN_REQUEST_CONFIG, 'sso.start', undefined, options),
     );
   }
 

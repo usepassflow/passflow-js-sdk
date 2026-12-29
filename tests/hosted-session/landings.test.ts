@@ -1,7 +1,7 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { PassflowEvent } from '../../lib';
-import { CODE, FED_SLOT, PATH, TFA, until } from '../helpers/pkce-harness';
-import { HOSTED, hosted, INFO, recordWrites } from './harness';
+import { body, CODE, FED_SLOT, PATH, proves, serialiseAll, TFA, until } from '../helpers/pkce-harness';
+import { expectHeaders, HOSTED, hosted, INFO, recordWrites, SERVER } from './harness';
 import { EMAIL_OTP, LANDING, PAGE, prepareLanding, VALIDATE } from './sign-in-paths';
 
 test('REQ-1 REQ-15 construction leaves a live code for explicit completion', async () => {
@@ -29,6 +29,56 @@ test('REQ-15 a code that exchanges for a step emits TwoFactorRequired without re
   expect(h.paths()).toEqual([PATH.exchange]);
   expect(h.sdk.isTwoFactorVerificationRequired()).toBe(true);
   expect(h.events.filter((e) => e.event === PassflowEvent.SignIn)).toEqual([]);
+});
+
+describe('SSO', () => {
+  const START = '/auth/sso/start';
+  const CONTINUE = SERVER + '/auth/sso/continue/c1?s=2';
+
+  async function startSso() {
+    const h = hosted({ pkce: true });
+    h.reply(START, { auth_url: CONTINUE });
+    h.sdk.ssoWithRedirect({ connection_id: 'org-42', redirect_url: PAGE });
+    await until(() => h.navigations.length === 1);
+    const start = h.wire(START)[0]!;
+    h.requests.length = 0;
+    return { h, start, challenge: body(start).code_challenge };
+  }
+
+  test('the start goes with the cookie headers, and the landing signs in with provider sso and no token', async () => {
+    const { h, start, challenge } = await startSso();
+    expect(h.navigations).toEqual([CONTINUE]);
+    expect(start.withCredentials).toBe(true);
+    expectHeaders(start.headers);
+
+    h.land(LANDING);
+    const { sdk, events } = h.client();
+    expect(sdk.completeFederatedLanding()).toBe(true);
+    await until(() => events.some((e) => e.event === PassflowEvent.SignIn));
+
+    expect(h.paths()).toEqual([PATH.exchange, INFO]);
+    await proves(h, challenge);
+    const signIns = events.filter((e) => e.event === PassflowEvent.SignIn);
+    expect(signIns).toHaveLength(1);
+    expect(signIns[0]?.payload).toMatchObject({ source: 'federated-landing', provider: 'sso' });
+    expect(serialiseAll(signIns[0]?.payload)).not.toMatch(/access_token|refresh_token|id_token/);
+    expect(sdk.hostedSession?.state).toMatchObject({ status: 'signed-in' });
+  });
+
+  test('a second factor owed at the landing keeps the verifier for the code it ends in', async () => {
+    const { h, challenge } = await startSso();
+    h.land(PAGE + '#tfa_token=' + TFA.tfa_token);
+    expect(h.sdk.completeFederatedLanding()).toBe(true);
+
+    expect(h.events.filter((e) => e.event === PassflowEvent.TwoFactorRequired)).toHaveLength(1);
+    expect(h.events.filter((e) => e.event === PassflowEvent.SignIn)).toEqual([]);
+    expect(h.requests).toEqual([]);
+
+    h.reply('/auth/2fa/verify', { success: true, code: CODE });
+    await h.sdk.verifyTwoFactor('123456');
+    await proves(h, challenge);
+    expect(h.events.filter((e) => e.event === PassflowEvent.SignIn)).toHaveLength(1);
+  });
 });
 
 const emailRows = [false, true].flatMap((pkce) => [false, true].map((alreadySignedIn) => ({ pkce, alreadySignedIn })));

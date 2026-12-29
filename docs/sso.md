@@ -49,7 +49,10 @@ is listed also when its login page is switched off, and `ssoLoginPage` then answ
 ## An email that belongs to a company
 
 A company can own an email domain. A new account with an address of that domain is then made only through the
-company's login. `ssoCompanyLogin(email)` tells the page whether to offer that login:
+company's login. `ssoCompanyLogin(email)` tells the page whether to offer that login.
+
+Read `sso.only` of `getAppSettings()` first. When it is `true`, show the connections in `sso.connections` and
+nothing else, and do not make this call. Otherwise the answer decides:
 
 | Answer | The page |
 |---|---|
@@ -219,11 +222,13 @@ The browser comes back to `redirect_url`. The SDK takes the landing as it takes 
 
 | In the URL | Outcome |
 |---|---|
-| `?code=&user_state=` (PKCE) | The code is exchanged: `SignIn` with `source: 'federated-landing'` and `provider: 'sso'`. A failure is an `Error` with operation `federated.redirect` |
+| `?code=&user_state=` (PKCE) | The code is exchanged: `SignIn` with `source: 'federated-landing'` and `provider: 'sso'`, or `TwoFactorRequired` when a second factor is owed. A failure is an `Error` with operation `federated.redirect` |
 | Tokens (an app without PKCE) | `SignIn` with `source: 'tokens-in-url'` and no `provider`. A failure is an `Error` with operation `tokens.from-url` |
-| `#tfa_token=` | `TwoFactorRequired`. The `SignIn` after the second factor has no `source` and no `provider` |
+| `#tfa_token=` (an app without PKCE, or the hosted login page) | `TwoFactorRequired` |
 | `?user_state=#challenge_id=&email_verification_required=true` | The server emailed a code. The hosted login page takes it: `EmailVerificationRequired`; finish with `verifyEmailCode` |
 | `?error=&message=` | No event. `passflow.error.message` holds the error id; read `message` from the URL yourself |
+
+The `SignIn` after a second factor has no `source` and no `provider`.
 
 The server makes `user_state`; it is not the `state` you gave. A `?code=` without it is not exchanged.
 

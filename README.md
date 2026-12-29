@@ -12,6 +12,10 @@
   - Offline, or when the server does not answer, only this browser is signed out. For an app with a secret whose
     access token has expired when the page leaves, end the session from your server.
 - Added: `PlatformAdapter.onPageHide`, optional. `WebAdapter` sets it.
+- Fixed: a sign-in answered with only `redirect_url` no longer replaces the stored scopes of the session that is
+  signed in.
+- Changed: a read before sign-in, such as `getAppSettings()`, no longer creates the device ID. It sends the ID only
+  when one is stored; the first sign-in call creates it.
 - Added: `registration_requires_proven_email` to the type `AppSettings`: whether a passkey or security-key
   sign-up on the app needs an email.
 

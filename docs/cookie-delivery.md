@@ -236,6 +236,8 @@ try {
   Without it the identity provider's own session stays open. The app's cookies are gone in both cases.
 - **`logOut()`, not `reset()`.** `reset()` clears only this browser's local state and leaves the cookies. The SDK then
   no longer knows of the session, so a later `logOut()` does not clear them either.
+- **Leaving the page.** When the page is left before `logOut()` is done, the browser finishes the request. The local
+  session stays then, because no answer can be read, and the next session check finds that it has ended.
 - **Another user's session.** When another user has signed in in another tab since, `logOut()` ends only its own
   tab: one `SignOut`, no request, and the other user stays signed in. `reset()` leaves that user's stored ID token too.
 - **Waiting calls.** A call that waits for a refresh when `logOut()` starts rejects, also when the sign-out then

@@ -1643,6 +1643,8 @@ export class AuthService {
    * In cookie and BFF mode, when another user has signed in in another tab, the cookies and the stored ID
    * token are theirs: only this tab ends, with no request.
    *
+   * When the page is left before this is done, `logOutOnLeave()` finishes the logout.
+   *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
    * @param postLogoutRedirectUri - sent as `post_logout_redirect_uri` in the logout request. After a
@@ -1669,8 +1671,39 @@ export class AuthService {
       this.emailChallenges.clear();
       this.clearLocalSession();
     };
-    await this.refresh.signOut(cleanup, cookieMode && !requestSent ? endCookieSession : undefined);
+    const stopWatching = this.platform.onPageHide?.(() => this.logOutOnLeave(cookieMode, requestSent));
+    try {
+      await this.refresh.signOut(cleanup, cookieMode && !requestSent ? endCookieSession : undefined);
+    } finally {
+      stopWatching?.();
+    }
     return { userId, samlLogoutUrl };
+  }
+
+  /**
+   * The page is being left before `logOut()` is done, and its requests may end with it: sends the logout
+   * once more in a way that outlives the page, and signs out here as `resetSession()` does. A cookie
+   * app's local state stays, as after a logout request that failed: nobody can read this one's answer.
+   */
+  private logOutOnLeave(cookieMode: boolean, requestSent: boolean): void {
+    if (cookieMode) {
+      if (!requestSent && !this.refresh.heldByAnotherUser()) this.authApi.logOutOnLeave({ cookies: true });
+      return;
+    }
+    this.refresh.signOutNow(() => {
+      if (this.tokenDeliveryManager.isBFFMode() && this.tokenExchangeConfig?.logoutUrl) {
+        fetch(this.tokenExchangeConfig.logoutUrl, { method: 'POST', credentials: 'include', keepalive: true }).catch(
+          () => undefined,
+        );
+      } else {
+        const tokens = this.storageManager.getTokens();
+        this.authApi.logOutOnLeave({ cookies: false, tokens, deviceId: this.storageManager.getDeviceId() });
+      }
+      this.forgetPkceSignIn();
+      this.forgetPendingPasswordless();
+      this.emailChallenges.clear();
+      this.clearLocalSession();
+    });
   }
 
   /**

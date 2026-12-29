@@ -86,6 +86,8 @@ export type RequestOnWire = {
   headers: Headers;
   credentials: RequestCredentials | undefined;
   body: unknown;
+  /** Only for a `fetch`: the browser finishes it after the page is gone. */
+  keepalive?: boolean;
   at: number;
 };
 type Route = Answer | ((request: RequestOnWire) => Answer | Promise<Answer>);
@@ -232,6 +234,7 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
       headers: request.headers,
       credentials: request.credentials,
       body: decode(await request.text()),
+      keepalive: request.keepalive,
       at: Date.now(),
     });
     if (!answer.status) throw new TypeError('Failed to fetch');
@@ -250,6 +253,7 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
     const replacements: string[] = [];
     const popups: string[] = [];
     const wakeListeners = new Set<() => void>();
+    const leaveListeners = new Set<() => void>();
     let page = new URL(options.page ?? PAGE);
     let popupAnswer = { callbackSearch: '?code=qa-code', callbackHash: '' };
     const platform: PlatformAdapter = {
@@ -287,6 +291,10 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
       },
       onBackground: () => () => {},
       onBeforeUnload: () => () => {},
+      onPageHide: (listener) => {
+        leaveListeners.add(listener);
+        return () => leaveListeners.delete(listener);
+      },
       isInForeground: () => true,
       passkeys: {
         startAuthentication: async () => ({
@@ -343,6 +351,10 @@ export function world(options: { pkce?: boolean; coordinated?: boolean; settings
       /** The tab comes to the foreground. */
       wake() {
         for (const listener of [...wakeListeners]) listener();
+      },
+      /** The page is left: a navigation, a reload or a closed tab. */
+      leave() {
+        for (const listener of [...leaveListeners]) listener();
       },
       land(url: string) {
         page = new URL(url, page);

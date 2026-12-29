@@ -2,6 +2,12 @@
 
 ## Changelog
 
+### Version 0.60.1
+
+- Fixed: a sign-in call with `{ agentTool: true }` sends `X-Passflow-Agent-Tool: 1` also on the PKCE code
+  exchange it makes. A later step sends it only if its own call was given the option.
+- Added: `approver_gone` to the type `BankLockResultReason`.
+
 ### Version 0.60.0
 
 - Added: `confirmTwoFactorEnrollment(code, { completeLogin: true })` also finishes the sign-in, so the user

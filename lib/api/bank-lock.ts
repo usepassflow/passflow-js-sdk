@@ -110,6 +110,7 @@ export type BankLockResultReason =
   | 'interrupted'
   | 'reclassified'
   | 'requester_gone'
+  | 'approver_gone'
   | 'payload_mismatch'
   | 'unknown_command'
   | 'notices_failed'

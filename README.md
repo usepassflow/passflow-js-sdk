@@ -39,6 +39,8 @@ a server release with the `/auth/sso` routes, with the server's public address s
   failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.
 - Added: `authRedirect({ connection })` sends the hosted sign-in through one SSO connection.
 - Added: `Token.pf_sso`, `{ connection_id, tenant_id? }`, the connection a login came through.
+- Added: `AppSettings.registration_requires_proven_email`. With `true`, ask for an email in a passkey or
+  security-key sign-up too. It is absent on servers that do not report it.
 - Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
   `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
   come too: show the server's message.

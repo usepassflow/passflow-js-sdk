@@ -95,7 +95,7 @@ export const verified: Promise<PassflowAuthorizationResponse> = pf.verifyEmailCo
 
 // Admin settings secrets: write-only app secret names, masked server settings values.
 export const secretNames: readonly AppSecretName[] = APP_SECRET_NAMES;
-export const secretName: AppSecretName = 'fcm_server_key';
+export const secretName: AppSecretName = 'webpush_vapid_private_key';
 export const masked: MaskedSecret = `${MASKED_SECRET_PREFIX}********`;
 export const isMasked: boolean = isMaskedSecret(masked);
 export const maskedErrorId: string = SETTINGS_MASKED_VALUE_UNKNOWN_ERROR_ID;

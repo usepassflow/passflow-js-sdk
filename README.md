@@ -19,6 +19,9 @@ a server release with the `/auth/sso` routes, with the server's public address s
   | The `PassflowEnterprise*` types | `PassflowSsoAuthPayload`, `PassflowSsoStartBody`, `PassflowSsoLoginPage` |
   | The `ENTERPRISE_*_ERROR_ID` constants | The `SSO_*_ERROR_ID` constants |
   | The operations `enterprise.resolve` and `enterprise.start` | `sso.company-login`, `sso.login-page` and `sso.redirect` |
+  | `restrict_min_password_length` in the password policy type | `min_password_length`: a length above 0 applies |
+  | `enforce_password_strength`, `discoverable_key` and `attestation_metadata` in the settings types | Nothing: the server ignored them |
+  | The app secret name `fcm_server_key` | Nothing: the server ignored it. `DELETE /admin/apps/{id}/secrets/fcm_server_key` clears a stored one |
 
 - **Company sign-in has no popup any more.** It worked with `federatedAuthWithPopup` and the provider
   `conn_<id>`. `ssoWithRedirect` is a redirect only. The popup stays for the social providers.
@@ -2601,7 +2604,7 @@ type AppSettings = {
   debug_otp_code_for_registration?: string; // write-only: answers return ""
   debug_otp_code_set?: boolean; // read-only: true when a code is stored
 };
-type AppSecretName = "debug_otp_code_for_registration" | "fcm_server_key" | "webpush_vapid_private_key";
+type AppSecretName = "debug_otp_code_for_registration" | "webpush_vapid_private_key";
 const APP_SECRET_NAMES: readonly AppSecretName[]; // DELETE /admin/apps/{id}/secrets/{name}
 
 type MaskedSecret = string; // "mask://********" or "mask://********/<16 hex>"

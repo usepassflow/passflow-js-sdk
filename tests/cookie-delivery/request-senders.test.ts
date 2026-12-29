@@ -22,7 +22,7 @@ const PUBLIC_ENDPOINT = 'a public endpoint that reads no cookie';
 
 const SENDERS: Record<string, { count: number; why: string }> = {
   'api/app.ts': { count: 1, why: GUARDED_CLIENT },
-  'api/auth.ts': { count: 4, why: GUARDED_CLIENT },
+  'api/auth.ts': { count: 6, why: `${GUARDED_CLIENT}; the logout of a page that is left checks heldByAnotherUser()` },
   'api/axios-client.ts': { count: 3, why: GUARDED_CLIENT },
   'api/bank-lock.ts': { count: 1, why: GUARDED_CLIENT },
   'api/cli-auth.ts': { count: 1, why: 'its two endpoints read no cookie: the app passes the tokens' },
@@ -38,7 +38,7 @@ const SENDERS: Record<string, { count: number; why: string }> = {
   'm2m/client.ts': { count: 2, why: 'a server-side client with its own client credentials' },
   'oidc/landing.ts': { count: 1, why: PUBLIC_ENDPOINT },
   'platform/web-adapter.ts': { count: 7, why: 'opens a sign-in or sign-out page: a new sign-in, or a step the user sees' },
-  'services/auth-service.ts': { count: 8, why: BFF },
+  'services/auth-service.ts': { count: 10, why: BFF },
   'token/verify.ts': { count: 2, why: PUBLIC_ENDPOINT },
   'upgrade/attach-token.ts': {
     count: 1,

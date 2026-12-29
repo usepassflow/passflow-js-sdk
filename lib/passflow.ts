@@ -1717,6 +1717,10 @@ export class Passflow {
    * sign-in landed on. Code after `await logOut()` may then not run. The session of a user who
    * signed in only in the app itself never navigates.
    *
+   * The page may navigate, reload or close right after the call: the logout request is then finished by the
+   * browser. After a hosted sign-in await it instead, and do not navigate yourself: another navigation takes the
+   * place of the `/oidc/end_session` visit. Offline only this browser is signed out.
+   *
    * A session from a SAML connection with SP-initiated logout also has a session at the identity
    * provider. The server then answers with its logout address, returned as `samlLogoutUrl` after
    * the local session is cleared. With `followSamlLogout: true` the page goes there after the one

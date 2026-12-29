@@ -2,6 +2,25 @@
 
 ## Changelog
 
+### Version 0.60.2
+
+- `logOut()` finishes the server logout also when the page navigates right after it, reloads or closes, awaited
+  or not. In an app that keeps its tokens in the browser they are deleted at once. The page needs no change.
+  - `logOut()` refreshes an expired access token first.
+  - After a hosted sign-in (`authRedirect()`), await `logOut()` and do not navigate yourself: only the visit to
+    `/oidc/end_session` it makes ends the hosted login's own session.
+  - Offline, or when the server does not answer, only this browser is signed out. For an app with a secret whose
+    access token has expired when the page leaves, end the session from your server.
+  - Finishing the request after the page is left needs `fetch` with `keepalive`: Chrome 66, Safari 13, Firefox 133 or
+    later. In an older browser, await `logOut()` before you navigate.
+- Added: `PlatformAdapter.onPageHide`, optional. `WebAdapter` sets it.
+- Fixed: a sign-in answered with only `redirect_url` no longer replaces the stored scopes of the session that is
+  signed in.
+- Changed: a read before sign-in, such as `getAppSettings()`, no longer creates the device ID. It sends the ID only
+  when one is stored; the first sign-in call creates it.
+- Added: `registration_requires_proven_email` to the type `AppSettings`: whether a passkey or security-key
+  sign-up on the app needs an email.
+
 ### Version 0.60.1
 
 - Fixed: a sign-in call with `{ agentTool: true }` sends `X-Passflow-Agent-Tool: 1` also on the PKCE code

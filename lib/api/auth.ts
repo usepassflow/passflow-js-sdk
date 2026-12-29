@@ -12,6 +12,8 @@ import {
 import { DeviceService } from '../device';
 import type { HostedSessionInfoWire } from '../hosted-session/types';
 import { StorageManager } from '../storage';
+import { hasExpired } from '../token/service';
+import type { Tokens } from '../types';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
 import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler } from './axios-client';
@@ -595,6 +597,46 @@ export class AuthAPI {
       payload,
       COOKIE_SESSION_REQUEST_CONFIG,
     );
+  }
+
+  /**
+   * The logout of a page that is being left: one `fetch` with `keepalive`, which the browser finishes
+   * after the page is gone. Nobody reads the answer. `cookies`: a cookie app's logout. An expired access
+   * token cannot log out, so the refresh token is revoked instead, which an app with a secret cannot do
+   * from a browser.
+   */
+  logOutOnLeave(session: { cookies: true } | { cookies: false; tokens?: Tokens; deviceId?: string }): void {
+    const appId = this.axiosClient.appId;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(appId ? { [APP_ID_HEADER_KEY]: appId } : {}),
+    };
+    if (session.cookies) {
+      this.sendOnLeave(PassflowEndpointPaths.cookieLogout, {
+        credentials: 'include',
+        headers: { ...headers, [CSRF_HEADER_KEY]: '1' },
+        body: '{}',
+      });
+      return;
+    }
+    const { access_token, refresh_token } = session.tokens ?? {};
+    if (!access_token) return;
+    if (appId && refresh_token && hasExpired(access_token, 0)) {
+      // A form without headers of its own needs no CORS preflight.
+      const body = new URLSearchParams({ client_id: appId, token: refresh_token, token_type_hint: 'refresh_token' });
+      this.sendOnLeave(PassflowEndpointPaths.revoke, { credentials: 'omit', body });
+      return;
+    }
+    this.sendOnLeave(appId ? PassflowEndpointPaths.logout : PassflowAdminEndpointPaths.logout, {
+      headers: { ...headers, [AUTHORIZATION_HEADER_KEY]: `Bearer ${access_token}` },
+      ...(appId ? { body: JSON.stringify({ refresh_token, device: session.deviceId }) } : {}),
+    });
+  }
+
+  private sendOnLeave(path: string, init: RequestInit): void {
+    const url = `${this.axiosClient.url.replace(/\/+$/, '')}${path}`;
+    fetch(url, { method: 'POST', keepalive: true, ...init }).catch(() => undefined);
   }
 
   /** Reads the signed-in user. An invalid session rejects. */

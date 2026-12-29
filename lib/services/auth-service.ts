@@ -179,6 +179,11 @@ export type AuthRedirectOptions = {
    * `Error` with operation `oidc.redirect` and code `invalid_request`.
    */
   prompt?: 'create';
+  /**
+   * Sent as `connection`, the id of the SSO connection to sign in through, as in `PassflowError.connection_id`.
+   * Empty means none.
+   */
+  connection?: string;
 };
 
 /** Options of `logOut()`. */
@@ -2931,7 +2936,7 @@ export class AuthService {
    */
   async authRedirect(options: AuthRedirectOptions = {}): Promise<void> {
     try {
-      const { url, appId, redirectUrl, scopes, state, maxAge, prompt } = options;
+      const { url, appId, redirectUrl, scopes, state, maxAge, prompt, connection } = options;
       const acrValues = options.acrValues || undefined;
       if (
         (url !== undefined && normaliseUrl(url) !== normaliseUrl(this.url)) ||
@@ -2965,6 +2970,7 @@ export class AuthService {
         acrValues,
         maxAge,
         prompt,
+        connection,
         appState: state,
       });
       this.platform.navigateTo(target);

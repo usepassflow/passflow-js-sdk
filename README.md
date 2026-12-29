@@ -34,6 +34,7 @@ a server release with the `/auth/sso` routes, with the server's public address s
 - Added: `ssoLoginPage(connectionId)` answers the company's name and the connection for a company's login page.
 - Added: `ssoWithRedirect(payload, options?)` starts the sign-in with a POST on every app and leaves the page. A
   failed start is an `Error` with operation `sso.redirect`. The `SignIn` of a PKCE landing has `provider: 'sso'`.
+- Added: `authRedirect({ connection })` sends the hosted sign-in through one SSO connection.
 - Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
   `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
   come too: show the server's message.

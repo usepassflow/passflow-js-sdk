@@ -233,6 +233,14 @@ Every refused landing clears the slot, removes `code`, `state`, `iss`, `error` a
 from the URL, stores nothing, and is not retried. Every outcome is emitted after an `await`, so a
 subscriber attached right after the call hears it.
 
+### Through an SSO connection: `connection`
+
+`authRedirect({ connection })` sends the id of an SSO connection as `connection`: the hosted sign-in then goes
+through that connection, and only a sign-in through it completes the request. Use it, for example, with the
+`connection_id` of a refused sign-up ([sso.md](sso.md#when-a-sign-up-is-refused)). Left out or empty, the
+request is the same as without the option. A connection the app cannot use lands with one `Error` with
+operation `oidc.redirect`.
+
 ### Step-up: `acrValues` and `maxAge`
 
 `authRedirect({ acrValues, maxAge })` asks the hosted sign-in for a stronger or more recent sign-in:

@@ -271,6 +271,50 @@ describe('SDK mode: step-up parameters', () => {
   });
 });
 
+describe('SDK mode: connection', () => {
+  const names = (u: URL) => [...u.searchParams.keys()];
+  const PLAIN = [
+    'response_type',
+    'client_id',
+    'redirect_uri',
+    'scope',
+    'state',
+    'code_challenge',
+    'code_challenge_method',
+    'nonce',
+  ];
+
+  test('it is sent as connection, encoded, after the parameters of a request without it', async () => {
+    const h = modeHarness(SDK_APP);
+    const { url, slot } = await startSdkSignIn(h, h.client(), { connection: 'acme/eu 1&x=y' });
+    expect(names(url)).toEqual([...PLAIN, 'connection']);
+    expect(url.search.endsWith('&connection=acme%2Feu+1%26x%3Dy')).toBe(true);
+    expect(url.searchParams.get('state')).toBe(slot.state);
+    expect(Object.keys(slot).sort()).toEqual(['clientId', 'expiresAt', 'nonce', 'redirectUri', 'scopes', 'state', 'verifier']);
+  });
+
+  test.each([
+    ['no options', undefined],
+    ['connection undefined', { connection: undefined }],
+    ['an empty connection', { connection: '' }],
+  ])('%s: the request has exactly the parameters it had, in the same order', async (_name, options) => {
+    const h = modeHarness(SDK_APP);
+    const { url, slot } = await startSdkSignIn(h, h.client(), options);
+    expect(url.search.slice(1)).toBe(
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: slot.clientId,
+        redirect_uri: slot.redirectUri,
+        scope: slot.scopes.join(' '),
+        state: slot.state,
+        code_challenge: s256(slot.verifier),
+        code_challenge_method: 'S256',
+        nonce: slot.nonce ?? '',
+      }).toString(),
+    );
+  });
+});
+
 describe('SDK mode: public client check', () => {
   test.each([
     ['true', { ...SDK_APP, public_client: true }],

@@ -3032,6 +3032,7 @@ export class Passflow {
    * @param options.acrValues - Sent as `acr_values` (e.g. `'2'` from a step-up challenge)
    * @param options.maxAge - Sent as `max_age`, a non-negative integer of seconds
    * @param options.prompt - `'create'` opens the hosted login on its sign-up page
+   * @param options.connection - Sent as `connection`, the id of the SSO connection to sign in through
    * @throws {PassflowOidcError} `OVERRIDE_NOT_SUPPORTED`, `APP_ID_MISSING`,
    * `CONFIDENTIAL_CLIENT`, `SECURE_CONTEXT_REQUIRED`, `STORAGE_UNAVAILABLE`, `INVALID_MAX_AGE`,
    * `COOKIE_DELIVERY_NOT_SUPPORTED`; or the error of a failed settings read

@@ -882,8 +882,9 @@ export type AppSettings = {
   registration_allowed: boolean;
   invite_only_registration?: boolean;
   /**
-   * `true`: a sign-up on this app must prove an email, so a sign-up form asks for one with a passkey
-   * too. Absent on servers that do not report it.
+   * `true`: a passkey or security-key sign-up on this app needs an email, except a passkey sign-up
+   * with an invitation emailed to its address. It says nothing about other sign-ups. Absent on
+   * servers that do not report it.
    */
   registration_requires_proven_email?: boolean;
   passwordless_registration_allowed: boolean;

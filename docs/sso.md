@@ -56,7 +56,12 @@ company's login. `ssoCompanyLogin(email)` tells the page whether to offer that l
 
 ```typescript
 async function onEmailSubmit(email: string) {
-  const answer = await passflow.ssoCompanyLogin(email).catch(() => ({ company_login: 'none' as const }));
+  let answer: PassflowSsoCompanyLogin = { company_login: 'none' };
+  try {
+    answer = await passflow.ssoCompanyLogin(email);
+  } catch (error) {
+    if (error instanceof PassflowError && error.id === 'error.api.request.body.email.invalid') return showError(error);
+  }
   if (answer.company_login === 'none') return showNextStep(email);
 
   const start = () =>
@@ -88,7 +93,8 @@ answers 404, which is such a failure.
 ### When a sign-up is refused
 
 A new account with a company's address can be refused with 403 `error.company.login_required`
-(`COMPANY_LOGIN_REQUIRED_ERROR_ID`), for example by `signUp`, `passkeyRegister` and `googleNativeSignIn`.
+(`COMPANY_LOGIN_REQUIRED_ERROR_ID`), for example by `signUp`, `passkeyRegister` and
+`googleNativeSignIn`. So can a change of the user's email with `updateProfile`.
 `PassflowError.connection_id` names the connection to offer:
 
 ```typescript
@@ -106,7 +112,8 @@ try {
 After a provider's redirect the same refusal comes back as `?error=`, `message` and `connection_id` at
 `redirect_url`. Anybody can write such an address, so show your own text for the id, not `message`. Do not
 start the connection by yourself: show a button. Use the id only as the `connection_id` of
-`ssoWithRedirect`, and remove the three values from the address after reading them.
+`ssoWithRedirect`, and remove the three values from the address after reading them. Keep the
+other parameters: the hosted login page still needs `appid` and `parent_challenge_id`.
 
 ## A company's login page
 
@@ -216,7 +223,7 @@ The server makes `user_state`; it is not the `state` you gave. A `?code=` withou
 | `SSO_CONNECTION_UNAVAILABLE_ERROR_ID` | `error.sso.unavailable` | The start, 400, and `?error=` at `redirect_url`: the connection cannot be used |
 | `SSO_CONNECTION_REQUIRED_ERROR_ID` | `error.auth.flow.connection.required` | Any other sign-in, 403: the app allows SSO only |
 | `SSO_EMAIL_TAKEN_ERROR_ID` | `error.sso.email.taken` | `?error=` at `redirect_url`: an account with this email exists and is not connected |
-| `COMPANY_LOGIN_REQUIRED_ERROR_ID` | `error.company.login_required` | A sign-up, 403, and `?error=` at `redirect_url`: the address belongs to a company. `connection_id` can be missing |
+| `COMPANY_LOGIN_REQUIRED_ERROR_ID` | `error.company.login_required` | A sign-up or a change of the email, 403, and `?error=` at `redirect_url`: the address belongs to a company. `connection_id` can be missing |
 | none | `error.api.request.body.email.invalid` | `ssoCompanyLogin`, 400: not a valid email |
 | none | `error.sso.company_login` | `ssoCompanyLogin`: it failed without an error id of the server, as on a server without the call (404) |
 | none | `error.sso.start_failed` | The start, 500: the server is not set up. Usually its public address is missing (`general.host` or `PASSFLOW_HOST_NAME`); the message is generic, and only the server's log names the setting |

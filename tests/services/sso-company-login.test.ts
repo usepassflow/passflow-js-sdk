@@ -165,7 +165,15 @@ describe('ssoCompanyLogin: failures', () => {
     const { error } = await refused(
       fault(429, { error: { id: 'error.api.rate_limited', message: 'slow down', status: 429 } }, { 'retry-after': '17' }),
     );
-    expect(error).toMatchObject({ id: 'error.api.rate_limited', message: 'slow down', status: 429 });
+    expect(error).toMatchObject({ id: 'error.api.rate_limited', message: 'slow down', status: 429, retryAfter: 17 });
+    expect('cause' in error).toBe(false);
+  });
+
+  test.each([[{}], [{ 'retry-after': 'soon' }]])('a 429 with the headers %j has no retryAfter', async (headers) => {
+    const { error } = await refused(
+      fault(429, { error: { id: 'error.api.rate_limited', message: 'slow down', status: 429 } }, headers),
+    );
+    expect('retryAfter' in error).toBe(false);
   });
 
   test('a network failure rejects with error.service.unavailable', async () => {
@@ -182,6 +190,7 @@ describe('ssoCompanyLogin: failures', () => {
       throw new AxiosError('Request aborted', AxiosError.ECONNABORTED, { data: BODY_WITH_EMAIL } as never);
     });
     expect(error).toMatchObject({ id: 'error.sso.company_login', status: 0 });
+    expect('cause' in error).toBe(false);
   });
 
   test('a server without the call answers 404: the fallback id, the status stays', async () => {

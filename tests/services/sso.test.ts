@@ -387,6 +387,7 @@ describe('ssoWithRedirect: failures', () => {
     const { error } = await refused({ auth_url });
     expect(error.code).toBeUndefined();
     expect(error.originalError).toBeInstanceOf(Error);
+    expect(error.message).toBe('The SSO start returned an address that is not http or https');
   });
 
   test('TEST-22 REQ-4 reports a failure to create the PKCE pair, without a request', async () => {
@@ -416,13 +417,30 @@ describe('ssoWithRedirect: failures', () => {
     const h = harness(PKCE_APP, { config: { appId: undefined } });
     h.reply(START, { auth_url: AUTH_URL });
     h.clear();
-    expect(() => h.sdk.ssoWithRedirect(minimal)).toThrow(Error);
+    expect(() => h.sdk.ssoWithRedirect(minimal)).toThrow('AppId is required for SSO');
     expect(h.of(PassflowEvent.SignInStart)).toEqual([{ provider: 'sso' }]);
     await settle();
     expect(h.requests).toEqual([]);
     expect(h.navigations).toEqual([]);
     expect(sessionStorage.getItem(FED_SLOT)).toBeNull();
   });
+});
+
+test.each([
+  ['SSO', 'SSO sign-in failed', (h: Harness) => h.sdk.ssoWithRedirect(minimal)],
+  [
+    'social',
+    'Federated sign-in failed',
+    (h: Harness) => h.sdk.federatedAuthWithRedirect({ provider: 'google', redirect_url: CALLBACK }),
+  ],
+])('a %s landing whose answer set no cookies says "%s"', async (_name, message, start) => {
+  const h = ssoHarness(PKCE_APP);
+  h.reply(EXCHANGE, { token_delivery: 'cookie', cookies: [] });
+  start(h);
+  await until(() => h.navigations.length > 0);
+  const returned = land(h);
+  await until(() => returned.of(PassflowEvent.Error).length > 0);
+  expect(returned.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ message })]);
 });
 
 describe('AppSettings.sso', () => {

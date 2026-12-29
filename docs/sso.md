@@ -87,7 +87,8 @@ async function onEmailSubmit(email: string) {
 
 The SDK reads a value it does not know as `possible`, and an answer without a connection id as `none`. The
 request carries the app id header and never the anti-bot header. A failure rejects with a `PassflowError` and
-emits one `Error` with operation `sso.company-login`; neither holds the email. A server without this call
+emits one `Error` with operation `sso.company-login`; neither holds the email. After a 429 the error's
+`retryAfter` is the seconds to wait, when the server sent them. A server without this call
 answers 404, which is such a failure.
 
 ### When a sign-up is refused

@@ -236,11 +236,13 @@ const PASSWORDLESS_POLL_INTERVAL_MS = 3000;
 const FEDERATED_SLOT_STORAGE_KEY = 'passflow_federated_pkce';
 const FEDERATED_SLOT_TIMEOUT_MS = 10 * 60 * 1000;
 const FEDERATED_APP_ID_MESSAGE = 'AppId is required for federated auth';
+/** The provider of an SSO sign-in in the events and in the kept slot. */
+const SSO_PROVIDER = 'sso';
 
 type RedirectOperation = 'federated.redirect' | 'sso.redirect';
 
-/** The `auth_url` of a POST federated start, refused unless it is an http or https address. */
-function federatedStartAddress(authUrl: string): string {
+/** The `auth_url` of a POST start, refused unless it is an http or https address. */
+function startAddress(authUrl: string, kind: 'federated' | 'SSO'): string {
   let protocol: string | undefined;
   try {
     protocol = new URL(authUrl).protocol;
@@ -248,7 +250,7 @@ function federatedStartAddress(authUrl: string): string {
     protocol = undefined;
   }
   if (protocol !== 'https:' && protocol !== 'http:') {
-    throw new Error('The federated start returned an address that is not http or https');
+    throw new Error(`The ${kind} start returned an address that is not http or https`);
   }
   return authUrl;
 }
@@ -2677,8 +2679,9 @@ export class AuthService {
           ...(pkce ? { code_challenge: pkce.challenge, code_challenge_method: 'S256' as const } : {}),
         };
         const url = (await this.usesFederatedPost(options))
-          ? federatedStartAddress(
+          ? startAddress(
               (await this.authApi.federatedStart(payload.provider, this.federatedStartBody(start, sscopes), options)).auth_url,
+              'federated',
             )
           : this.createFederatedAuthUrl(start);
         return { url, pkce };
@@ -2777,8 +2780,9 @@ export class AuthService {
   federatedAuthWithRedirect(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): void {
     this.redirectToSignIn(payload, payload.provider, 'federated.redirect', async (start, scopes) =>
       (await this.usesFederatedPost(options))
-        ? federatedStartAddress(
+        ? startAddress(
             (await this.authApi.federatedStart(payload.provider, this.federatedStartBody(start, scopes), options)).auth_url,
+            'federated',
           )
         : this.createFederatedAuthUrl(start),
     );
@@ -2790,10 +2794,10 @@ export class AuthService {
    * top-level visit and goes on to the identity provider. The landing is the federated one.
    */
   ssoWithRedirect(payload: PassflowSsoAuthPayload, options?: PassflowAuthOptions): void {
-    this.redirectToSignIn(payload, 'sso', 'sso.redirect', async (start, scopes) => {
+    this.redirectToSignIn(payload, SSO_PROVIDER, 'sso.redirect', async (start, scopes) => {
       const { connection_id, login_hint } = payload;
       const body = { connection_id, ...(login_hint ? { login_hint } : {}), ...this.federatedStartBody(start, scopes) };
-      return federatedStartAddress((await this.authApi.ssoStart(body, options)).auth_url);
+      return startAddress((await this.authApi.ssoStart(body, options)).auth_url, 'SSO');
     });
   }
 
@@ -2805,7 +2809,7 @@ export class AuthService {
     startAt: (start: P & { device: string }, scopes: string[]) => Promise<string>,
   ): void {
     this.subscribeStore.notify(PassflowEvent.SignInStart, { provider });
-    if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
+    if (!this.appId) throw new Error(provider === SSO_PROVIDER ? 'AppId is required for SSO' : FEDERATED_APP_ID_MESSAGE);
     const scopes = payload.scopes ?? this.scopes;
     const device = this.deviceService.getDeviceId();
 
@@ -2892,7 +2896,9 @@ export class AuthService {
       if (this.handlePendingSecondFactor(tokens)) {
         return;
       }
-      if (!(await this.processAuthResponse(tokens, slot.scopes))) throw new Error('Federated sign-in failed');
+      if (!(await this.processAuthResponse(tokens, slot.scopes))) {
+        throw new Error(slot.provider === SSO_PROVIDER ? 'SSO sign-in failed' : 'Federated sign-in failed');
+      }
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2908,7 +2914,7 @@ export class AuthService {
   private reportFederatedRedirectFailure(error: unknown, operation: RedirectOperation = 'federated.redirect'): void {
     const errorPayload: OperationErrorPayload = {
       operation,
-      message: error instanceof Error ? error.message : 'Federated sign-in failed',
+      message: error instanceof Error ? error.message : `${operation === 'sso.redirect' ? 'SSO' : 'Federated'} sign-in failed`,
       originalError: error,
       code: error instanceof PassflowError ? error.id : undefined,
     };

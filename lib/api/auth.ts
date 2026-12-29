@@ -1,5 +1,5 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
-import type { AxiosRequestConfig } from 'axios';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
 import {
@@ -14,7 +14,7 @@ import type { HostedSessionInfoWire } from '../hosted-session/types';
 import { StorageManager } from '../storage';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
-import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler } from './axios-client';
+import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler, retryAfterSeconds } from './axios-client';
 import {
   type AntiBotChallenge,
   type DeviceChallengeResponse,
@@ -94,14 +94,16 @@ const TRY_AGAIN_LATER_MESSAGE = 'Something went wrong. Try again later.';
 /**
  * The plain error of a failed call whose body holds a secret. The rejections the axios client
  * passes on raw (a POST 429, a cancel, a timeout) hold that body in `config.data`, so only the
- * fields the server wrote are read here: never axios `config`, `request` or the original error.
+ * fields the server wrote and its `Retry-After` are read here: never axios `config`, `request` or the
+ * original error.
  * A network failure already arrives as a `PassflowError` whose cause carries no config.
  */
 const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, message: string): PassflowError => {
   // A generic `error.http.*` error carries no server error: the call's own id and message say more, its status stays.
   if (error instanceof PassflowError && !error.id.startsWith('error.http.')) return error;
-  const body = (error as { response?: { data?: Partial<PassflowResponseError> } } | undefined)?.response?.data?.error;
-  return new PassflowError({
+  const response = (error as { response?: AxiosResponse<Partial<PassflowResponseError> | undefined> } | undefined)?.response;
+  const body = response?.data?.error;
+  const plain = new PassflowError({
     id: typeof body?.id === 'string' ? body.id : id,
     message: typeof body?.message === 'string' ? body.message : message,
     status: typeof body?.status === 'number' ? body.status : error instanceof PassflowError ? error.status : 0,
@@ -109,6 +111,9 @@ const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, m
     time: new Date().toISOString(),
     connection_id: body?.connection_id,
   });
+  const retryAfter = retryAfterSeconds(response);
+  if (retryAfter !== undefined) plain.retryAfter = retryAfter;
+  return plain;
 };
 
 /**

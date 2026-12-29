@@ -474,6 +474,8 @@ export class PassflowError extends Error {
    * `COMPANY_LOGIN_REQUIRED_ERROR_ID` can. Start it with `ssoWithRedirect`.
    */
   connection_id?: string;
+  /** Seconds to wait, from the `Retry-After` of the answer, on a call whose 429 is a `PassflowError`, as `ssoCompanyLogin`. */
+  retryAfter?: number;
   /** Declared here rather than inherited: `Error.cause` is ES2022 and this build targets ES2021 libs. */
   readonly cause?: unknown;
 

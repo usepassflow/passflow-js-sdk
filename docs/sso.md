@@ -141,6 +141,10 @@ try {
 }
 ```
 
+This page can also start the login at once, without a button. Do that one time per address, so that a user who
+comes back from a failed login sees the page and not the next redirect. After a return with `?error=`, show
+the message and a button.
+
 Every reason the page is not available gives the same 404. The request carries the app id header and never
 the anti-bot header. A failure rejects and emits one `Error` with operation `sso.login-page`. A 429 is sent
 again up to three times, after the time the server names, as for every GET of the SDK, so the page can stay

@@ -443,6 +443,34 @@ test.each([
   expect(returned.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ message })]);
 });
 
+test.each([
+  ['SSO', 'SSO sign-in failed', (h: Harness) => h.sdk.ssoWithRedirect(minimal)],
+  [
+    'social',
+    'Federated sign-in failed',
+    (h: Harness) => h.sdk.federatedAuthWithRedirect({ provider: 'google', redirect_url: CALLBACK }),
+  ],
+])('a %s start that fails with something other than an Error says "%s"', async (_name, message, start) => {
+  const h = harness(PKCE_APP, {
+    platform: {
+      navigateTo: vi.fn(() => {
+        throw 'no Error';
+      }),
+    },
+  });
+  h.reply(START, { auth_url: AUTH_URL });
+  start(h);
+  await until(() => h.of(PassflowEvent.Error).length > 0);
+  expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ message, originalError: 'no Error' })]);
+});
+
+test('a social start without an app id keeps its text', () => {
+  const h = harness(PKCE_APP, { config: { appId: undefined } });
+  expect(() => h.sdk.federatedAuthWithRedirect({ provider: 'google', redirect_url: CALLBACK })).toThrow(
+    'AppId is required for federated auth',
+  );
+});
+
 describe('AppSettings.sso', () => {
   test.each([
     ['optional SSO', { enabled: true, only: false, connections: [CONNECTION] }],

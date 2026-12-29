@@ -169,7 +169,13 @@ describe('ssoCompanyLogin: failures', () => {
     expect('cause' in error).toBe(false);
   });
 
-  test.each([[{}], [{ 'retry-after': 'soon' }]])('a 429 with the headers %j has no retryAfter', async (headers) => {
+  test.each([
+    [{}],
+    [{ 'retry-after': 'soon' }],
+    [{ 'retry-after': '-5' }],
+    [{ 'retry-after': '1.5' }],
+    [{ 'retry-after': '3, 4' }],
+  ])('a 429 with the headers %j has no retryAfter', async (headers) => {
     const { error } = await refused(
       fault(429, { error: { id: 'error.api.rate_limited', message: 'slow down', status: 429 } }, headers),
     );

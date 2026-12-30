@@ -76,8 +76,8 @@ function ssoHarness(settings: object, auth_url: unknown = AUTH_URL) {
 }
 
 /** The page the browser comes back to: a new SDK instance on the same storage. */
-function land(h: Harness) {
-  const current = new URL('https://app.example/callback?code=authz-code&user_state=returned');
+function land(h: Harness, search = '?code=authz-code&user_state=returned') {
+  const current = new URL(`https://app.example/callback${search}`);
   h.sdk.dispose();
   h.platform.getCurrentUrl.mockReturnValue({
     href: current.href,
@@ -314,6 +314,30 @@ describe('ssoWithRedirect: PKCE and the landing', () => {
     await settle();
     expect(returned.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'federated.redirect' })]);
     expect(returned.of(PassflowEvent.SignIn)).toEqual([]);
+  });
+
+  test.each([
+    ['PKCE', PKCE_APP],
+    ['no PKCE', BOT_FRIENDLY],
+  ])('a landing with an error sets passflow.error and leaves the earlier session as it was: %s', async (_name, settings) => {
+    const h = ssoHarness(settings);
+    h.sdk.setTokens({ ...VALID_TOKENS });
+    await redirect(h);
+    const earlier = h.sdk.getCachedTokens();
+    expect(earlier).toMatchObject({ access_token: VALID_TOKENS.access_token, refresh_token: VALID_TOKENS.refresh_token });
+    const sent = h.requests.length;
+
+    const returned = land(h, `?error=${SSO_EMAIL_TAKEN_ERROR_ID}&message=Taken&connection_id=acme`);
+    await settle();
+
+    expect(returned.sdk.error?.message).toBe(SSO_EMAIL_TAKEN_ERROR_ID);
+    expect(returned.of(PassflowEvent.Error)).toEqual([]);
+    expect(returned.of(PassflowEvent.SignIn)).toEqual([]);
+    expect(h.requests.slice(sent)).toEqual([]);
+    // The new instance read them from the storage.
+    expect(returned.sdk.getCachedTokens()).toEqual(earlier);
+    // The page reads the message and the connection from the address itself.
+    expect(h.platform.replaceUrl).not.toHaveBeenCalled();
   });
 
   test('TEST-17 REQ-4 without PKCE nothing is kept and an older verifier is dropped', async () => {

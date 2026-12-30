@@ -106,6 +106,37 @@ describe('plain boundary on every secret-bearing call', () => {
   });
 });
 
+describe('the Retry-After of a 429', () => {
+  const calls = {
+    passwordlessSignIn: { path: PATH.start, operation: 'passwordless.start' },
+    'the code exchange': { path: PATH.exchange, operation: 'passwordless.complete' },
+  };
+
+  async function refused(name: keyof typeof calls, headers?: Record<string, string>) {
+    const h = harness();
+    const { path, operation } = calls[name];
+    if (path === PATH.exchange) await h.start('otp');
+    h.reply(path, fault('http', 429, { error: { id: 'error.api.rate_limited', message: 'slow down', status: 429 } }, headers));
+    h.clearEvents();
+    const error = await rejected(
+      path === PATH.start ? h.start() : h.sdk.passwordlessSignInComplete({ challenge_id: 'challenge-a', otp: OTP }),
+    );
+    errorIsPlain(h, error, operation);
+    expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ originalError: error })]);
+    expect(h.wire(path)).toHaveLength(1);
+    expect(error).toMatchObject({ id: 'error.api.rate_limited', status: 429 });
+    return error as PassflowError;
+  }
+
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)('%s keeps it as retryAfter', async (name) => {
+    expect((await refused(name, { 'retry-after': '17' })).retryAfter).toBe(17);
+  });
+
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)('%s has no retryAfter without the header', async (name) => {
+    expect('retryAfter' in (await refused(name))).toBe(false);
+  });
+});
+
 type Flow = 'otp' | 'popup' | 'landing' | 'wait' | 'password' | 'email-code' | '2fa-verify' | '2fa-recovery';
 const flows: Array<{ flow: Flow; operation: string }> = [
   { flow: 'otp', operation: 'passwordless.complete' },

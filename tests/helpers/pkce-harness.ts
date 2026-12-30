@@ -35,7 +35,12 @@ export type Request = InternalAxiosRequestConfig;
 export const body = (request: Request): Record<string, unknown> =>
   typeof request.data === 'string' ? JSON.parse(request.data) : (request.data ?? {});
 export const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
-export type Fault = { kind: 'network' | 'http' | 'unreadable'; status?: number; data?: unknown };
+export type Fault = {
+  kind: 'network' | 'http' | 'unreadable';
+  status?: number;
+  data?: unknown;
+  headers?: Record<string, string>;
+};
 type Reply = unknown | ((request: Request) => unknown | Promise<unknown>);
 const clients: Passflow[] = [];
 const originalAdapter = axios.defaults.adapter;
@@ -68,8 +73,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-export function fault(kind: Fault['kind'], status?: number, data?: unknown): Fault {
-  return { kind, status, data };
+export function fault(kind: Fault['kind'], status?: number, data?: unknown, headers?: Record<string, string>): Fault {
+  return { kind, status, data, headers };
 }
 export function harness(options: { pkce?: boolean; config?: Partial<PassflowConfig>; url?: string } = {}) {
   vi.spyOn(AppAPI.prototype, 'getAppSettings').mockResolvedValue({ pkce_enabled: options.pkce ?? true } as never);
@@ -152,7 +157,7 @@ export function harness(options: { pkce?: boolean; config?: Partial<PassflowConf
               status: f.status ?? 503,
               statusText: 'Failure',
               data: f.kind === 'unreadable' ? '<html>upstream failure</html>' : (f.data ?? {}),
-              headers: {},
+              headers: f.headers ?? {},
               config: request,
             };
       throw new AxiosError(

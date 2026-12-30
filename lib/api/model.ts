@@ -865,6 +865,9 @@ export type AppSettingsSso = {
   /**
    * `true`: the server refuses every other sign-in. `enabled` is then always `true` and `connections`
    * holds exactly one connection: show only its button.
+   *
+   * `false`: `auth_strategies` decides which other ways to show. An app that takes only SSO has `false`
+   * here and an empty `auth_strategies`: show nothing but SSO.
    */
   only: boolean;
   /**

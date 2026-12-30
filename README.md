@@ -14,7 +14,9 @@ a server release with the `/auth/sso` routes, with the server's public address s
   | --- | --- |
   | `enterpriseResolve(email)` | `AppSettings.sso.connections` for the buttons, `ssoLoginPage(connectionId)` for a company's page, `ssoCompanyLogin(email)` for an email |
   | `enterpriseStart(payload)`, `createEnterpriseAuthUrl(payload)` | `ssoWithRedirect(payload)`, by `connection_id` |
+  | `PassflowEndpointPaths.enterpriseResolve` and `PassflowEndpointPaths.enterpriseStart` | `PassflowEndpointPaths.ssoCompanyLogin`, `ssoLoginPage` and `ssoStart` |
   | The provider `conn_<id>` and `login_hint` on `federatedAuthWithRedirect` and `federatedAuthWithPopup` | `ssoWithRedirect({ connection_id, login_hint })` |
+  | `login_hint` in the type `PassflowFederatedStartBody` | `login_hint` in the type `PassflowSsoStartBody` |
   | `AppSettings.connections`, type `AppSettingsConnection` | `AppSettings.sso.connections`, type `AppSettingsSsoConnection` |
   | The `PassflowEnterprise*` types | `PassflowSsoAuthPayload`, `PassflowSsoStartBody`, `PassflowSsoLoginPage`, `PassflowSsoCompanyLogin` |
   | The `ENTERPRISE_*_ERROR_ID` constants | The `SSO_*_ERROR_ID` constants |

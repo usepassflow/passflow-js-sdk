@@ -23,7 +23,9 @@ What the server needs:
 - `enabled`: `false` means show nothing about SSO.
 - `only`: `true` means the server refuses every other sign-in, with 403
   `error.auth.flow.connection.required`. Show only the connection's button. `enabled` is then always
-  `true`, and `connections` holds exactly one connection.
+  `true`, and `connections` holds exactly one connection. `false` does not mean that there are other ways to sign
+  in: `auth_strategies` of the app settings decides which to show. An app that takes only SSO has `only: false` and
+  an empty `auth_strategies`: show nothing but SSO. The server refuses every other sign-in there with the same 403.
 - `connections`: the connections of the whole service, each `{ id, name, provider }`. `name` goes on the
   button. `provider` is the identity provider's kind, typed as `string`, for an icon. A company's own
   connection is never listed: its users have [their own login page](#a-companys-login-page).

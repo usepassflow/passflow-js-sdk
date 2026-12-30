@@ -44,7 +44,7 @@ a server release with the `/auth/sso` routes, with the server's public address s
 - Added: `Token.pf_sso`, `{ connection_id, tenant_id? }`, the connection a login came through.
 - Added: `SSO_LOGIN_PAGE_NOT_FOUND_ERROR_ID`, `SSO_CONNECTION_UNAVAILABLE_ERROR_ID`,
   `SSO_CONNECTION_REQUIRED_ERROR_ID`, `SSO_EMAIL_TAKEN_ERROR_ID`, and the anti-bot operation `sso.start`. Other ids can
-  come too: show the server's message.
+  come too. Show the server's message only for a failed start; at `redirect_url` show your own text for the id.
 - SAML single logout (`logOut({ followSamlLogout })`) is unchanged.
 
 ### Version 0.60.2

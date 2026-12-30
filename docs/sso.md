@@ -235,7 +235,7 @@ The browser comes back to `redirect_url`. The SDK takes the landing as it takes 
 | Tokens (an app without PKCE) | `SignIn` with `source: 'tokens-in-url'` and no `provider`. A failure is an `Error` with operation `tokens.from-url` |
 | `#tfa_token=` (an app without PKCE, or the hosted login page) | `TwoFactorRequired` |
 | `?user_state=#challenge_id=&email_verification_required=true` | The server emailed a code. The hosted login page takes it: `EmailVerificationRequired`; finish with `verifyEmailCode` |
-| `?error=&message=` | No event. `passflow.error.message` holds the error id; read `message` from the URL yourself |
+| `?error=&message=` | No event. `passflow.error.message` holds the error id: show your own text for it, not `message` |
 
 Check `passflow.error` first: a failed landing leaves an earlier session as it was.
 
@@ -275,7 +275,10 @@ const sso = passflow.getParsedTokens()?.id_token?.pf_sso; // { connection_id, te
 
 The anti-bot ids ([anti-bot.md](anti-bot.md#errors)) can come at the start too. Other ids can come at the start
 and at `redirect_url`, such as `error.sso.no_cookie` (the provider's answer came to another browser than the one
-that started) or `error.app.registration_forbidden`: show the server's message.
+that started) or `error.app.registration_forbidden`.
+
+Show the server's message only for a failed start. At `redirect_url` show your own text for the id, and a general
+one for an id you do not know.
 
 ## Single logout (SAML)
 

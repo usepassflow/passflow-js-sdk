@@ -127,10 +127,10 @@ A password `signIn` is refused with the same id when the address may log in only
 connection is the only way in: start it at once, as for `required`.
 
 After a provider's redirect the same refusal comes back as `?error=`, `message` and `connection_id` at
-`redirect_url`. Anybody can write such an address, so show your own text for the id, not `message`. Do not
-start the connection by yourself: show a button. Use the id only as the `connection_id` of
-`ssoWithRedirect` or the `connection` of `authRedirect`, and remove the three values from the address after reading them. Keep the
-other parameters: the hosted login page still needs `appid` and `parent_challenge_id`.
+`redirect_url`. Show your own text for the id, not `message`. Do not start the connection by yourself: show a
+button. Use the id only as the `connection_id` of `ssoWithRedirect` or the `connection` of `authRedirect`, and
+remove the three values from the address after reading them. Keep the other parameters: the hosted login page
+still needs `appid` and `parent_challenge_id`.
 
 ## A company's login page
 
@@ -236,6 +236,8 @@ The browser comes back to `redirect_url`. The SDK takes the landing as it takes 
 | `#tfa_token=` (an app without PKCE, or the hosted login page) | `TwoFactorRequired` |
 | `?user_state=#challenge_id=&email_verification_required=true` | The server emailed a code. The hosted login page takes it: `EmailVerificationRequired`; finish with `verifyEmailCode` |
 | `?error=&message=` | No event. `passflow.error.message` holds the error id; read `message` from the URL yourself |
+
+Check `passflow.error` first: a failed landing leaves an earlier session as it was.
 
 The `SignIn` after a second factor has no `source` and no `provider`.
 

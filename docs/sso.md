@@ -12,7 +12,9 @@ a sign-in method of its own, next to password, passkey and the social providers.
 
 What the server needs:
 
-- A server release with the `/auth/sso` routes. An older server sends no `sso` block.
+- The first Passflow server release with SSO per app, or a later one. An older server sends no `sso` block and
+  answers `ssoLoginPage` and `ssoWithRedirect` with 404. Servers v0.202.0 to v0.205.0 do answer `ssoCompanyLogin`,
+  also with a `connection_id` that they cannot start: call it only when the settings have an `sso` block.
 - Its public address: `general.host`, or `PASSFLOW_HOST_NAME`, which wins when both are set. Without it the
   server refuses every SSO start.
 

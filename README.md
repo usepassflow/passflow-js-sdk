@@ -5,8 +5,9 @@
 ### Version 0.61.0
 
 Breaking. SSO is now a sign-in method of its own, for the connections of a service and of a company. It needs
-a server release with the `/auth/sso` routes, with the server's public address set (`general.host` or
-`PASSFLOW_HOST_NAME`). See [docs/sso.md](docs/sso.md).
+the first Passflow server release with SSO per app, or a later one, with the server's public address set
+(`general.host` or `PASSFLOW_HOST_NAME`). An older server sends no `AppSettings.sso` and answers
+`ssoWithRedirect` and `ssoLoginPage` with 404. See [docs/sso.md](docs/sso.md).
 
 - Removed, with no alias:
 
@@ -1635,8 +1636,8 @@ to offer the company's login, with the `connection_id` to start. A failed call m
 `error.rate_limit.unavailable`: ask the user to try again later.
 
 A failed start stays on the page and emits `Error` with operation `sso.redirect`. The landing works as the
-federated one. It needs a server release with the `/auth/sso` routes. Contract and error ids:
-[docs/sso.md](docs/sso.md).
+federated one. It needs a Passflow server with SSO per app: an older one sends no `sso` in the settings. Contract
+and error ids: [docs/sso.md](docs/sso.md).
 
 ### Passkey Authentication
 

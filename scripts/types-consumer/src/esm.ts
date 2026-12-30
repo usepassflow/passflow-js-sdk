@@ -5,6 +5,7 @@ import {
   APP_SECRET_NAMES,
   type AppSecretName,
   type AppSettings,
+  type AppSettingsSso,
   type ErrorPayload,
   isBankLockHeld,
   isEmailVerificationStep,
@@ -23,6 +24,9 @@ import {
   type PassflowEventPayload,
   type PassflowOperation,
   PassflowRefreshError,
+  type PassflowSsoAuthPayload,
+  type PassflowSsoCompanyLogin,
+  type PassflowSsoLoginPage,
   type PassflowSubscriber,
   parseUpgradeChallenge,
   REFRESH_AUTH_FAILURE_IDS,
@@ -91,7 +95,7 @@ export const verified: Promise<PassflowAuthorizationResponse> = pf.verifyEmailCo
 
 // Admin settings secrets: write-only app secret names, masked server settings values.
 export const secretNames: readonly AppSecretName[] = APP_SECRET_NAMES;
-export const secretName: AppSecretName = 'fcm_server_key';
+export const secretName: AppSecretName = 'webpush_vapid_private_key';
 export const masked: MaskedSecret = `${MASKED_SECRET_PREFIX}********`;
 export const isMasked: boolean = isMaskedSecret(masked);
 export const maskedErrorId: string = SETTINGS_MASKED_VALUE_UNKNOWN_ERROR_ID;
@@ -106,3 +110,15 @@ export const heldId: Promise<string | undefined> = pf.tenant
   .deleteTenant('t')
   .then((answer) => (isBankLockHeld(answer) ? answer.bank_lock_request.id : undefined));
 export const stepUp: Promise<void> = pf.authRedirect({ acrValues: '2', maxAge: 600 });
+
+// SSO: the settings block, the question by email, a company's login page and the start.
+export const sso: Promise<AppSettingsSso | undefined> = pf.getAppSettings().then((settings) => settings.sso);
+export const ssoPage: Promise<PassflowSsoLoginPage> = pf.ssoLoginPage('acme');
+export const companyLogin: Promise<PassflowSsoCompanyLogin> = pf.ssoCompanyLogin('a@example.com');
+export const companyConnection: Promise<string | undefined> = companyLogin.then((company) =>
+  company.company_login === 'none' ? undefined : company.connection_id,
+);
+export const refusedConnection: string | undefined = refreshError.connection_id;
+export const ssoPayload: PassflowSsoAuthPayload = { connection_id: 'acme', redirect_url: 'https://app.example.com' };
+export const startSso = (): void => pf.ssoWithRedirect(ssoPayload);
+export const ssoTenant: string | undefined = pf.getParsedTokens()?.access_token?.pf_sso?.tenant_id;

@@ -29,7 +29,7 @@ The SDK adds the header to these requests, and only these:
 | `securityKeyAuthenticate` | `POST /auth/webauthn/authenticate/start` (operation `security-key.authenticate`) |
 | `sendPasswordResetEmail` | `POST /auth/password/reset` |
 | `federatedAuthWithPopup`, `federatedAuthWithRedirect` | `POST /auth/federated/start/{provider}` |
-| `enterpriseStart` | `POST /auth/enterprise/start` (operation `federated.start`) |
+| `ssoWithRedirect` | `POST /auth/sso/start` (operation `sso.start`), on every app |
 | `googleNativeSignIn` | `POST /auth/federated/native/start/{provider}` (operation `federated.start`) |
 
 The value is produced inside the request, so each request gets its own. A second
@@ -152,11 +152,14 @@ it is known. A platform adapter can do the same with
 `openPendingAuthUrl`; one without it gets `openAuthUrl(auth_url)` once the URL is known.
 
 An `auth_url` that is not an http or https address is never followed: the start fails with an
-`Error` reported as `federated.redirect` or `federated.popup`, and a pending popup is closed.
+`Error` reported as `federated.redirect` or `federated.popup` (`sso.redirect` for `ssoWithRedirect`), and a
+pending popup is closed.
 
 `createFederatedAuthUrl` still builds the GET start, which a `human_only` app refuses and which
-cannot pass a forced challenge. So does `createEnterpriseAuthUrl`: use `enterpriseStart` there
-([enterprise-sso.md](enterprise-sso.md)), a POST on every app. `enterpriseResolve` is not covered.
+cannot pass a forced challenge.
+
+`ssoWithRedirect` is a POST on every app ([sso.md](sso.md)). `ssoLoginPage` and `ssoCompanyLogin`
+are not covered.
 
 The provider's callback needs a cookie. From server v0.182.0 on, the
 `auth_url` is a page of the Passflow server that sets it and goes on to the provider, so the app's

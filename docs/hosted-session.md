@@ -241,7 +241,8 @@ devices. Any other account call, such as `createTenant(name)`, answers 401
 `error.api.request.token.invalid`, and [that turns the state `signed-out`](#when-a-401-ends-the-session).
 Do not make such calls from this page.
 
-`logOut()` does not end the cookie session. For federated sign-in use `federatedAuthWithRedirect()`.
+`logOut()` does not end the cookie session. For federated sign-in use `federatedAuthWithRedirect()`, and for
+[SSO](sso.md) `ssoWithRedirect()`. `completeFederatedLanding()` takes the landing of both.
 `getTokens()`, `getParsedTokens()` and the other token readers answer as if no token is stored.
 
 ## What the browser stores

@@ -6,12 +6,14 @@ import { describe, expect, test, vi } from 'vitest';
 import { PassflowEvent } from '../../lib/index';
 import {
   ANTI_BOT,
+  apiError,
   BOT_FRIENDLY,
   CHALLENGE_PATH,
   EMAIL,
   fault,
   federatedPayload,
   type Harness,
+  HUMAN_BUILTIN,
   harness,
   header,
   until,
@@ -20,7 +22,8 @@ import {
 const CHALLENGE = { pkce_enabled: false, bot_mode: 'bot_friendly', attack_protection: { challenge: true } };
 const AUTH_URL = 'https://accounts.example/authorize?x=1';
 const START = '/auth/federated/start/google';
-const ENTERPRISE = '/auth/enterprise/start';
+const SSO = '/auth/sso/start';
+const SSO_URL = 'https://api.example/auth/sso/continue/c1?s=2';
 const LOGIN = '/auth/login';
 const REQUIRED = 'error.api.anti_bot.required';
 const TURNSTILE = { provider: 'turnstile', site_key: '0x4AAA' };
@@ -34,6 +37,11 @@ const forced = (id: string, antiBot: Record<string, unknown>) =>
 
 const redirect = async (h: Harness, payload: object = federatedPayload()) => {
   h.sdk.federatedAuthWithRedirect(payload as never);
+  await until(() => h.navigations.length > 0);
+};
+
+const ssoRedirect = async (h: Harness) => {
+  h.sdk.ssoWithRedirect({ connection_id: 'acme', redirect_url: 'https://app.example/callback' });
   await until(() => h.navigations.length > 0);
 };
 
@@ -60,18 +68,6 @@ describe('federated start on a bot_friendly app with attack_protection.challenge
     expect(starts[0].method).toBe('POST');
     expect(h.opened).toEqual([AUTH_URL]);
     expect(h.navigations).toEqual([]);
-  });
-
-  test('R2 conn_<id> provider: POST /auth/federated/start/conn_acme, then navigates to its auth_url', async () => {
-    const h = harness(CHALLENGE);
-    const connUrl = 'https://idp.acme.example/sso?x=2';
-    h.reply('/auth/federated/start/conn_acme', { auth_url: connUrl });
-    await redirect(h, { ...federatedPayload(), provider: 'conn_acme' });
-
-    const starts = h.wire('/auth/federated/start/conn_acme');
-    expect(starts).toHaveLength(1);
-    expect(starts[0].method).toBe('POST');
-    expect(h.navigations).toEqual([connUrl]);
   });
 
   test('R2 challenge beside fingerprint: still a POST start', async () => {
@@ -111,26 +107,71 @@ describe('forced challenge on the POST starts of a challenge app', () => {
     expect(h.navigations).toEqual([AUTH_URL]);
   });
 
-  test('R3 enterpriseStart by email: 403 turnstile reaches the token function and the start is resent once with the token', async () => {
+  test('R3 SSO start: 403 turnstile reaches the token function and the start is resent once with the token, then navigates', async () => {
     const h = harness(CHALLENGE);
-    h.queue(ENTERPRISE, forced(REQUIRED, TURNSTILE), { auth_url: 'https://api.example/continue?s=acme' });
+    h.queue(SSO, forced(REQUIRED, TURNSTILE), { auth_url: SSO_URL });
     const contexts: unknown[] = [];
     h.sdk.setAntiBotTokenProvider(async (ctx) => {
       contexts.push(ctx);
-      return 'enterprise-token';
+      return 'sso-token';
     });
 
-    await h.sdk.enterpriseStart({ email: EMAIL, redirect_url: 'https://app.example/callback' });
+    await ssoRedirect(h);
 
-    expect(contexts).toEqual([
-      { action: 'passflow_auth', operation: 'federated.start', provider: 'turnstile', siteKey: '0x4AAA' },
-    ]);
-    const starts = h.wire(ENTERPRISE);
+    expect(contexts).toEqual([{ action: 'passflow_auth', operation: 'sso.start', provider: 'turnstile', siteKey: '0x4AAA' }]);
+    const starts = h.wire(SSO);
     expect(starts).toHaveLength(2);
     expect(starts.map((s) => s.method)).toEqual(['POST', 'POST']);
     expect(header(starts[0], ANTI_BOT)).toBeUndefined();
-    expect(header(starts[1], ANTI_BOT)).toBe('enterprise-token');
+    expect(header(starts[1], ANTI_BOT)).toBe('sso-token');
+    expect(starts[1].data).toEqual(starts[0].data);
+    expect(h.navigations).toEqual([SSO_URL]);
     expect(h.of(PassflowEvent.Error)).toHaveLength(0);
+  });
+});
+
+test('the POST start of a social provider never sends login_hint', async () => {
+  const h = harness(HUMAN_BUILTIN);
+  // JavaScript callers can pass a field the type does not have.
+  await redirect(h, { ...federatedPayload(), login_hint: 'jane@acme.example' });
+
+  const starts = h.wire(START);
+  expect(starts).toHaveLength(1);
+  expect(starts[0].method).toBe('POST');
+  expect(starts[0].data).toHaveProperty('redirect_url');
+  expect(starts[0].data).not.toHaveProperty('login_hint');
+});
+
+describe('SSO start', () => {
+  test.each([
+    { name: 'a challenge app', settings: CHALLENGE },
+    { name: 'a bot_friendly app', settings: BOT_FRIENDLY },
+  ])('R2 $name: POST /auth/sso/start with no anti-bot header, then navigates to its auth_url', async ({ settings }) => {
+    const h = harness(settings);
+    h.reply(SSO, { auth_url: SSO_URL });
+    await ssoRedirect(h);
+
+    const starts = h.wire(SSO);
+    expect(starts).toHaveLength(1);
+    expect(starts[0].method).toBe('POST');
+    expect(header(starts[0], ANTI_BOT)).toBeUndefined();
+    expect(h.navigations).toEqual([SSO_URL]);
+  });
+
+  test.each([
+    [REQUIRED, 403, 1],
+    ['error.api.anti_bot.failed', 403, 2],
+    ['error.api.anti_bot.unavailable', 503, 1],
+  ] as const)('a human_only app reports %s once, after the allowed attempts', async (id, status, attempts) => {
+    const h = harness(HUMAN_BUILTIN);
+    h.reply(SSO, apiError(id, status));
+    h.sdk.ssoWithRedirect({ connection_id: 'acme', redirect_url: 'https://app.example/callback' });
+    await until(() => h.of(PassflowEvent.Error).length > 0);
+
+    expect(h.wire(SSO)).toHaveLength(attempts);
+    expect(h.challenges()).toHaveLength(attempts);
+    expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'sso.redirect', code: id })]);
+    expect(h.navigations).toEqual([]);
   });
 });
 

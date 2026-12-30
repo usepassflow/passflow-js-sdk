@@ -119,8 +119,9 @@ const NOT_GUARDED: Partial<Record<keyof typeof PassflowEndpointPaths, string>> =
   hostedSessionInfo: HOSTED,
   antiBotChallenge: PUBLIC,
   deviceAntiBotChallenge: PUBLIC,
-  enterpriseResolve: PUBLIC,
-  enterpriseStart: SIGN_IN,
+  ssoCompanyLogin: PUBLIC,
+  ssoLoginPage: PUBLIC,
+  ssoStart: SIGN_IN,
   deviceChallenge: PUBLIC,
 };
 

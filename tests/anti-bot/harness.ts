@@ -127,7 +127,7 @@ export function harness(settings: Reply, options: { config?: Partial<PassflowCon
   });
   replies.set('/auth/webauthn/authenticate/complete', { ...VALID_TOKENS });
   replies.set('/auth/federated/start/google', { auth_url: 'https://accounts.example/authorize?x=1' });
-  replies.set('/auth/enterprise/start', { auth_url: 'https://api.example/continue?s=acme' });
+  replies.set('/auth/sso/start', { auth_url: 'https://api.example/continue?s=acme' });
   replies.set('/auth/pkce_exchange', { ...VALID_TOKENS });
   replies.set('/auth/refresh', { ...VALID_TOKENS });
   replies.set('/auth/validate', { ...VALID_TOKENS });
@@ -335,18 +335,14 @@ export const COVERED: Array<{
     identifier: EMAIL,
     run: (h, o) => h.sdk.sendPasswordResetEmail({ email: EMAIL, redirect_url: 'https://app.example' } as never, o),
   },
-  // TEST-6 REQ-4: only the email-targeted challenge has an identifier.
   {
-    name: 'enterpriseStart by email',
-    route: '/auth/enterprise/start',
-    identifier: EMAIL,
-    run: (h, o) => h.sdk.enterpriseStart({ email: EMAIL, redirect_url: 'https://app.example/callback' }, o),
-  },
-  {
-    name: 'enterpriseStart by connection',
-    route: '/auth/enterprise/start',
+    name: 'ssoWithRedirect',
+    route: '/auth/sso/start',
     identifier: undefined,
-    run: (h, o) => h.sdk.enterpriseStart({ connection_id: 'acme', redirect_url: 'https://app.example/callback' }, o),
+    run: async (h, o) => {
+      h.sdk.ssoWithRedirect({ connection_id: 'acme', redirect_url: 'https://app.example/callback' }, o);
+      await until(() => h.navigations.length > 0);
+    },
   },
   {
     name: 'federatedAuthWithRedirect',

@@ -10,6 +10,7 @@ import {
   createMockTokenCacheService,
 } from '../helpers/mocks';
 import {
+  body,
   CODE,
   deferred,
   FED_SLOT,
@@ -192,38 +193,58 @@ describe('federated URLs, redirect and popup', () => {
   });
 });
 
-describe('enterprise connection providers', () => {
-  const payload = () => ({ ...fedPayload(), provider: 'conn_org-42' as const });
+describe('SSO redirect', () => {
+  const START = '/auth/sso/start';
+  const HINT = 'jane@acme.example';
+  const AUTH_URL = 'https://api.example/auth/sso/continue/c1?s=2';
 
-  test('TEST-13 REQ-8 redirect landing exchanges the code with the verifier for the connection URL', async () => {
-    const h = harness();
-    h.sdk.federatedAuthWithRedirect(payload());
+  async function startSso(h: ReturnType<typeof harness>, extra: { login_hint?: string } = {}) {
+    h.reply(START, { auth_url: AUTH_URL });
+    h.sdk.ssoWithRedirect({ connection_id: 'org-42', redirect_url: fedPayload().redirect_url, ...extra });
     await until(() => h.navigations.length === 1);
-    const url = new URL(h.navigations[0]);
-    expect(url.pathname).toBe('/auth/federated/start/conn_org-42');
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(h.wire(START)).toHaveLength(1);
+    return body(h.wire(START)[0]);
+  }
+
+  test('TEST-13 REQ-8 landing exchanges the code with the verifier of the SSO start', async () => {
+    const h = harness();
+    const sent = await startSso(h);
+    expect(sent).toMatchObject({ connection_id: 'org-42', code_challenge_method: 'S256' });
+    expect(h.navigations).toEqual([AUTH_URL]);
 
     h.sdk.dispose();
     h.land(landing());
     const returned = h.client({ parseQueryParams: true });
     await until(() => returned.of(PassflowEvent.SignIn).length > 0);
     expect(h.wire(PATH.exchange)).toHaveLength(1);
-    await proves(h, url.searchParams.get('code_challenge'));
-    expect(returned.of(PassflowEvent.SignIn)).toEqual([expect.objectContaining({ source: 'federated-landing' })]);
+    await proves(h, sent.code_challenge);
+    expect(returned.of(PassflowEvent.SignIn)).toEqual([
+      expect.objectContaining({ source: 'federated-landing', provider: 'sso' }),
+    ]);
     expect(returned.sdk.getCachedTokens()?.access_token).toBe(VALID_TOKENS.access_token);
   });
 
-  test('TEST-14 REQ-8 popup signs in using the verifier for the connection URL', async () => {
+  test.each([true, false])('login_hint (PKCE %s) goes in the body when set, PKCE unchanged', async (pkce) => {
+    const h = harness({ pkce });
+    const sent = await startSso(h, { login_hint: HINT });
+    expect(sent.login_hint).toBe(HINT);
+    expect('code_challenge' in sent).toBe(pkce);
+    expect(sessionStorage.getItem(FED_SLOT) !== null).toBe(pkce);
+  });
+
+  test.each([true, false])('without login_hint (PKCE %s) none is sent', async (pkce) => {
+    const h = harness({ pkce });
+    const sent = await startSso(h);
+    expect(sent).not.toHaveProperty('login_hint');
+    expect('code_challenge' in sent).toBe(pkce);
+  });
+
+  test('a social provider never sends login_hint', async () => {
     const h = harness();
-    h.sdk.federatedAuthWithPopup(payload());
-    await until(() => h.of(PassflowEvent.SignIn).length > 0);
-    expect(h.opened).toHaveLength(1);
-    const url = new URL(h.opened[0]);
-    expect(url.pathname).toBe('/auth/federated/start/conn_org-42');
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(h.wire(PATH.exchange)).toHaveLength(1);
-    await proves(h, url.searchParams.get('code_challenge'));
-    expect(h.sdk.getCachedTokens()?.access_token).toBe(VALID_TOKENS.access_token);
+    // JavaScript callers can pass a field the type does not have.
+    h.sdk.federatedAuthWithRedirect({ ...fedPayload(), login_hint: HINT } as never);
+    await until(() => h.navigations.length === 1);
+    expect(new URL(h.navigations[0]).searchParams.has('login_hint')).toBe(false);
   });
 });
 

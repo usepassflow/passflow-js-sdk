@@ -8,14 +8,11 @@ import {
   PassflowAuthorizationResponse,
   PassflowEmailCodePayload,
   PassflowEndpointPaths,
-  PassflowEnterpriseAuthPayload,
-  PassflowEnterpriseStartBody,
   PassflowError,
   PassflowFederatedAuthExtendedPayload,
   PassflowFederatedAuthPayload,
   type PassflowFederatedNativeStartBody,
   PassflowFederatedStartBody,
-  PassflowFederatedStartResponse,
   type PassflowGoogleNativePayload,
   PassflowPasskeyAuthenticateStartPayload,
   PassflowPasskeyRegisterStartPayload,
@@ -28,6 +25,7 @@ import {
   PassflowSendPasswordResetEmailPayload,
   PassflowSignInPayload,
   PassflowSignUpPayload,
+  type PassflowSsoAuthPayload,
   PassflowSuccessResponse,
   PassflowValidationResponse,
   PasswordlessApprovalInfo,
@@ -181,6 +179,11 @@ export type AuthRedirectOptions = {
    * `Error` with operation `oidc.redirect` and code `invalid_request`.
    */
   prompt?: 'create';
+  /**
+   * Sent as `connection`, the id of the SSO connection to sign in through, as in `PassflowError.connection_id`.
+   * Empty means none.
+   */
+  connection?: string;
 };
 
 /** Options of `logOut()`. */
@@ -238,9 +241,13 @@ const PASSWORDLESS_POLL_INTERVAL_MS = 3000;
 const FEDERATED_SLOT_STORAGE_KEY = 'passflow_federated_pkce';
 const FEDERATED_SLOT_TIMEOUT_MS = 10 * 60 * 1000;
 const FEDERATED_APP_ID_MESSAGE = 'AppId is required for federated auth';
+/** The provider of an SSO sign-in in the events and in the kept slot. */
+const SSO_PROVIDER = 'sso';
 
-/** The `auth_url` of a POST federated start, refused unless it is an http or https address. */
-function federatedStartAddress(authUrl: string): string {
+type RedirectOperation = 'federated.redirect' | 'sso.redirect';
+
+/** The `auth_url` of a POST start, refused unless it is an http or https address. */
+function startAddress(authUrl: string, kind: 'federated' | 'SSO'): string {
   let protocol: string | undefined;
   try {
     protocol = new URL(authUrl).protocol;
@@ -248,7 +255,7 @@ function federatedStartAddress(authUrl: string): string {
     protocol = undefined;
   }
   if (protocol !== 'https:' && protocol !== 'http:') {
-    throw new Error('The federated start returned an address that is not http or https');
+    throw new Error(`The ${kind} start returned an address that is not http or https`);
   }
   return authUrl;
 }
@@ -262,22 +269,6 @@ function httpAddress(value: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The login hint of a federated start: sent only for an enterprise connection, `conn_<id>`. */
-function connectionLoginHint(payload: { provider?: string; login_hint?: string }): string | undefined {
-  return payload.provider?.startsWith('conn_') ? payload.login_hint : undefined;
-}
-
-/**
- * The connection id or email of an enterprise start: whichever is given, both when both are. The
- * server judges the input; the types already ask for exactly one.
- */
-function enterpriseTarget(payload: PassflowEnterpriseAuthPayload): Record<string, string> {
-  const target: Record<string, string> = {};
-  if (payload.connection_id !== undefined) target.connection_id = payload.connection_id;
-  if (payload.email !== undefined) target.email = payload.email;
-  return target;
 }
 
 /** At most this many code challenges are remembered; each resend adds one. The oldest goes first. */
@@ -2114,10 +2105,14 @@ export class AuthService {
     if (!response.ok) {
       let id: string | undefined;
       let message: string | undefined;
+      let connection_id: string | undefined;
       try {
-        const body = (await response.json()) as { error?: { id?: unknown; message?: unknown } } | undefined;
+        const body = (await response.json()) as
+          | { error?: { id?: unknown; message?: unknown; connection_id?: unknown } }
+          | undefined;
         if (typeof body?.error?.id === 'string') id = body.error.id;
         if (typeof body?.error?.message === 'string') message = body.error.message;
+        if (typeof body?.error?.connection_id === 'string') connection_id = body.error.connection_id;
       } catch {
         // No JSON body: the status decides.
       }
@@ -2127,6 +2122,7 @@ export class AuthService {
         status: response.status,
         location: url,
         time: new Date().toISOString(),
+        connection_id,
       });
     }
     return (await response.json()) as PassflowAuthorizationResponse;
@@ -2655,10 +2651,9 @@ export class AuthService {
 
   /** The body of a POST federated start: the same fields the GET start sends as query parameters. */
   private federatedStartBody(
-    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'> & { provider?: string },
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
     scopes: string[],
   ): PassflowFederatedStartBody {
-    const loginHint = connectionLoginHint(payload);
     return {
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
       scopes,
@@ -2669,7 +2664,6 @@ export class AuthService {
       ...(payload.code_challenge ? { code_challenge: payload.code_challenge } : {}),
       ...(payload.code_challenge_method ? { code_challenge_method: payload.code_challenge_method } : {}),
       ...(payload.state ? { state: payload.state } : {}),
-      ...(loginHint ? { login_hint: loginHint } : {}),
     };
   }
 
@@ -2688,11 +2682,10 @@ export class AuthService {
 
   /** The query of a GET start: the same fields `federatedStartBody` sends in a POST, as strings. */
   private federatedStartQuery(
-    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'> & { provider?: string },
+    payload: Omit<PassflowFederatedAuthExtendedPayload, 'provider'>,
     scopes: string[],
     appId: string,
   ): Record<string, string> {
-    const loginHint = connectionLoginHint(payload);
     return {
       scopes: scopes.join(' '),
       redirect_url: payload.redirect_url ?? this.platform.getCurrentUrl()?.origin ?? '',
@@ -2704,51 +2697,7 @@ export class AuthService {
       ...(payload.code_challenge_method ? { code_challenge_method: payload.code_challenge_method } : {}),
       ...(payload.state ? { state: payload.state } : {}),
       ...(payload.parent_challenge_id ? { parent_challenge_id: payload.parent_challenge_id } : {}),
-      ...(loginHint ? { login_hint: loginHint } : {}),
     };
-  }
-
-  /**
-   * The GET enterprise start, for a top-level navigation. Sends the device id and every field
-   * `createFederatedAuthUrl` sends. A `human_only` app refuses it (403), and it cannot pass a
-   * forced challenge when the app's attack protection may ask for one: use `enterpriseStart`.
-   * Its refusals land on the server's error page, not on `redirect_url`. It creates no PKCE pair.
-   * @throws Error when no app id is set
-   */
-  createEnterpriseAuthUrl(payload: PassflowEnterpriseAuthPayload): string {
-    if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
-    const scopes = payload.scopes ?? this.scopes;
-    const device = this.deviceService.getDeviceId();
-    const url = new URL(PassflowEndpointPaths.enterpriseStart, this.url);
-    url.search = new URLSearchParams({
-      ...enterpriseTarget(payload),
-      ...this.federatedStartQuery({ ...payload, device }, scopes, this.appId),
-    }).toString();
-    return url.toString();
-  }
-
-  /**
-   * The POST enterprise start. Answers `{auth_url}`, checked to be an http or https address; the
-   * caller navigates to it. Rejects with the server's error otherwise. It creates no PKCE pair.
-   */
-  async enterpriseStart(
-    payload: PassflowEnterpriseAuthPayload,
-    options?: PassflowAuthOptions,
-  ): Promise<PassflowFederatedStartResponse> {
-    this.subscribeStore.notify(
-      PassflowEvent.SignInStart,
-      payload.connection_id ? { provider: `conn_${payload.connection_id}` } : { email: payload.email },
-    );
-    const scopes = payload.scopes ?? this.scopes;
-    const device = this.deviceService.getDeviceId();
-    const answer = await this.authApi.enterpriseStart(
-      {
-        ...enterpriseTarget(payload),
-        ...this.federatedStartBody({ ...payload, device }, scopes),
-      } as PassflowEnterpriseStartBody,
-      options,
-    );
-    return { auth_url: federatedStartAddress(answer.auth_url) };
   }
 
   async federatedAuthWithPopup(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): Promise<void> {
@@ -2775,8 +2724,9 @@ export class AuthService {
           ...(pkce ? { code_challenge: pkce.challenge, code_challenge_method: 'S256' as const } : {}),
         };
         const url = (await this.usesFederatedPost(options))
-          ? federatedStartAddress(
+          ? startAddress(
               (await this.authApi.federatedStart(payload.provider, this.federatedStartBody(start, sscopes), options)).auth_url,
+              'federated',
             )
           : this.createFederatedAuthUrl(start);
         return { url, pkce };
@@ -2873,32 +2823,53 @@ export class AuthService {
   }
 
   federatedAuthWithRedirect(payload: PassflowFederatedAuthPayload, options?: PassflowAuthOptions): void {
-    this.subscribeStore.notify(PassflowEvent.SignInStart, { provider: payload.provider });
-    if (!this.appId) throw new Error(FEDERATED_APP_ID_MESSAGE);
-    const sscopes = payload.scopes ?? this.scopes;
-    const deviceId = this.deviceService.getDeviceId();
+    this.redirectToSignIn(payload, payload.provider, 'federated.redirect', async (start, scopes) =>
+      (await this.usesFederatedPost(options))
+        ? startAddress(
+            (await this.authApi.federatedStart(payload.provider, this.federatedStartBody(start, scopes), options)).auth_url,
+            'federated',
+          )
+        : this.createFederatedAuthUrl(start),
+    );
+  }
+
+  /**
+   * The SSO start: always a POST, so a refusal is an `Error` on this page. The page then goes to
+   * `auth_url` as answered: an address on the Passflow server, which sets the sign-in's cookie on a
+   * top-level visit and goes on to the identity provider. The landing is the federated one.
+   */
+  ssoWithRedirect(payload: PassflowSsoAuthPayload, options?: PassflowAuthOptions): void {
+    this.redirectToSignIn(payload, SSO_PROVIDER, 'sso.redirect', async (start, scopes) => {
+      const { connection_id, login_hint } = payload;
+      const body = { connection_id, ...(login_hint ? { login_hint } : {}), ...this.federatedStartBody(start, scopes) };
+      return startAddress((await this.authApi.ssoStart(body, options)).auth_url, 'SSO');
+    });
+  }
+
+  /** Leaves the page for the address `startAt` answers, and keeps the PKCE verifier for the landing. */
+  private redirectToSignIn<P extends Omit<PassflowFederatedAuthPayload, 'provider'>>(
+    payload: P,
+    provider: string,
+    operation: RedirectOperation,
+    startAt: (start: P & { device: string }, scopes: string[]) => Promise<string>,
+  ): void {
+    this.subscribeStore.notify(PassflowEvent.SignInStart, { provider });
+    if (!this.appId) throw new Error(provider === SSO_PROVIDER ? 'AppId is required for SSO' : FEDERATED_APP_ID_MESSAGE);
+    const scopes = payload.scopes ?? this.scopes;
+    const device = this.deviceService.getDeviceId();
 
     this.startPkce()
       .then(async (pkce) => {
-        const start: PassflowFederatedAuthExtendedPayload = {
-          ...payload,
-          scopes: sscopes,
-          device: deviceId,
-          ...(pkce ? { code_challenge: pkce.challenge, code_challenge_method: 'S256' as const } : {}),
-        };
-        const passflowURL = (await this.usesFederatedPost(options))
-          ? federatedStartAddress(
-              (await this.authApi.federatedStart(payload.provider, this.federatedStartBody(start, sscopes), options)).auth_url,
-            )
-          : this.createFederatedAuthUrl(start);
+        const challenge = pkce ? { code_challenge: pkce.challenge, code_challenge_method: 'S256' as const } : {};
+        const url = await startAt({ ...payload, scopes, device, ...challenge }, scopes);
         if (pkce) {
-          this.rememberFederatedSlot(pkce.verifier, sscopes, payload.provider);
+          this.rememberFederatedSlot(pkce.verifier, scopes, provider);
         } else {
           this.forgetFederatedSlot();
         }
-        this.platform.navigateTo(passflowURL);
+        this.platform.navigateTo(url);
       })
-      .catch((error: unknown) => this.reportFederatedRedirectFailure(error));
+      .catch((error: unknown) => this.reportFederatedRedirectFailure(error, operation));
   }
 
   /**
@@ -2970,7 +2941,9 @@ export class AuthService {
       if (this.handlePendingSecondFactor(tokens)) {
         return;
       }
-      if (!(await this.processAuthResponse(tokens, slot.scopes))) throw new Error('Federated sign-in failed');
+      if (!(await this.processAuthResponse(tokens, slot.scopes))) {
+        throw new Error(slot.provider === SSO_PROVIDER ? 'SSO sign-in failed' : 'Federated sign-in failed');
+      }
       this.subscribeStore.notify(PassflowEvent.SignIn, {
         tokens,
         parsedTokens: this.tokenCacheService.getParsedTokens(),
@@ -2983,10 +2956,10 @@ export class AuthService {
     }
   }
 
-  private reportFederatedRedirectFailure(error: unknown): void {
+  private reportFederatedRedirectFailure(error: unknown, operation: RedirectOperation = 'federated.redirect'): void {
     const errorPayload: OperationErrorPayload = {
-      operation: 'federated.redirect',
-      message: error instanceof Error ? error.message : 'Federated sign-in failed',
+      operation,
+      message: error instanceof Error ? error.message : `${operation === 'sso.redirect' ? 'SSO' : 'Federated'} sign-in failed`,
       originalError: error,
       code: error instanceof PassflowError ? error.id : undefined,
     };
@@ -3003,7 +2976,7 @@ export class AuthService {
    */
   async authRedirect(options: AuthRedirectOptions = {}): Promise<void> {
     try {
-      const { url, appId, redirectUrl, scopes, state, maxAge, prompt } = options;
+      const { url, appId, redirectUrl, scopes, state, maxAge, prompt, connection } = options;
       const acrValues = options.acrValues || undefined;
       if (
         (url !== undefined && normaliseUrl(url) !== normaliseUrl(this.url)) ||
@@ -3037,6 +3010,7 @@ export class AuthService {
         acrValues,
         maxAge,
         prompt,
+        connection,
         appState: state,
       });
       this.platform.navigateTo(target);

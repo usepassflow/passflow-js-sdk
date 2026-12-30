@@ -6,6 +6,7 @@ import { PassflowEvent } from '../../lib/index';
 import { federatedPayload, HUMAN_BUILTIN, harness, until } from './harness';
 
 const START = '/auth/federated/start/google';
+const BAD_ADDRESS = 'The federated start returned an address that is not http or https';
 const REFUSED = [
   'javascript:alert(1)',
   ' JavaScript:alert(1)',
@@ -25,7 +26,9 @@ describe('federated start address', () => {
     h.sdk.federatedAuthWithRedirect(federatedPayload() as never);
     await until(() => h.of(PassflowEvent.Error).length > 0 || h.navigations.length > 0);
     expect(h.navigations).toEqual([]);
-    expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'federated.redirect' })]);
+    expect(h.of(PassflowEvent.Error)).toEqual([
+      expect.objectContaining({ operation: 'federated.redirect', message: BAD_ADDRESS }),
+    ]);
   });
 
   test.each(REFUSED)('popup refuses %j: no window, one federated.popup error', async (address) => {
@@ -34,7 +37,9 @@ describe('federated start address', () => {
     h.sdk.federatedAuthWithPopup(federatedPayload() as never);
     await until(() => h.of(PassflowEvent.Error).length > 0 || h.opened.length > 0);
     expect(h.opened).toEqual([]);
-    expect(h.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'federated.popup' })]);
+    expect(h.of(PassflowEvent.Error)).toEqual([
+      expect.objectContaining({ operation: 'federated.popup', message: BAD_ADDRESS }),
+    ]);
   });
 
   test('popup with openPendingAuthUrl: the pending window gets a rejection, never the address', async () => {

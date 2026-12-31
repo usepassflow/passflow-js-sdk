@@ -1636,7 +1636,8 @@ export class AuthService {
    * In cookie and BFF mode, when another user has signed in in another tab, the cookies and the stored ID
    * token are theirs: only this tab ends, with no request.
    *
-   * When the page is left before this is done, `logOutOnLeave()` finishes the logout.
+   * When the page is left before this is done, or the logout request got no answer, `logOutOnLeave()` finishes
+   * the logout.
    *
    * Emits no `SignOut`: `Passflow.logOut()` emits exactly one, after this resolves.
    *
@@ -1654,10 +1655,16 @@ export class AuthService {
     // Read before clearLocalSession deletes the hosted sign-in record.
     const returnTo = postLogoutRedirectUri ?? this.hostedLanding();
     const cookieMode = this.refreshMode() === 'cookie';
-    const endCookieSession = async () => {
-      samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
-    };
     let left = false;
+    // A request that got no answer is sent once more: a browser can cancel it before `pagehide`.
+    const endCookieSession = async () => {
+      try {
+        samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
+      } catch (error) {
+        if (httpStatusOf(error) === undefined && !left) this.authApi.logOutOnLeave({ cookies: true });
+        throw error;
+      }
+    };
     const cleanup = async (newest?: string) => {
       // A page that was left has sent its logout, and has no tokens any more.
       if (!cookieMode && !left) samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
@@ -1773,6 +1780,7 @@ export class AuthService {
         await fetch(this.tokenExchangeConfig.logoutUrl, {
           method: 'POST',
           credentials: 'include', // Include httpOnly cookies
+          keepalive: true, // Outlives the page
         });
       } catch (_error) {
         // Network error during logout - ignore and continue with local cleanup
@@ -1784,12 +1792,13 @@ export class AuthService {
     const deviceId = this.storageManager.getDeviceId();
     try {
       const response = await this.authApi.logOut(deviceId, refreshToken, !this.appId, postLogoutRedirectUri);
-      if (response.status !== 'ok') {
-        throw new Error('Logout failed');
+      return response.status === 'ok' ? httpAddress(response.saml_logout_url) : undefined;
+    } catch (error) {
+      // Local cleanup follows whatever the answer. With none, the browser may have cancelled the request because
+      // the page is being left, before `pagehide`: sent once more, in a way that outlives the page.
+      if (httpStatusOf(error) === undefined) {
+        this.authApi.logOutOnLeave({ cookies: false, tokens: this.storageManager.getTokens(), deviceId });
       }
-      return httpAddress(response.saml_logout_url);
-    } catch (_error) {
-      // Logout API call failed - ignore and continue with local cleanup
       return undefined;
     }
   }

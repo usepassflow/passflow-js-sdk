@@ -149,6 +149,62 @@ describe('tokens in the browser', () => {
   });
 });
 
+describe('the browser cancels the logout request before `pagehide`', () => {
+  test('sends it once more in a way that outlives the page, with the tokens it had', async () => {
+    const h = world();
+    const t = h.open();
+    const tokens = await signIn(h, t);
+    h.reply(LOGOUT, network);
+
+    const done = observe(t.sdk.logOut());
+    await h.advance();
+    t.leave();
+    await h.advance();
+
+    expect(h.wire(LOGOUT)).toHaveLength(2);
+    const [again] = last(h, LOGOUT);
+    expect(last(h, LOGOUT)).toHaveLength(1);
+    expect(again?.headers.get('Authorization')).toBe(`Bearer ${tokens.access_token}`);
+    expect(again?.body).toMatchObject({ refresh_token: tokens.refresh_token });
+    expect(done.state).toBe('fulfilled');
+    expect(stored(h)).not.toContain(tokens.refresh_token);
+    expect(t.of(PassflowEvent.SignOut)).toHaveLength(1);
+  });
+
+  test('an answer with an error status is not repeated', async () => {
+    const h = world();
+    const t = h.open();
+    await signIn(h, t);
+    h.reply(LOGOUT, fault(500));
+
+    await t.sdk.logOut();
+    t.leave();
+    await h.advance();
+
+    expect(h.wire(LOGOUT)).toHaveLength(1);
+  });
+
+  test.each([
+    { name: 'no answer', answer: network, repeats: 1 },
+    { name: 'an error status', answer: fault(500), repeats: 0 },
+  ])('a cookie app, $name: $repeats repeats, and the local session stays', async ({ answer, repeats }) => {
+    const h = world();
+    const t = h.open();
+    const id = await h.signIn(t);
+    h.reply(COOKIE_LOGOUT, answer);
+
+    const done = observe(t.sdk.logOut());
+    await h.advance();
+    t.leave();
+    await h.advance();
+
+    expect(done.state).toBe('rejected');
+    expect(last(h, COOKIE_LOGOUT)).toHaveLength(repeats);
+    expect(h.wire(COOKIE_LOGOUT)).toHaveLength(1 + repeats);
+    expect(stored(h)).toContain(id);
+  });
+});
+
 describe('an expired access token', () => {
   test('leaving revokes the refresh token, in a form with no header of its own', async () => {
     const h = world();

@@ -67,7 +67,8 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
     `resolve.ts` picks `refreshCoordination` (`'web-locks'` default, `'none'`, custom).
   - Failures: transient (network, 429, 5xx) keeps tokens and retries 1/3/10/30 s then every 60 s
     (+ `floor(step × 0.2 × random)`, ≥ Retry-After); auth ids strike, `refreshStrikes` (3) ends the
-    session; `error.token.access_ended` and `error.device.*` end it on the first answer; `error.token.blocked` never signs out (20 s successor wait, then this tab only).
+    session; `error.token.access_ended` and `error.device.*` end it on the first answer; `error.token.blocked`
+    ends it at once with the refresh lock; without the lock, 20 s successor wait, then this tab only.
   - Events: `Refresh.source`, `RefreshFailing`/`RefreshRecovered` once per episode, one `Error`
     per failure (dedupe in `lib/error-report.ts`, `operation` always set), one `SignOut`.
   - Contract and exact schedule: `docs/token-refresh.md`. Real-SDK multi-tab tests run N `Passflow`
@@ -141,7 +142,7 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
 
 ### Configuration
 - Main config passed to `Passflow` constructor
-- Default scopes: `['id', 'offline', 'tenant', 'email', 'oidc', 'openid', 'access:tenant:all']`
+- Default scopes: `['openid', 'offline', 'email', 'profile', 'tenant:all']`
 - Supports custom Passflow server URLs (defaults to passflow.cloud)
 
 ### Testing Strategy

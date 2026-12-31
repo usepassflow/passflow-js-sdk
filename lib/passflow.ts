@@ -90,7 +90,6 @@ import {
 import { PassflowOidcError, tokensInUrlNotAllowed } from './oidc';
 import type { CurrentUrlInfo, PlatformAdapter } from './platform';
 import { webAdapter } from './platform';
-import { tokensSubject } from './refresh/fence';
 import { localCoordination, resolveCoordination } from './refresh/resolve';
 import {
   type AuthRedirectOptions,
@@ -1061,7 +1060,7 @@ export class Passflow {
           // Clear any stored delivery mode to ensure consistent behavior
           this.storageManager.clearDeliveryMode();
           this.storageManager.saveTokens(tokens, undefined, { replace: true });
-          if (currentUrl) this.storageManager.setHostedSignIn(currentUrl.origin + currentUrl.pathname, tokensSubject(tokens));
+          if (currentUrl) this.authService.recordHostedSignIn(currentUrl.origin + currentUrl.pathname, tokens);
           this.tokenCacheService.setTokensCache(tokens);
           this.authService.refresh.sessionStarted();
         })
@@ -1711,11 +1710,12 @@ export class Passflow {
   /**
    * Sign out the current user and clear all tokens.
    *
-   * When the session came from the hosted login (`authRedirect()`), the page then
-   * leaves for the server's `/oidc/end_session`, which ends the hosted login's own session and
-   * sends the browser to `options.postLogoutRedirectUri`, by default the address the hosted
-   * sign-in landed on. Code after `await logOut()` may then not run. The session of a user who
-   * signed in only in the app itself never navigates.
+   * When this browser still has a hosted sign-in (`authRedirect()`) from the app, also one followed
+   * by another user's sign-in with the app's own form, the page then leaves for the server's
+   * `/oidc/end_session`, which ends the hosted login's own session and sends the browser to
+   * `options.postLogoutRedirectUri`, by default the address the hosted sign-in landed on. Code after
+   * `await logOut()` may then not run. With no hosted sign-in before, a user who signed in in the app
+   * itself stays on the page. In a cookie app only the stored user's own hosted sign-in counts.
    *
    * The page may navigate, reload or close right after the call: the logout request is then finished by the
    * browser. After a hosted sign-in await it instead, and do not navigate yourself: another navigation takes the

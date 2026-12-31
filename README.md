@@ -2,6 +2,14 @@
 
 ## Changelog
 
+### Version 0.61.1
+
+- Fixed: `logOut()` finishes the server logout also in WebKit, the engine of Safari, when the page navigates or
+  reloads right after it. A logout request that gets no answer is sent once more, in a way that outlives the page.
+  - Tested in Playwright's WebKit 27.2, Firefox 162 and Chromium 153, not in Safari itself.
+  - Known limit: when the user closes the tab in Firefox right after `logOut()`, the server session can stay. The
+    tokens in the browser are deleted. Await `logOut()` before you tell the user that they are signed out.
+
 ### Version 0.61.0
 
 Breaking. SSO is now a sign-in method of its own, for the connections of a service and of a company. It needs
@@ -57,8 +65,8 @@ the first Passflow server release with SSO per app, or a later one, with the ser
     `/oidc/end_session` it makes ends the hosted login's own session.
   - Offline, or when the server does not answer, only this browser is signed out. For an app with a secret whose
     access token has expired when the page leaves, end the session from your server.
-  - Finishing the request after the page is left needs `fetch` with `keepalive`: Chrome 66, Safari 13, Firefox 133 or
-    later. In an older browser, await `logOut()` before you navigate.
+  - Finishing the request after the page is left needs `fetch` with `keepalive`. In an older browser, await
+    `logOut()` before you navigate. In WebKit it needs version 0.61.1 of this package.
 - Added: `PlatformAdapter.onPageHide`, optional. `WebAdapter` sets it.
 - Fixed: a sign-in answered with only `redirect_url` no longer replaces the stored scopes of the session that is
   signed in.

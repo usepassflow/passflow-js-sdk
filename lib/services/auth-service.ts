@@ -1661,13 +1661,16 @@ export class AuthService {
       try {
         samlLogoutUrl = httpAddress((await this.authApi.cookieLogOut(returnTo))?.saml_logout_url);
       } catch (error) {
-        if (httpStatusOf(error) === undefined && !left) this.authApi.logOutOnLeave({ cookies: true });
+        // Not when another user has signed in in another tab meanwhile: the cookies are theirs then.
+        if (httpStatusOf(error) === undefined && !left && !this.refresh.heldByAnotherUser()) {
+          this.authApi.logOutOnLeave({ cookies: true });
+        }
         throw error;
       }
     };
     const cleanup = async (newest?: string) => {
       // A page that was left has sent its logout, and has no tokens any more.
-      if (!cookieMode && !left) samlLogoutUrl = await this.callLogoutApi(newest, returnTo);
+      if (!cookieMode && !left) samlLogoutUrl = await this.callLogoutApi(newest, returnTo, () => left);
       this.forgetPkceSignIn();
       this.forgetPendingPasswordless();
       this.emailChallenges.clear();
@@ -1768,11 +1771,13 @@ export class AuthService {
   /**
    * The logout API call. Server-side cleanup is best effort: every failure is ignored.
    *
+   * @param hasLeft - whether the page has been left, which sends the logout itself
    * @returns the answer's `saml_logout_url` when it is an http or https URL
    */
   private async callLogoutApi(
     newestRefreshToken: string | undefined,
-    postLogoutRedirectUri?: string,
+    postLogoutRedirectUri: string | undefined,
+    hasLeft: () => boolean,
   ): Promise<string | undefined> {
     // BFF mode: call BFF logout endpoint to clear httpOnly cookies
     if (this.tokenDeliveryManager.isBFFMode() && this.tokenExchangeConfig?.logoutUrl) {
@@ -1790,14 +1795,17 @@ export class AuthService {
     // JSON mode, or BFF with no `logoutUrl`: the newest stored refresh token, read under the lock.
     const refreshToken = newestRefreshToken ?? this.storageManager.getToken(TokenType.refresh_token);
     const deviceId = this.storageManager.getDeviceId();
+    // Read before the request: another user can sign in in another tab while it is under way.
+    const tokens = this.storageManager.getTokens();
     try {
       const response = await this.authApi.logOut(deviceId, refreshToken, !this.appId, postLogoutRedirectUri);
       return response.status === 'ok' ? httpAddress(response.saml_logout_url) : undefined;
     } catch (error) {
       // Local cleanup follows whatever the answer. With none, the browser may have cancelled the request because
-      // the page is being left, before `pagehide`: sent once more, in a way that outlives the page.
-      if (httpStatusOf(error) === undefined) {
-        this.authApi.logOutOnLeave({ cookies: false, tokens: this.storageManager.getTokens(), deviceId });
+      // the page is being left, before `pagehide`: sent once more, in a way that outlives the page. A page that
+      // was left has sent it already.
+      if (httpStatusOf(error) === undefined && !hasLeft()) {
+        this.authApi.logOutOnLeave({ cookies: false, tokens, deviceId });
       }
       return undefined;
     }

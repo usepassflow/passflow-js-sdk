@@ -205,6 +205,71 @@ describe('the browser cancels the logout request before `pagehide`', () => {
   });
 });
 
+describe('no answer, after something else happened while the logout request was under way', () => {
+  const other = () => ({
+    ...pair(),
+    access_token: jwt({ type: 'access', sub: 'other-user', sid: 'other-session' }),
+    refresh_token: jwt({ type: 'refresh', sub: 'other-user', sid: 'other-session' }),
+  });
+
+  test("a cookie app sends no repeat when the cookies are another user's by now", async () => {
+    const h = world({ coordinated: true });
+    const a = h.open();
+    await h.signIn(a);
+    const b = h.open();
+    const answer = deferred<typeof network>();
+    h.reply(COOKIE_LOGOUT, () => answer.promise);
+
+    const done = observe(a.sdk.logOut());
+    await h.advance();
+    expect(h.wire(COOKIE_LOGOUT)).toHaveLength(1);
+    await h.signIn(b, jwt({ sub: 'other-user', sid: 'other-session' }));
+    answer.resolve(network);
+    await h.advance();
+
+    expect(done.state).toBe('rejected');
+    expect(h.wire(COOKIE_LOGOUT)).toHaveLength(1);
+    expect(b.sdk.isAuthenticated()).toBe(true);
+  });
+
+  test("the repeat carries the tokens of the user who signed out, not another tab's new ones", async () => {
+    const h = world({ coordinated: true });
+    const a = h.open();
+    const tokens = await signIn(h, a);
+    const b = h.open();
+    const answer = deferred<typeof network>();
+    h.reply(LOGOUT, () => answer.promise);
+
+    observe(a.sdk.logOut());
+    await h.advance();
+    expect(h.wire(LOGOUT)).toHaveLength(1);
+    h.reply(LOGIN, ok(other()));
+    await b.sdk.signIn(PASSWORD);
+    answer.resolve(network);
+    await h.advance();
+
+    expect(last(h, LOGOUT)).toHaveLength(1);
+    expect(last(h, LOGOUT)[0]?.headers.get('Authorization')).toBe(`Bearer ${tokens.access_token}`);
+    expect(last(h, LOGOUT)[0]?.body).toMatchObject({ refresh_token: tokens.refresh_token });
+  });
+
+  test('a page that was left has sent its logout already: no second repeat', async () => {
+    const h = world();
+    const t = h.open();
+    await signIn(h, t);
+    const answer = deferred<typeof network>();
+    h.reply(LOGOUT, () => answer.promise);
+
+    observe(t.sdk.logOut());
+    await h.advance();
+    t.leave();
+    answer.resolve(network);
+    await h.advance();
+
+    expect(last(h, LOGOUT)).toHaveLength(1);
+  });
+});
+
 describe('an expired access token', () => {
   test('leaving revokes the refresh token, in a form with no header of its own', async () => {
     const h = world();

@@ -102,7 +102,9 @@ test.each([
     await expect(t.sdk.logOut()).resolves.toEqual({});
     expect(t.of(PassflowEvent.SignOut)).toHaveLength(1);
   }
-  expect(h.wire(LOGOUT)).toHaveLength(2);
+  // A request that got no answer is also sent once more by itself, in a way that outlives the page.
+  expect(h.wire(LOGOUT).filter((request) => !request.keepalive)).toHaveLength(2);
+  expect(h.wire(LOGOUT).filter((request) => request.keepalive)).toHaveLength(answer === network ? 1 : 0);
 });
 
 test('REQ-8 a failed sign-out still cancels refresh waiters; the next call refreshes again', async () => {

@@ -372,8 +372,9 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    emits `SignOut{other-tab}`. `reset()` does the same synchronously, with no API call and no lock.
    With an expired access token in JSON mode, `logOut()` refreshes first, within the same 5 s, unless a
    retry is pending. A page that is left (`pagehide`) before this is done sends the logout with a `fetch`
-   that outlives the page (`keepalive`) and signs out as `reset()` does. When the access token has expired
-   by then, that request is `POST /oidc/revoke` with the refresh token, which the server accepts only from
+   that outlives the page (`keepalive`) and signs out as `reset()` does. In JSON and cookie mode a logout
+   request that got no answer is sent once more in the same way, because WebKit cancels it before `pagehide`; in
+   BFF mode the first one outlives the page. When the access token has expired by then, that request is `POST /oidc/revoke` with the refresh token, which the server accepts only from
    an app without a secret.
    In cookie mode the logout request goes first, under the lock: when it fails, nothing is posted or
    cleared (see "Cookie and BFF modes").

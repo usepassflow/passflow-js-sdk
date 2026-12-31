@@ -79,6 +79,25 @@ async function ownFormSignIn(h: ModeHarness, c: ModeClient, sub = 'another-user'
 /** The address, headers and body of a request as one string. */
 const sentWith = (request: Request) => JSON.stringify([request.url, request.params, request.headers, request.data]);
 
+type Repeat = { url: string; init: RequestInit };
+
+/** The logout requests sent with `fetch`, in the way that outlives the page. */
+function repeatedLogouts() {
+  const sent: Repeat[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    sent.push({ url: String(url), init });
+    return new Response('{}');
+  });
+  return sent;
+}
+
+function expectLogoutOf({ url, init }: Repeat, tokens: { access_token: string; refresh_token: string }) {
+  expect(url).toBe(`${TEST_CONFIG.url}/user/logout`);
+  expect(init.keepalive).toBe(true);
+  expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${tokens.access_token}`);
+  expect(JSON.parse(String(init.body))).toMatchObject({ refresh_token: tokens.refresh_token });
+}
+
 /** Every value now in localStorage and sessionStorage. The localStorage mock lists no keys, so they come from the writes. */
 function stored(h: ModeHarness) {
   const local = [...new Set(h.writes.map((w) => w.key))].map((key) => localStorage.getItem(key));
@@ -249,6 +268,37 @@ describe("a sign-in with the app's own form after a hosted one", () => {
     const { sent } = await logOut(h, c);
     expect(sent).toHaveLength(1);
     expectEndSession(sent[0]!, { idToken, redirect: slot.redirectUri });
+  });
+
+  test('a logout request with no answer is sent once more for the other user, and the hosted session still ends', async () => {
+    const { h, c, slot, tokens, idToken } = await sdkModeSignIn();
+    const own = await ownFormSignIn(h, c);
+    const repeats = repeatedLogouts();
+    // WebKit cancels the request when the page navigates, before `pagehide`.
+    h.reply('/user/logout', fault('network'));
+    const { sent } = await logOut(h, c);
+    expect(repeats).toHaveLength(1);
+    expectLogoutOf(repeats[0]!, own);
+    expect(JSON.stringify(repeats)).not.toContain(tokens.refresh_token);
+    expect(sent).toHaveLength(1);
+    expectEndSession(sent[0]!, { idToken, redirect: slot.redirectUri });
+  });
+
+  test("leaving the page right after logOut ends the other user's session and leaves no token of either user", async () => {
+    const { h, c, tokens, idToken } = await sdkModeSignIn();
+    const own = await ownFormSignIn(h, c);
+    const repeats = repeatedLogouts();
+    let leave = () => {};
+    h.platform.onPageHide = (listener) => {
+      leave = listener;
+      return () => {};
+    };
+    h.reply('/user/logout', () => new Promise(() => {}));
+    c.sdk.logOut();
+    leave();
+    expect(repeats).toHaveLength(1);
+    expectLogoutOf(repeats[0]!, own);
+    for (const token of [tokens.refresh_token, idToken, ...Object.values(own)]) expect(stored(h)).not.toContain(token);
   });
 
   test('the sign-out leaves no token of either user in storage, and a second logOut does not navigate', async () => {

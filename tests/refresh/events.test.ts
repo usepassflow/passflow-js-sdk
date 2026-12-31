@@ -326,7 +326,7 @@ describe('session ends', () => {
   test('logOut(): one SignOut{this-tab} here and one SignOut{other-tab} in the other tab, both after the cache is cleared', async () => {
     vi.spyOn(AuthAPI.prototype, 'logOut').mockResolvedValue({ status: 'ok' } as never);
     const w = start();
-    w.seed(pairOf());
+    w.seed(pairOf('user-1', { fresh: true }));
     const a = w.open('a');
     const b = w.open('b');
     await w.ready();

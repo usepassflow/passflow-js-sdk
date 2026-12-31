@@ -42,18 +42,16 @@ describe('first-factor provider events', () => {
     else expect(events[0]).toHaveProperty('provider', provider);
   });
 
-  test.each([
-    [{ connection_id: 'corp-42' }, { provider: 'conn_corp-42' }],
-    [{ email: 'person@example.org' }, { email: 'person@example.org' }],
-  ] as const)('TEST-20 REQ-15 enterpriseStart announces %j before sending its request', async (target, expected) => {
+  test('TEST-20 REQ-15 ssoWithRedirect announces itself before sending its request', async () => {
     const h = harness({ pkce: false });
-    const answer = { auth_url: 'https://api.example/continue' };
+    const expected = { provider: 'sso' };
     let eventsAtRequest: unknown[] = [];
-    h.reply('/auth/enterprise/start', () => {
+    h.reply('/auth/sso/start', () => {
       eventsAtRequest = h.of(PassflowEvent.SignInStart);
-      return answer;
+      return { auth_url: 'https://api.example/continue' };
     });
-    await expect(h.sdk.enterpriseStart({ ...target, redirect_url: 'https://rp.example/callback' })).resolves.toEqual(answer);
+    h.sdk.ssoWithRedirect({ connection_id: 'corp-42', redirect_url: 'https://rp.example/callback' });
+    await until(() => h.navigations.length === 1);
     expect(eventsAtRequest).toEqual([expected]);
     expect(h.of(PassflowEvent.SignInStart)).toEqual([expected]);
   });

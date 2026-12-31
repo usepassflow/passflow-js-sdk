@@ -370,6 +370,11 @@ releases the lock at once to a `logOut()` or an upgrade commit in another tab.
    posts `signed-out` naming the newest token, calls the logout API with the newest refresh
    token, clears storage and the cache, and emits one `SignOut{this-tab}`. Every tab of that user
    emits `SignOut{other-tab}`. `reset()` does the same synchronously, with no API call and no lock.
+   With an expired access token in JSON mode, `logOut()` refreshes first, within the same 5 s, unless a
+   retry is pending. A page that is left (`pagehide`) before this is done sends the logout with a `fetch`
+   that outlives the page (`keepalive`) and signs out as `reset()` does. When the access token has expired
+   by then, that request is `POST /oidc/revoke` with the refresh token, which the server accepts only from
+   an app without a secret.
    In cookie mode the logout request goes first, under the lock: when it fails, nothing is posted or
    cleared (see "Cookie and BFF modes").
 8. **Emptied storage.** A tab that sees the shared storage emptied before any explaining message

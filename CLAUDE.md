@@ -67,7 +67,8 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
     `resolve.ts` picks `refreshCoordination` (`'web-locks'` default, `'none'`, custom).
   - Failures: transient (network, 429, 5xx) keeps tokens and retries 1/3/10/30 s then every 60 s
     (+ `floor(step × 0.2 × random)`, ≥ Retry-After); auth ids strike, `refreshStrikes` (3) ends the
-    session; `error.token.access_ended` and `error.device.*` end it on the first answer; `error.token.blocked` never signs out (20 s successor wait, then this tab only).
+    session; `error.token.access_ended` and `error.device.*` end it on the first answer; `error.token.blocked`
+    ends it at once with the refresh lock; without the lock, 20 s successor wait, then this tab only.
   - Events: `Refresh.source`, `RefreshFailing`/`RefreshRecovered` once per episode, one `Error`
     per failure (dedupe in `lib/error-report.ts`, `operation` always set), one `SignOut`.
   - Contract and exact schedule: `docs/token-refresh.md`. Real-SDK multi-tab tests run N `Passflow`
@@ -123,6 +124,17 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
   send `webauthn_data`; both starts carry anti-bot operations `security-key.*`; sign-in complete takes the
   device proof. `AppSettings.security_keys` gates them server-side. Contract: `docs/security-keys.md`.
 
+### SSO
+- A sign-in method of its own, not a federated provider: `AppSettings.sso` (`enabled`, `only`, `connections`),
+  `ssoLoginPage(connectionId)` (`GET /auth/sso/login-page`, not anti-bot covered) and `ssoWithRedirect`
+  (`POST /auth/sso/start` on every app, anti-bot operation `sso.start`, no popup). It goes to `auth_url` as
+  answered, never fetches it. A failed start is one `Error` with operation `sso.redirect`.
+- `ssoCompanyLogin(email)` (`POST /auth/sso/company-login`): the email goes in the body only, never in an
+  address, a log, an event or an error.
+- `AuthService.redirectToSignIn` is shared with `federatedAuthWithRedirect`: PKCE pair, federated slot (provider
+  `sso`), navigation. The landing is the federated one. Contract: `docs/sso.md`.
+- `authRedirect({ connection })` sends `connection` to `/oidc/authorize`: hosted sign-in through that connection.
+
 ### Event System
 - Centralized event notifications via `PassflowStore`
 - Events: signin, signout, register, error, refresh
@@ -130,7 +142,7 @@ The SDK is organized around a main `Passflow` class that orchestrates multiple s
 
 ### Configuration
 - Main config passed to `Passflow` constructor
-- Default scopes: `['id', 'offline', 'tenant', 'email', 'oidc', 'openid', 'access:tenant:all']`
+- Default scopes: `['openid', 'offline', 'email', 'profile', 'tenant:all']`
 - Supports custom Passflow server URLs (defaults to passflow.cloud)
 
 ### Testing Strategy

@@ -1,4 +1,4 @@
-// REGRESSION: device id is read or minted at the first request, never at construction; its storage key honours keyStoragePrefix.
+// REGRESSION: device id is minted at the first request that is not a public read, never at construction; its storage key honours keyStoragePrefix.
 
 /**
  * The device id a Passflow instance sends. A real `Passflow` over a real `StorageManager` and a
@@ -40,6 +40,9 @@ describe('device id', () => {
     });
 
   const deviceHeader = (config: InternalAxiosRequestConfig) => config.headers.get(DEVICE_ID_HEADER_KEY);
+  const posts = () => sent.filter((config) => config.method === 'post');
+  /** A request of a sign-in page that is more than a read. */
+  const act = (passflow: Passflow) => passflow.sendPasswordResetEmail({ email: 'user@example.test' });
 
   beforeEach(() => {
     storage = new FakeStorage();
@@ -66,16 +69,38 @@ describe('device id', () => {
     });
   });
 
+  describe('a read before sign-in', () => {
+    test('creates no device id and sends none', async () => {
+      const passflow = build();
+
+      await passflow.getSettingsAll();
+      await passflow.getPasswordPolicySettings();
+      await passflow.getPasskeySettings();
+      await passflow.getAppSettings();
+
+      expect(sent).toHaveLength(4);
+      for (const request of sent) expect(request.headers.has(DEVICE_ID_HEADER_KEY)).toBe(false);
+      expect(randomUUID).not.toHaveBeenCalled();
+      expect(new StorageManager({ storage }).getDeviceId()).toBeUndefined();
+    });
+
+    test('sends the id that is already stored', async () => {
+      storage.setItem(LEGACY_KEY, 'stored-id');
+      await build().getAppSettings();
+      expect(sent.map(deviceHeader)).toEqual(['stored-id']);
+    });
+  });
+
   describe('first request', () => {
     test('the first request carries a device id, which is minted then and persisted', async () => {
       const passflow = build();
       const storageManager = new StorageManager({ storage });
       expect(storageManager.getDeviceId()).toBeUndefined();
 
-      await passflow.getSettingsAll();
+      await act(passflow);
 
-      expect(sent).toHaveLength(1);
-      const deviceId = deviceHeader(sent[0]);
+      expect(posts()).toHaveLength(1);
+      const deviceId = deviceHeader(posts()[0]);
       expect(typeof deviceId).toBe('string');
       expect(deviceId).not.toBe('');
       expect(storageManager.getDeviceId()).toBe(deviceId);
@@ -84,13 +109,12 @@ describe('device id', () => {
     test('two API clients of one Passflow send the same device id, minted once', async () => {
       const passflow = build();
 
+      await act(passflow);
       await passflow.getSettingsAll();
-      await passflow.getAppSettings();
 
-      expect(sent).toHaveLength(2);
-      const first = deviceHeader(sent[0]);
+      const first = deviceHeader(posts()[0]);
       expect(first).toBeTruthy();
-      expect(deviceHeader(sent[1])).toBe(first);
+      expect(deviceHeader(sent[sent.length - 1])).toBe(first);
       expect(randomUUID).toHaveBeenCalledTimes(1);
     });
 
@@ -143,10 +167,10 @@ describe('device id', () => {
     test('after a request minted the id, it returns the id that request carried', async () => {
       const passflow = build();
 
-      await passflow.getSettingsAll();
+      await act(passflow);
 
-      expect(sent).toHaveLength(1);
-      expect(passflow.getDeviceId()).toBe(deviceHeader(sent[0]));
+      expect(posts()).toHaveLength(1);
+      expect(passflow.getDeviceId()).toBe(deviceHeader(posts()[0]));
       expect(randomUUID).toHaveBeenCalledTimes(1);
     });
   });
@@ -206,14 +230,13 @@ describe('device id', () => {
         platform: createMockPlatform({ storage: noopStorage }),
       });
 
-      await passflow.getSettingsAll();
-      await passflow.getAppSettings();
-      await passflow.getSettingsAll();
+      await act(passflow);
+      await act(passflow);
 
-      expect(sent).toHaveLength(3);
-      const first = deviceHeader(sent[0]);
+      expect(posts()).toHaveLength(2);
+      const first = deviceHeader(posts()[0]);
       expect(first).toBeTruthy();
-      expect(sent.map(deviceHeader)).toEqual([first, first, first]);
+      expect(posts().map(deviceHeader)).toEqual([first, first]);
       expect(randomUUID).toHaveBeenCalledTimes(1);
     });
   });

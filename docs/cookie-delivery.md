@@ -236,6 +236,8 @@ try {
   Without it the identity provider's own session stays open. The app's cookies are gone in both cases.
 - **`logOut()`, not `reset()`.** `reset()` clears only this browser's local state and leaves the cookies. The SDK then
   no longer knows of the session, so a later `logOut()` does not clear them either.
+- **Leaving the page.** When the page is left before `logOut()` is done, the browser finishes the request. The local
+  session stays then, because no answer can be read, and the next session check finds that it has ended.
 - **Another user's session.** When another user has signed in in another tab since, `logOut()` ends only its own
   tab: one `SignOut`, no request, and the other user stays signed in. `reset()` leaves that user's stored ID token too.
 - **Waiting calls.** A call that waits for a refresh when `logOut()` starts rejects, also when the sign-out then
@@ -261,19 +263,18 @@ In this version `authRedirect()` does not work for a cookie app. It rejects befo
 
 ## Social and company sign-in
 
-`federatedAuthWithPopup`, `federatedAuthWithRedirect`, `enterpriseStart`, the address builders and the Google account
-picker work as before. For a cookie app that means:
+`federatedAuthWithPopup`, `federatedAuthWithRedirect`, `ssoWithRedirect`, `createFederatedAuthUrl` and the Google
+account picker work as before. For a cookie app that means:
 
 - **PKCE must be on.** The popup and the redirect then send a `code_challenge`, and the exchange of the
-  returned code on the auth host sets the cookies. With PKCE off the server refuses the start and shows
-  `error.api.app.cookie.requires.pkce` on its own error page.
-- **`enterpriseStart` and `createEnterpriseAuthUrl` create no challenge.** For a connection you know, use
-  `federatedAuthWithRedirect({ provider: 'conn_<connection_id>' })`, which does. See [enterprise-sso.md](enterprise-sso.md).
+  returned code on the auth host sets the cookies. With PKCE off the server refuses the start with
+  `error.api.app.cookie.requires.pkce`: on its own error page for a social provider, and for `ssoWithRedirect` as an
+  `Error` with operation `sso.redirect`, while your page stays. See [sso.md](sso.md).
 - **Tokens in a URL are refused** with `TOKENS_IN_URL_NOT_ALLOWED`.
 - **The auth host can be the app's own host.** The start sends the browser on to the server's public host, which sets
   the cookie that the provider's answer needs. The server must have that public address set: `general.host`, or
   `PASSFLOW_HOST_NAME`, which wins when both are set.
-- **`error.federated.no.cookie`** means that the provider's answer came without that cookie, for example in another
+- **`error.federated.no.cookie`** (`error.sso.no_cookie` for SSO) means that the provider's answer came without that cookie, for example in another
   browser than the one that started. Start the sign-in again.
 - **The Google account picker** is available only when the page is on the auth host's own origin. Elsewhere
   `googleNativeAvailable()` answers `false`.

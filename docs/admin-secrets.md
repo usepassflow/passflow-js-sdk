@@ -6,12 +6,11 @@ for admin UIs that call the admin routes themselves.
 
 ## App secrets (write-only)
 
-Three app secrets are write-only. An answer never echoes the stored value.
+Two app secrets are write-only. An answer never echoes the stored value.
 
 | Secret (`AppSecretName`) | Where it lives | How answers show it |
 |---|---|---|
 | `debug_otp_code_for_registration` | `AppSettings` | Always an empty string. `AppSettings.debug_otp_code_set` is `true` when a code is stored. |
-| `fcm_server_key` | Push settings in the app's `two_factor_settings` | Absent. |
 | `webpush_vapid_private_key` | Push settings in the app's `two_factor_settings` | Absent. `webpush_vapid_public_key` is still returned. |
 
 On write:
@@ -29,7 +28,7 @@ where `{name}` is one of `APP_SECRET_NAMES`:
 ```ts
 import { APP_SECRET_NAMES, type AppSecretName } from '@passflow/core';
 
-APP_SECRET_NAMES; // ['debug_otp_code_for_registration', 'fcm_server_key', 'webpush_vapid_private_key']
+APP_SECRET_NAMES; // ['debug_otp_code_for_registration', 'webpush_vapid_private_key']
 ```
 
 In `AppSettings`, `debug_otp_code_for_registration` is optional (`string | undefined`) and

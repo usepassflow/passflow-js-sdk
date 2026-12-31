@@ -1,5 +1,5 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
-import type { AxiosRequestConfig } from 'axios';
+import type { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
 import {
@@ -12,9 +12,11 @@ import {
 import { DeviceService } from '../device';
 import type { HostedSessionInfoWire } from '../hosted-session/types';
 import { StorageManager } from '../storage';
+import { hasExpired } from '../token/service';
+import type { Tokens } from '../types';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
-import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler } from './axios-client';
+import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler, retryAfterSeconds } from './axios-client';
 import {
   type AntiBotChallenge,
   type DeviceChallengeResponse,
@@ -25,8 +27,6 @@ import {
   PassflowConfig,
   PassflowEmailCodePayload,
   PassflowEndpointPaths,
-  PassflowEnterpriseResolveResponse,
-  PassflowEnterpriseStartBody,
   PassflowError,
   PassflowFederatedNativeCompleteBody,
   PassflowFederatedNativeStartBody,
@@ -64,6 +64,9 @@ import {
   PassflowSignInExtendedPayload,
   PassflowSignInPayload,
   PassflowSignUpPayload,
+  PassflowSsoCompanyLogin,
+  PassflowSsoLoginPage,
+  PassflowSsoStartBody,
   PassflowSuccessResponse,
   PassflowValidatePayload,
   PassflowValidationResponse,
@@ -93,20 +96,26 @@ const TRY_AGAIN_LATER_MESSAGE = 'Something went wrong. Try again later.';
 /**
  * The plain error of a failed call whose body holds a secret. The rejections the axios client
  * passes on raw (a POST 429, a cancel, a timeout) hold that body in `config.data`, so only the
- * fields the server wrote are read here: never axios `config`, `request` or the original error.
+ * fields the server wrote and its `Retry-After` are read here: never axios `config`, `request` or the
+ * original error.
  * A network failure already arrives as a `PassflowError` whose cause carries no config.
  */
 const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, message: string): PassflowError => {
   // A generic `error.http.*` error carries no server error: the call's own id and message say more, its status stays.
   if (error instanceof PassflowError && !error.id.startsWith('error.http.')) return error;
-  const body = (error as { response?: { data?: Partial<PassflowResponseError> } } | undefined)?.response?.data?.error;
-  return new PassflowError({
+  const response = (error as { response?: AxiosResponse<Partial<PassflowResponseError> | undefined> } | undefined)?.response;
+  const body = response?.data?.error;
+  const plain = new PassflowError({
     id: typeof body?.id === 'string' ? body.id : id,
     message: typeof body?.message === 'string' ? body.message : message,
     status: typeof body?.status === 'number' ? body.status : error instanceof PassflowError ? error.status : 0,
     location: path,
     time: new Date().toISOString(),
+    connection_id: body?.connection_id,
   });
+  const retryAfter = retryAfterSeconds(response);
+  if (retryAfter !== undefined) plain.retryAfter = retryAfter;
+  return plain;
 };
 
 /**
@@ -290,24 +299,40 @@ export class AuthAPI {
     }
   }
 
-  /** Which enterprise connections the app offers for the email's domain. Not anti-bot covered. */
-  enterpriseResolve(email: string): Promise<PassflowEnterpriseResolveResponse> {
-    return this.axiosClient.post<PassflowEnterpriseResolveResponse, { email: string }>(
-      PassflowEndpointPaths.enterpriseResolve,
-      { email },
-    );
+  /**
+   * Whether the email belongs to a company with a login of its own. Not anti-bot covered. The body holds
+   * the email, so a failure rejects with a plain `PassflowError`. A value this version does not know
+   * reads as `possible`, and any answer without a connection as `none`.
+   */
+  async ssoCompanyLogin(email: string): Promise<PassflowSsoCompanyLogin> {
+    try {
+      const { company_login, connection_id } = await this.axiosClient.post<
+        { company_login?: string; connection_id?: unknown },
+        { email: string }
+      >(PassflowEndpointPaths.ssoCompanyLogin, { email });
+      if (company_login === 'none' || typeof connection_id !== 'string' || !connection_id) return { company_login: 'none' };
+      return { company_login: company_login === 'required' ? 'required' : 'possible', connection_id };
+    } catch (error) {
+      throw toPlainError(error, PassflowEndpointPaths.ssoCompanyLogin, 'error.sso.company_login', TRY_AGAIN_LATER_MESSAGE);
+    }
+  }
+
+  /** What a connection's own login page shows. Not anti-bot covered. */
+  ssoLoginPage(connectionId: string): Promise<PassflowSsoLoginPage> {
+    return this.axiosClient.get<PassflowSsoLoginPage>(PassflowEndpointPaths.ssoLoginPage, {
+      params: { connection_id: connectionId },
+    });
   }
 
   /**
-   * Starts an enterprise sign-in with a POST, which can carry the anti-bot and agent-tool headers,
-   * and answers the URL to navigate to. Sent with credentials, so the browser keeps the challenge
-   * cookie the answer sets. The anti-bot identifier is the email when the start is by email.
+   * Starts an SSO sign-in with a POST, which can carry the anti-bot and agent-tool headers, and
+   * answers the address on the Passflow server to navigate to.
    */
-  enterpriseStart(body: PassflowEnterpriseStartBody, options?: PassflowAuthOptions): Promise<PassflowFederatedStartResponse> {
-    return this.axiosClient.post<PassflowFederatedStartResponse, PassflowEnterpriseStartBody>(
-      PassflowEndpointPaths.enterpriseStart,
+  ssoStart(body: PassflowSsoStartBody, options?: PassflowAuthOptions): Promise<PassflowFederatedStartResponse> {
+    return this.axiosClient.post<PassflowFederatedStartResponse, PassflowSsoStartBody>(
+      PassflowEndpointPaths.ssoStart,
       body,
-      callConfig(SIGN_IN_REQUEST_CONFIG, 'federated.start', body.email, options),
+      callConfig(SIGN_IN_REQUEST_CONFIG, 'sso.start', undefined, options),
     );
   }
 
@@ -595,6 +620,46 @@ export class AuthAPI {
       payload,
       COOKIE_SESSION_REQUEST_CONFIG,
     );
+  }
+
+  /**
+   * The logout of a page that is being left: one `fetch` with `keepalive`, which the browser finishes
+   * after the page is gone. Nobody reads the answer. `cookies`: a cookie app's logout. An expired access
+   * token cannot log out, so the refresh token is revoked instead, which an app with a secret cannot do
+   * from a browser.
+   */
+  logOutOnLeave(session: { cookies: true } | { cookies: false; tokens?: Tokens; deviceId?: string }): void {
+    const appId = this.axiosClient.appId;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(appId ? { [APP_ID_HEADER_KEY]: appId } : {}),
+    };
+    if (session.cookies) {
+      this.sendOnLeave(PassflowEndpointPaths.cookieLogout, {
+        credentials: 'include',
+        headers: { ...headers, [CSRF_HEADER_KEY]: '1' },
+        body: '{}',
+      });
+      return;
+    }
+    const { access_token, refresh_token } = session.tokens ?? {};
+    if (!access_token) return;
+    if (appId && refresh_token && hasExpired(access_token, 0)) {
+      // A form without headers of its own needs no CORS preflight.
+      const body = new URLSearchParams({ client_id: appId, token: refresh_token, token_type_hint: 'refresh_token' });
+      this.sendOnLeave(PassflowEndpointPaths.revoke, { credentials: 'omit', body });
+      return;
+    }
+    this.sendOnLeave(appId ? PassflowEndpointPaths.logout : PassflowAdminEndpointPaths.logout, {
+      headers: { ...headers, [AUTHORIZATION_HEADER_KEY]: `Bearer ${access_token}` },
+      ...(appId ? { body: JSON.stringify({ refresh_token, device: session.deviceId }) } : {}),
+    });
+  }
+
+  private sendOnLeave(path: string, init: RequestInit): void {
+    const url = `${this.axiosClient.url.replace(/\/+$/, '')}${path}`;
+    fetch(url, { method: 'POST', keepalive: true, ...init }).catch(() => undefined);
   }
 
   /** Reads the signed-in user. An invalid session rejects. */

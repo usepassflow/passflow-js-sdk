@@ -17,6 +17,7 @@ test('REQ-3 (R3): Token exposes canonical claims and reserves passflow_tm for in
     amr?: string[];
     auth_time?: number;
     tenants?: TenantClaim[];
+    pf_sso?: { connection_id: string; tenant_id?: string };
   };
 
   expectTypeOf<Pick<Token, keyof Canonical>>().toEqualTypeOf<Canonical>();

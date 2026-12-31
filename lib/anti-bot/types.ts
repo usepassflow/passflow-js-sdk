@@ -11,6 +11,7 @@ export type AntiBotOperation =
   | 'security-key.authenticate'
   | 'password-reset.send'
   | 'federated.start'
+  | 'sso.start'
   | 'session.exchange'
   | 'device.authenticate'
   | 'device.passkey.start';

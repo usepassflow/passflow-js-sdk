@@ -83,6 +83,15 @@ export function isTokenExpired(token: Token, bufferSeconds = TOKEN_EXPIRY_BUFFER
   return currentUnixTime + bufferSeconds > token.exp;
 }
 
+/** `isTokenExpired` for a token string; false for one that cannot be read. */
+export function hasExpired(token: string, bufferSeconds?: number): boolean {
+  try {
+    return isTokenExpired(parseToken(token), bufferSeconds);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Parse token from string. Please be aware that this method does not check if the token signature and if the token is valid.
  *

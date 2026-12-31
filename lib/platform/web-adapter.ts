@@ -286,6 +286,15 @@ export class WebAdapter implements PlatformAdapter {
     return () => window.removeEventListener('beforeunload', callback);
   }
 
+  onPageHide(callback: () => void): () => void {
+    if (typeof window === 'undefined')
+      return () => {
+        /* no-op in SSR */
+      };
+    window.addEventListener('pagehide', callback);
+    return () => window.removeEventListener('pagehide', callback);
+  }
+
   /**
    * Replaces:
    *   typeof document !== 'undefined' && document.hidden

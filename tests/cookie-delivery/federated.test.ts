@@ -94,24 +94,32 @@ test('REQ-9 a cookie app refuses URL tokens even when PKCE is disabled', async (
   expect([...h.storage.items.values()].join(' ')).not.toContain(tokens.access_token);
 });
 
-test('REQ-9 enterprise start and its address builder still address the named connection', async () => {
-  const settings = ok({ id: APP, pkce_enabled: true, token_delivery: 'cookie', bot_mode: 'bot_friendly' });
-  const h = world({ settings });
+test('REQ-9 the SSO redirect starts on the auth host and its landing sets the cookies', async () => {
+  const h = world({ settings: ok({ id: APP, pkce_enabled: true, token_delivery: 'cookie', bot_mode: 'bot_friendly' }) });
   const t = h.open();
-  const connection = { connection_id: 'company-saml', redirect_url: PAGE, scopes: SCOPES };
-  const endpoint = '/auth/enterprise/start';
-  const authUrl = 'https://identity.example.test/saml/authorize';
+  const endpoint = '/auth/sso/start';
+  const authUrl = HOST + '/auth/sso/continue/c1?s=2';
+  const id = jwt();
   h.reply(endpoint, ok({ auth_url: authUrl }));
+  h.reply(EXCHANGE, ok(cookie(id)));
 
-  const built = new URL(t.sdk.createEnterpriseAuthUrl(connection));
-  await expect(t.sdk.enterpriseStart(connection)).resolves.toMatchObject({ auth_url: authUrl });
+  t.sdk.ssoWithRedirect({ connection_id: 'company-saml', redirect_url: PAGE, scopes: SCOPES });
+  await until(() => t.navigations.length === 1, 'the page leaves for the sign-in');
+  t.land(PAGE + '?code=' + CODE + '&user_state=provider-state&appid=' + APP);
+  expect(t.sdk.completeFederatedLanding()).toBe(true);
+  await until(() => t.of(PassflowEvent.SignIn).length === 1, 'the exchange signs in');
 
-  expect(built.origin).toBe(HOST);
-  expect(built.pathname).toBe(endpoint);
-  expect(built.searchParams.get('connection_id')).toBe(connection.connection_id);
+  expect(t.navigations).toEqual([authUrl]);
   expect(h.wire(endpoint)).toHaveLength(1);
-  expect(h.wire(endpoint)[0]).toMatchObject({
+  const [start] = h.wire(endpoint);
+  expect(start?.url.origin).toBe(HOST);
+  expect(start?.credentials).toBe('include');
+  expect(start).toMatchObject({
     method: 'POST',
-    body: { connection_id: 'company-saml', redirect_url: PAGE },
+    body: { connection_id: 'company-saml', redirect_url: PAGE, code_challenge_method: 'S256' },
   });
+  const { verifier } = h.wire(EXCHANGE)[0]!.body as { verifier: string };
+  const { code_challenge } = start!.body as { code_challenge: string };
+  expect(code_challenge).toBe(createHash('sha256').update(verifier).digest('base64url'));
+  expect(await t.sdk.getTokens()).toMatchObject({ id_token: id });
 });

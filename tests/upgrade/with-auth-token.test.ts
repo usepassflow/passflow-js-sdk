@@ -13,6 +13,7 @@ const EXPIRED = 1_600_000_000;
 const FUTURE = 4_102_444_800;
 let issued = 0;
 let base: HTMLBaseElement;
+const clients: Passflow[] = [];
 
 beforeAll(() => {
   base = document.createElement('base');
@@ -21,6 +22,12 @@ beforeAll(() => {
 });
 
 afterAll(() => base.remove());
+
+// A client left open can fire its refresh retry timer after jsdom is gone.
+afterEach(() => {
+  for (const client of clients.splice(0)) client.dispose();
+  vi.restoreAllMocks();
+});
 
 const pairOf = (iat: number, fresh = true): Tokens => {
   issued += 1;
@@ -50,6 +57,7 @@ describe('withAuth(fetch) attaches the access token to allowed origins only', ()
 
   const newPassflow = (tokens?: Tokens) => {
     const passflow = new Passflow({ ...TEST_CONFIG, refreshCoordination: 'none' });
+    clients.push(passflow);
     if (tokens) passflow.setTokens(tokens);
     return passflow;
   };
@@ -59,10 +67,6 @@ describe('withAuth(fetch) attaches the access token to allowed origins only', ()
     sessionStorage.clear();
     sent = [];
     answers = [];
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   test("the app's own origin gets the token, for an absolute and a relative URL", async () => {
@@ -259,6 +263,7 @@ describe.each(['attachAuth', 'createClient'] as const)(
 
     const newPassflow = (tokens?: Tokens) => {
       const passflow = new Passflow({ ...TEST_CONFIG, refreshCoordination: 'none' });
+      clients.push(passflow);
       if (tokens) passflow.setTokens(tokens);
       return passflow;
     };
@@ -268,10 +273,6 @@ describe.each(['attachAuth', 'createClient'] as const)(
       sessionStorage.clear();
       sent = [];
       challenges = 0;
-    });
-
-    afterEach(() => {
-      vi.restoreAllMocks();
     });
 
     test("the app's own origin gets the token, absolute, relative and through a baseURL", async () => {

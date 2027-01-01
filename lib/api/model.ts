@@ -246,9 +246,9 @@ export type PassflowConfig = {
   /**
    * Authentication failures of `/auth/refresh` counted since the last successful refresh or
    * adoption, after which the session ends. Transient failures in between neither add a strike nor
-   * reset the count. A terminal failure (`error.token.access_ended`, or a device-key error) ends the
-   * session at once, whatever the count. Default 3. A non-integer is floored; a value below 1 or not
-   * a finite number uses the default.
+   * reset the count. A terminal failure (`error.token.access_ended`, `error.api.login_gate.refused`, or
+   * a device-key error) ends the session at once, whatever the count. Default 3. A non-integer is
+   * floored; a value below 1 or not a finite number uses the default.
    */
   refreshStrikes?: number;
   /**
@@ -497,7 +497,11 @@ export class PassflowError extends Error {
    * `COMPANY_LOGIN_REQUIRED_ERROR_ID` can. Start it with `ssoWithRedirect`.
    */
   connection_id?: string;
-  /** Seconds to wait, from the `Retry-After` of the answer, on a call whose 429 is a `PassflowError`, as `ssoCompanyLogin`. */
+  /**
+   * Seconds to wait, from the answer's `Retry-After`, when the page can read it. Set on an error with the
+   * server's own id that has no class of its own, on `SERVICE_UNAVAILABLE_ERROR_ID` and `error.http.*`, on a
+   * failed BFF refresh, and on a 429 of the calls that reject it as a `PassflowError`, as `ssoCompanyLogin`.
+   */
   retryAfter?: number;
   /** Declared here rather than inherited: `Error.cause` is ES2022 and this build targets ES2021 libs. */
   readonly cause?: unknown;

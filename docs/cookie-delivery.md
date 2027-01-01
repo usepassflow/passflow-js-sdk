@@ -127,7 +127,7 @@ a second tab may send one of its own afterwards
 | Refresh answer | Result |
 |---|---|
 | 200 | One `Refresh` |
-| 401 `error.api.request.token.invalid` or `error.token.access_ended`, 400 `error.token.blocked` | The session ends at once, in the user's other tabs too: one `Error`, one `SessionExpired`. If another tab signed in after the request was sent, the session goes on: the waiting call rejects, and the refresh is tried again |
+| 401 `error.api.request.token.invalid` or `error.token.access_ended`, 403 `error.api.login_gate.refused`, 400 `error.token.blocked` | The session ends at once, in the user's other tabs too: one `Error`, one `SessionExpired`. If another tab signed in after the request was sent, the session goes on: the waiting call rejects, and the refresh is tried again |
 | 403 `error.api.origin.not.allowed` | One `Error` with `refresh.classification` `'setup'` and `willRetry: false`. Every waiting call rejects with this 403. No retry, no strike, no sign-out |
 | 429, 5xx, network failure | A retry on the usual schedule. The session stays |
 

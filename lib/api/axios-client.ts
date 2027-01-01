@@ -25,7 +25,7 @@ import { addHostedHeaders } from '../hosted-session/requests';
 import { HOSTED_SESSION_UNEXPECTED_TOKENS_ERROR_ID, type HostedSessionCore } from '../hosted-session/types';
 import type { PlatformAdapter } from '../platform';
 import { webAdapter } from '../platform';
-import { BLOCKED_REFRESH_TOKEN_ID, engineErrorId, ORIGIN_NOT_ALLOWED_ID } from '../refresh/classify';
+import { BLOCKED_REFRESH_TOKEN_ID, engineErrorId, ORIGIN_NOT_ALLOWED_ID, readRetryAfterHeader } from '../refresh/classify';
 import { tokensSubject } from '../refresh/fence';
 import { StorageManager } from '../storage';
 import { isTokenExpired, parseToken, TokenService } from '../token';
@@ -202,7 +202,7 @@ const serviceUnavailable = (e: AxiosError, status: number): PassflowError => {
   // A copy without config, request or response: the original holds the request body and headers.
   const cause = new AxiosError(e.message, e.code);
   if (e.cause instanceof TypeError) cause.cause = e.cause;
-  return new PassflowError(
+  const error = new PassflowError(
     {
       id: SERVICE_UNAVAILABLE_ERROR_ID,
       message: SERVICE_UNAVAILABLE_MESSAGE,
@@ -212,6 +212,7 @@ const serviceUnavailable = (e: AxiosError, status: number): PassflowError => {
     },
     { cause },
   );
+  return withRetryAfter(error, e.response);
 };
 
 /** Paths whose last segment is a credential, with the placeholder that stands for it in an error. */
@@ -345,13 +346,21 @@ export const withLoginSendRefusals = (config: AxiosRequestConfig = {}): AxiosReq
   ({ ...config, [SEND_REFUSAL_MARKER]: LOGIN_SEND }) as AxiosRequestConfig;
 
 /** Seconds from a `Retry-After` header: delta-seconds, or an HTTP date (it has letters) from now, never below 0. */
-export const retryAfterSeconds = (response: AxiosResponse | undefined): number | undefined => {
-  const value = response ? axiosHeaderReader(response)('Retry-After')?.trim() : undefined;
-  if (!value) return undefined;
+export const retryAfterSeconds = (response: { headers?: unknown } | undefined): number | undefined => {
+  const header = readRetryAfterHeader(response?.headers);
+  if (typeof header !== 'string') return undefined;
+  const value = header.trim();
   if (/^\d+$/.test(value)) return Number.parseInt(value, 10);
   if (!/[a-z]/i.test(value)) return undefined;
   const date = Date.parse(value);
   return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
+};
+
+/** `error` with the answer's `Retry-After` as `retryAfter`; without a usable one the property stays absent. */
+export const withRetryAfter = (error: PassflowError, response: { headers?: unknown } | undefined): PassflowError => {
+  const retryAfter = retryAfterSeconds(response);
+  if (retryAfter !== undefined) error.retryAfter = retryAfter;
+  return error;
 };
 
 /**
@@ -1034,7 +1043,7 @@ export class AxiosClient {
             ),
           );
         default:
-          return Promise.reject(new PassflowError(error));
+          return Promise.reject(withRetryAfter(new PassflowError(error), e.response));
       }
     }
 
@@ -1055,7 +1064,7 @@ export class AxiosClient {
         ),
       );
     }
-    return Promise.reject(new PassflowError(generic));
+    return Promise.reject(withRetryAfter(new PassflowError(generic), e.response));
   }
 
   private async send<T, D>(method: RequestMethod, path: string, options?: RequestOptions<D>): Promise<T> {

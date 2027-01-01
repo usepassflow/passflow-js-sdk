@@ -32,7 +32,13 @@ import { hasExpired } from '../token/service';
 import type { Tokens } from '../types';
 import { UpgradeErrorIds } from '../upgrade/errors';
 import type { UpgradeSessionPin } from '../upgrade/session';
-import { classifyRefreshFailure, ORIGIN_NOT_ALLOWED_ID, type RefreshFailureClass, retryDelay } from './classify';
+import {
+  classifyRefreshFailure,
+  LOGIN_GATE_REFUSED_ID,
+  ORIGIN_NOT_ALLOWED_ID,
+  type RefreshFailureClass,
+  retryDelay,
+} from './classify';
 import {
   BLOCKED_SUCCESSOR_POLL_MS,
   BLOCKED_SUCCESSOR_WAIT_MS,
@@ -958,7 +964,10 @@ export function createRefreshController(deps: RefreshControllerDeps): RefreshCon
       }
       // The id or CSRF token changed since the send (another tab signed in): no token to fence here, so
       // this is an ordinary strike and the retry goes out with the new cookie.
-      const endsAtOnce = failure.id === UpgradeErrorIds.tokenAccessEnded || failure.id === UpgradeErrorIds.tokenInvalid;
+      const endsAtOnce =
+        failure.id === UpgradeErrorIds.tokenAccessEnded ||
+        failure.id === LOGIN_GATE_REFUSED_ID ||
+        failure.id === UpgradeErrorIds.tokenInvalid;
       if (opaqueMarker() !== request.marker) {
         if (endsAtOnce) delete failure.terminal;
         else if (failure.kind === 'blocked' && port.coordinated) failure.kind = 'auth';

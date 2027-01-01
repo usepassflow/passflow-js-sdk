@@ -64,7 +64,7 @@ async function setup(mode: 'json' | 'bff', { status = 503, plainText = false } =
 
     posts.push(w.now());
     const reply = () => {
-      if (status === 503) response.setHeader('Retry-After', '5');
+      if (status >= 500) response.setHeader('Retry-After', '5');
       response.writeHead(status, { 'Content-Type': plainText ? 'text/plain' : 'application/json' }).end(body);
     };
     if (posts.length === 1) sendFirst = reply;
@@ -139,16 +139,15 @@ function refreshStarts(tab: PublicTab) {
 }
 
 test.each([
-  { body: 'a structured error', plainText: false },
-  { body: 'plain text', plainText: true },
-])('JSON refresh keeps the session and waits five seconds when the 503 body is $body', async ({ plainText }) => {
-  const sdk = await setup('json', { plainText });
+  { status: 503, body: 'a structured error', plainText: false, id: UNAVAILABLE },
+  { status: 503, body: 'plain text', plainText: true, id: 'error.service.unavailable' },
+  { status: 500, body: 'plain text', plainText: true, id: 'error.http.500' },
+])('JSON refresh keeps the session and waits five seconds on $status with $body', async ({ status, plainText, id }) => {
+  const sdk = await setup('json', { status, plainText });
   const { answeredAt, error } = await sdk.refresh();
 
-  if (!plainText) {
-    expect(error).toBeInstanceOf(PassflowError);
-    expect(error).toMatchObject({ id: UNAVAILABLE, status: 503, retryAfter: 5 });
-  }
+  expect(error).toBeInstanceOf(PassflowError);
+  expect(error).toMatchObject({ id, status, retryAfter: 5 });
   await expectRetry(sdk, answeredAt);
 });
 

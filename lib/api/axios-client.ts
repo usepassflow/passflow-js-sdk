@@ -1064,7 +1064,7 @@ export class AxiosClient {
         ),
       );
     }
-    return Promise.reject(new PassflowError(generic));
+    return Promise.reject(withRetryAfter(new PassflowError(generic), e.response));
   }
 
   private async send<T, D>(method: RequestMethod, path: string, options?: RequestOptions<D>): Promise<T> {

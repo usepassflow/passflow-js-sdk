@@ -499,8 +499,8 @@ export class PassflowError extends Error {
   connection_id?: string;
   /**
    * Seconds to wait, from the answer's `Retry-After`, when the page can read it. Set on an error with the
-   * server's own id that has no class of its own, on `SERVICE_UNAVAILABLE_ERROR_ID`, on a failed BFF refresh,
-   * and on a 429 of the calls that reject it as a `PassflowError`, as `ssoCompanyLogin`.
+   * server's own id that has no class of its own, on `SERVICE_UNAVAILABLE_ERROR_ID` and `error.http.*`, on a
+   * failed BFF refresh, and on a 429 of the calls that reject it as a `PassflowError`, as `ssoCompanyLogin`.
    */
   retryAfter?: number;
   /** Declared here rather than inherited: `Error.cause` is ES2022 and this build targets ES2021 libs. */

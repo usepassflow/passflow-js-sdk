@@ -257,7 +257,7 @@ const sso = passflow.getParsedTokens()?.id_token?.pf_sso; // { connection_id, te
 
 - The claim belongs to the login, not to the user: the same person has none after a password login.
 - `tenant_id` is the company of the connection. It is absent for a connection of the whole service, and in
-  the tokens of an OAuth client whose grant has neither `tenant:all` nor `tenant:<that id>`.
+  the tokens of an OAuth app whose grant has neither `tenant:all` nor `tenant:<that id>`.
 - `amr` is `fed`, as after a social login. Read `pf_sso` to tell the two apart.
 
 ## Errors

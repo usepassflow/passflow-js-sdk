@@ -96,8 +96,8 @@ PKCE app the SDK still sends the proof key and exchanges the code. The answer th
 | `tfa_token` | Sends `TwoFactorRequired` | Ask for the second factor |
 | `email_verification_required` | Sends `EmailVerificationRequired` | Finish with `verifyEmailCode`, if a code was sent |
 
-`redirect_url` alone and `form_post` end a sign-in that another app started and this page continues
-(`parent_challenge_id`). The second-factor calls can answer them too. `waitForPasswordlessSignIn` resolves with
+`redirect_url` alone and `form_post` end a sign-in for a request at `/oidc/authorize` that another Passflow app or
+an OAuth app sent (`parent_challenge_id`). The second-factor calls can answer them too. `waitForPasswordlessSignIn` resolves with
 status `signed-in` for them, so check its `tokens` for `redirect_url` or `form_post` before you read the state.
 
 ```typescript

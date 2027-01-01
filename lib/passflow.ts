@@ -72,6 +72,7 @@ import {
   UserAPI,
 } from './api';
 import { type AxiosClient, type AxiosUpgradeHandler, isCancelledByBrowser, sessionEndedError } from './api/axios-client';
+import { RecoveryAPI } from './api/recovery';
 import { createRiskIds, type RiskIdProvider, type RiskIds } from './attack-protection/risk-ids';
 import { DEFAULT_SCOPES, PASSFLOW_CLOUD_URL, SDK_VERSION } from './constants';
 import { DeviceService } from './device';
@@ -98,6 +99,7 @@ import {
   InvitationService,
   type LogOutOptions,
   type LogOutResult,
+  RecoveryService,
   TenantService,
   TokenCacheService,
   TwoFactorService,
@@ -187,6 +189,8 @@ export class Passflow {
   public twoFactor: TwoFactorService;
   /** A tenant's bank lock: held requests, their signatures and vetoes, and the user's bank-lock keys. */
   public bankLock: BankLockService;
+  /** Account recovery for a person who cannot log in. It signs nobody in. */
+  public recovery: RecoveryService;
 
   /** The hosted login page's cookie session. Set only with `hostedSession: true`. */
   readonly hostedSession?: HostedSession;
@@ -395,6 +399,9 @@ export class Passflow {
 
     this.bankLock = new BankLockService(this.bankLockApi, this.platform);
 
+    // On the auth client: it has the anti-bot handler of the covered calls.
+    this.recovery = new RecoveryService(new RecoveryAPI(this.authApi['axiosClient']), this.subscribeStore, this.platform);
+
     const upgradeCommon = {
       platform: this.platform,
       passflowDomain: this.upgradeDomain,
@@ -534,6 +541,8 @@ export class Passflow {
     this.bankLockApi.setAppId(appId);
 
     this.authService.setAppId(appId);
+    // A recovery belongs to the app it was started in.
+    this.recovery.cancel();
 
     // The cached tokens were the previous app's: the cache now holds what is stored for this one.
     this.tokenCacheService.setTokensCache(undefined);
@@ -2084,7 +2093,10 @@ export class Passflow {
    * @param resetToken - The reset link's token. Without it the token is read from `?token=` in
    *   `location.search`, then from a hash route's query (`#/reset?token=…`). Pass it when your
    *   router keeps the link's query somewhere else (memory router).
-   * @returns Promise with authorization response containing new tokens
+   * @returns Promise with `{ status: 'password_changed', redirect_url? }`: the password is changed, no
+   * tokens come with it, and the user signs in with the new one. Check it with `isPasswordChanged(response)`.
+   * A password sign-up finished from its emailed link ends on the same call and still signs in, as a
+   * reset does on an older server: then the answer has a new token pair. Keep both branches.
    * May answer an email verification step instead of tokens: check it with
    * `isEmailVerificationStep(response)`. With a `challenge_id`, finish with `verifyEmailCode`.
    * @throws {PassflowError} If reset fails
@@ -2094,7 +2106,7 @@ export class Passflow {
    * // On password reset page (e.g., /reset-password?token=xyz)
    * try {
    *   const response = await passflow.resetPassword('new-secure-password');
-   *   console.log('Password reset successful', response.access_token);
+   *   if (isPasswordChanged(response)) showSignIn('Your password is changed.');
    * } catch (error) {
    *   console.error('Password reset failed', error.message);
    * }

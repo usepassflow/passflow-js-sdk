@@ -306,14 +306,18 @@ const hasOwnBearer = (config: unknown): boolean =>
   typeof config === 'object' && config !== null && (config as Record<string, unknown>)[OWN_BEARER_MARKER] === true;
 
 /**
+ * Request config for a call that is not made with the stored session and carries no bearer, or sets
+ * its own: as with `withOwnBearer`, a 401 here does not mark the stored session invalid.
+ */
+export const withoutStoredSession = (): AxiosRequestConfig => ({ [OWN_BEARER_MARKER]: true }) as AxiosRequestConfig;
+
+/**
  * Request config for a call made with a short-lived credential that is not the stored session: a
  * `tfa_token` or a setup link's session token. Whatever session is stored stays out of it: its
  * bearer is not sent, it is not refreshed first, and a 401 here does not mark it invalid.
  */
 export const withOwnBearer = (token?: string): AxiosRequestConfig =>
-  token
-    ? ({ headers: { [AUTHORIZATION_HEADER_KEY]: `Bearer ${token}` }, [OWN_BEARER_MARKER]: true } as AxiosRequestConfig)
-    : {};
+  token ? { headers: { [AUTHORIZATION_HEADER_KEY]: `Bearer ${token}` }, ...withoutStoredSession() } : {};
 
 /** Config key marking a request whose 2FA send refusals reject as typed errors. Never sent on the wire. */
 const SEND_REFUSAL_MARKER = '__passflowSendRefusal';
@@ -348,6 +352,32 @@ export const retryAfterSeconds = (response: AxiosResponse | undefined): number |
   if (!/[a-z]/i.test(value)) return undefined;
   const date = Date.parse(value);
   return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
+};
+
+/**
+ * The plain error of a failed call whose body holds a secret. The rejections the axios client
+ * passes on raw (a POST 429, a cancel, a timeout) hold that body in `config.data`, so only the
+ * fields the server wrote and its `Retry-After` are read here: never axios `config`, `request` or the
+ * original error.
+ * A network failure already arrives as a `PassflowError` whose cause carries no config.
+ */
+export const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, message: string): PassflowError => {
+  // A generic `error.http.*` error carries no server error: the call's own id and message say more, its status stays.
+  if (error instanceof PassflowError && !error.id.startsWith('error.http.')) return error;
+  const response = (error as { response?: AxiosResponse<Partial<PassflowResponseError> | undefined> } | undefined)?.response;
+  const body = response?.data?.error;
+  const plain = new PassflowError({
+    id: typeof body?.id === 'string' ? body.id : id,
+    message: typeof body?.message === 'string' ? body.message : message,
+    status:
+      typeof body?.status === 'number' ? body.status : error instanceof PassflowError ? error.status : (response?.status ?? 0),
+    location: path,
+    time: new Date().toISOString(),
+    connection_id: body?.connection_id,
+  });
+  const retryAfter = retryAfterSeconds(response);
+  if (retryAfter !== undefined) plain.retryAfter = retryAfter;
+  return plain;
 };
 
 /** The challenge beside a refused login-code send, or undefined when the body has no `challenge_id`. */

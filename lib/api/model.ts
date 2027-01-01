@@ -45,6 +45,15 @@ export enum PassflowEndpointPaths {
   validateSession = '/user/me',
   sendPasswordResetEmail = '/auth/password/reset',
   resetPassword = '/auth/password/change',
+  // Account recovery. Start, verify and admin-request carry no bearer, the others the recovery session.
+  recoveryStart = '/auth/recovery/start',
+  recoveryVerify = '/auth/recovery/verify',
+  recoveryAdminRequest = '/auth/recovery/admin-request',
+  recoverySecondFactorSend = '/auth/recovery/second-factor/send',
+  recoverySecondFactorVerify = '/auth/recovery/second-factor/verify',
+  recoveryPasskeyStart = '/auth/recovery/passkey/start',
+  recoveryPasskeyComplete = '/auth/recovery/passkey/complete',
+  recoveryPassword = '/auth/recovery/password',
   appSettings = '/app/settings',
   passkeyRegisterStart = '/auth/passkey/register/start',
   passkeyRegisterComplete = '/auth/passkey/register/complete',
@@ -361,6 +370,8 @@ type HostedSignInAnswer = {
 
 export type PassflowAuthorizationResponse = Tokens &
   HostedSignInAnswer & {
+    /** On a password reset that only changed the password: no tokens come with it. See `isPasswordChanged`. */
+    status?: 'password_changed';
     /**
      * The authorization code a PKCE app answers with in place of tokens. The SDK
      * redeems it, so a response handed back to a caller never carries one.
@@ -415,6 +426,17 @@ export const isEmailVerificationStep = (response: unknown): response is Passflow
   typeof response === 'object' &&
   response !== null &&
   (response as { email_verification_required?: unknown }).email_verification_required === true;
+
+/** The answer of `resetPassword` when the password is changed and nobody is signed in. */
+export type PassflowPasswordChanged = {
+  status: 'password_changed';
+  /** Where the reset link leads: the place to go after the login that follows. The SDK does not go there. */
+  redirect_url?: string;
+};
+
+/** Whether `resetPassword` only changed the password. The user then signs in with the new one. */
+export const isPasswordChanged = (answer: unknown): answer is PassflowPasswordChanged =>
+  typeof answer === 'object' && answer !== null && (answer as { status?: unknown }).status === 'password_changed';
 
 export type PassflowValidationResponse = Tokens &
   HostedSignInAnswer & {
@@ -495,6 +517,22 @@ export class PassflowError extends Error {
 
 /** Id of the 403 a password sign-in answers with when the user must change the password first. */
 export const PASSWORD_CHANGE_REQUIRED_ERROR_ID = 'error.api.password.change.required';
+
+/** The reset saved the new password, and the user must sign in with it (403). */
+export const PASSWORD_SAVED_SIGN_IN_AGAIN_ERROR_ID = 'error.reset.password_saved.sign_in_again';
+
+/** This app does not offer this way to recover an account (400). */
+export const ACCOUNT_RECOVERY_NOT_OFFERED_ERROR_ID = 'error.recovery.not_offered';
+/** The new passkey did not check the person's fingerprint, face or PIN (400). The recovery goes on. */
+export const ACCOUNT_RECOVERY_PASSKEY_NOT_VERIFIED_ERROR_ID = 'error.recovery.passkey_not_verified';
+/** The code or token is wrong or no longer works (401). */
+export const ACCOUNT_RECOVERY_PROOF_INVALID_ERROR_ID = 'error.recovery.proof.invalid';
+/** There is no recovery to go on with: its time is over, or it is finished (401). Start again. */
+export const ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID = 'error.recovery.session.ended';
+/** Too many tries (429, `PassflowError.retryAfter`). */
+export const ACCOUNT_RECOVERY_RATE_LIMITED_ERROR_ID = 'error.recovery.rate_limited';
+/** The new login is saved, but an old one may still work (500). The recovery is over. */
+export const ACCOUNT_RECOVERY_INCOMPLETE_ERROR_ID = 'error.recovery.incomplete';
 
 /** The covered request carried no `X-Passflow-Anti-Bot` header on a `human_only` app (403). */
 export const ANTI_BOT_REQUIRED_ERROR_ID = 'error.api.anti_bot.required';
@@ -881,7 +919,7 @@ export type AppSettingsSso = {
  * The public app-settings read (`GET /app/settings`) sends only `id`, `name`, `description`,
  * `offline`, `type`, `custom_email_templates`, `auth_strategies`, the four registration and
  * merge flags, `registration_requires_proven_email`, `force_passwordless_login`, `login_app_theme`, `pkce_enabled`, `public_client`,
- * `defaults`, `google`, `security_keys`, `sso` and `token_delivery` when the server has them; the rest come
+ * `defaults`, `google`, `security_keys`, `recovery`, `sso` and `token_delivery` when the server has them; the rest come
  * with admin reads.
  */
 export type AppSettings = {
@@ -960,6 +998,13 @@ export type AppSettings = {
    * may add one. `off`: neither. Absent on servers that do not report it, which means `second_factor`.
    */
   security_keys?: SecurityKeysSetting;
+  /** The ways to recover an account on this app. Absent when it offers none. */
+  recovery?: AppSettingsRecovery;
+};
+
+/** `AppSettings.recovery`: a code by email, a saved recovery code, and a request to the administrator. */
+export type AppSettingsRecovery = {
+  methods: ('email_code' | 'recovery_code' | 'admin_request')[];
 };
 
 /** `AppSettings.security_keys`. */
@@ -1908,6 +1953,80 @@ export type TwoFactorSetupMagicLinkSession = {
   reset: boolean;
   timestamp: number;
   expiresAt: number;
+};
+
+// ============================================
+// Account recovery
+// ============================================
+
+/** Who recovers an account: exactly one of email, phone or username. */
+export type AccountRecoveryIdentifier = PassflowSecurityKeyIdentifier;
+
+/** `recovery.start`: the same answer for a known and an unknown account. */
+export type AccountRecoveryStart = {
+  recovery_id: string;
+  /** Seconds the code works. */
+  expires_in: number;
+  /** Characters in the emailed code. */
+  code_length: number;
+};
+
+/**
+ * The first proof: the emailed code, a saved recovery code, or a token from the administrator. Exactly
+ * one of email, phone, username and `user_id` says who it is, and only a token takes `user_id`.
+ */
+export type AccountRecoveryProof =
+  | {
+      method: 'email_code';
+      recovery_id: string;
+      code: string;
+      email?: never;
+      phone?: never;
+      username?: never;
+      user_id?: never;
+    }
+  | ({ method: 'recovery_code'; code: string; user_id?: never } & AccountRecoveryIdentifier)
+  | ({ method: 'admin_token'; code: string } & (
+      | (AccountRecoveryIdentifier & { user_id?: never })
+      | { user_id: string; email?: never; phone?: never; username?: never }
+    ));
+
+/** The second proof: `challenge_id` is the one `recovery.sendSecondFactor` answered with. */
+export type AccountRecoverySecondProof =
+  | { method: 'totp' | 'recovery_code'; code: string }
+  | { method: 'sms_otp' | 'email_otp'; code: string; challenge_id: string };
+
+/** A second factor the person can answer now. */
+export type AccountRecoverySecondFactor = {
+  method: 'totp' | 'recovery_code' | 'sms_otp' | 'email_otp';
+  /** The masked phone or email the code goes to. */
+  sent_to?: string;
+};
+
+/** What the person does next. `expires_in` is the seconds left for it. */
+export type AccountRecoveryStep =
+  /** Prove a second factor. An empty list: only the administrator can help. */
+  | { next: 'second_factor'; expires_in: number; second_factors: AccountRecoverySecondFactor[] }
+  /** Set up a new login. `recovery_codes_left` is absent when the person holds none. */
+  | { next: 'set_up'; expires_in: number; set_up: ('passkey' | 'password')[]; recovery_codes_left?: number }
+  /** Only the administrator can help. Nothing was changed. */
+  | { next: 'admin' };
+
+/** `recovery.sendSecondFactor`: where the code went. */
+export type AccountRecoveryCodeSent = {
+  challenge_id: string;
+  expires_in: number;
+  code_length: number;
+  sent_to: string;
+};
+
+/** A finished recovery. Nobody is signed in: the person logs in with the new login. */
+export type AccountRecoveryResult = {
+  status: 'recovered';
+  set_up: 'passkey' | 'password';
+  /** The kinds of login that were removed, each once: `passkey`, `security_key`, `password`, or a provider. */
+  removed: string[];
+  recovery_codes_left?: number;
 };
 
 // ============================================

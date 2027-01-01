@@ -1,5 +1,5 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
-import type { AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { AxiosRequestConfig } from 'axios';
 import { withAntiBot } from '../anti-bot/markers';
 import type { AntiBotOperation } from '../anti-bot/types';
 import {
@@ -16,7 +16,13 @@ import { hasExpired } from '../token/service';
 import type { Tokens } from '../types';
 import { markUpgradeTransaction } from '../upgrade/markers';
 
-import { type AxiosAntiBotHandler, AxiosClient, type AxiosRiskIdHandler, retryAfterSeconds } from './axios-client';
+import {
+  type AxiosAntiBotHandler,
+  AxiosClient,
+  type AxiosRiskIdHandler,
+  toPlainError,
+  withoutStoredSession,
+} from './axios-client';
 import {
   type AntiBotChallenge,
   type DeviceChallengeResponse,
@@ -27,7 +33,6 @@ import {
   PassflowConfig,
   PassflowEmailCodePayload,
   PassflowEndpointPaths,
-  PassflowError,
   PassflowFederatedNativeCompleteBody,
   PassflowFederatedNativeStartBody,
   PassflowFederatedNativeStartResponse,
@@ -50,7 +55,6 @@ import {
   PassflowPasswordlessSignInPayload,
   PassflowPasswordlessStatusPayload,
   PassflowPasswordlessStatusResponse,
-  PassflowResponseError,
   PassflowSecurityKeyAuthenticatePayload,
   PassflowSecurityKeyAuthenticateStartExtendedPayload,
   PassflowSecurityKeyAuthenticateStartPayload,
@@ -92,31 +96,6 @@ const PASSWORDLESS_STATUS_TIMEOUT_MS = 15000;
 
 const SIGN_IN_FAILED_MESSAGE = 'Sign-in failed. Start again.';
 const TRY_AGAIN_LATER_MESSAGE = 'Something went wrong. Try again later.';
-
-/**
- * The plain error of a failed call whose body holds a secret. The rejections the axios client
- * passes on raw (a POST 429, a cancel, a timeout) hold that body in `config.data`, so only the
- * fields the server wrote and its `Retry-After` are read here: never axios `config`, `request` or the
- * original error.
- * A network failure already arrives as a `PassflowError` whose cause carries no config.
- */
-const toPlainError = (error: unknown, path: PassflowEndpointPaths, id: string, message: string): PassflowError => {
-  // A generic `error.http.*` error carries no server error: the call's own id and message say more, its status stays.
-  if (error instanceof PassflowError && !error.id.startsWith('error.http.')) return error;
-  const response = (error as { response?: AxiosResponse<Partial<PassflowResponseError> | undefined> } | undefined)?.response;
-  const body = response?.data?.error;
-  const plain = new PassflowError({
-    id: typeof body?.id === 'string' ? body.id : id,
-    message: typeof body?.message === 'string' ? body.message : message,
-    status: typeof body?.status === 'number' ? body.status : error instanceof PassflowError ? error.status : 0,
-    location: path,
-    time: new Date().toISOString(),
-    connection_id: body?.connection_id,
-  });
-  const retryAfter = retryAfterSeconds(response);
-  if (retryAfter !== undefined) plain.retryAfter = retryAfter;
-  return plain;
-};
 
 /**
  * The config of one sign-in call: `base`, the anti-bot mark when the call is covered, and the
@@ -687,11 +666,15 @@ export class AuthAPI {
     const payload = {
       password: newPassword,
       scopes,
+      // A reset only changes the password. A sign-up finished here still signs in, and an older server ignores this.
+      login: false,
       ...(codeChallenge ? { code_challenge: codeChallenge } : {}),
     };
 
     return this.axiosClient.post<PassflowAuthorizationResponse, typeof payload>(PassflowEndpointPaths.resetPassword, payload, {
       ...SIGN_IN_REQUEST_CONFIG,
+      // A refused reset link says nothing about the stored session.
+      ...withoutStoredSession(),
       headers: {
         [AUTHORIZATION_HEADER_KEY]: `Bearer ${resetToken}`,
         [APP_ID_HEADER_KEY]: undefined,

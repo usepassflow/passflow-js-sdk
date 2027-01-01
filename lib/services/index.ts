@@ -1,6 +1,7 @@
 export * from './auth-service';
 export * from './bank-lock-service';
 export * from './invitation-service';
+export * from './recovery-service';
 export * from './tenant-service';
 export * from './tenant-user-membership';
 export * from './token-cache-service';

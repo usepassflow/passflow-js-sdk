@@ -109,6 +109,8 @@ export function harness(settings: Reply, options: { config?: Partial<PassflowCon
   replies.set('/auth/passwordless/start', { challenge_id: 'pl-1', expires_at: new Date(Date.now() + 60_000).toISOString() });
   replies.set('/auth/passwordless/complete', { ...VALID_TOKENS });
   replies.set('/auth/password/reset', { result: 'ok' });
+  replies.set('/auth/recovery/start', { recovery_id: 'rec-1', expires_in: 600, code_length: 8 });
+  replies.set('/auth/recovery/admin-request', { result: 'ok' });
   replies.set('/auth/passkey/register/start', {
     challenge_id: 'pk-reg',
     publicKey: { user: { id: 'uid', name: 'u', displayName: 'u' }, challenge: 'ch', rp: { id: 'rp', name: 'rp' } },
@@ -334,6 +336,18 @@ export const COVERED: Array<{
     route: '/auth/password/reset',
     identifier: EMAIL,
     run: (h, o) => h.sdk.sendPasswordResetEmail({ email: EMAIL, redirect_url: 'https://app.example' } as never, o),
+  },
+  {
+    name: 'recovery.start',
+    route: '/auth/recovery/start',
+    identifier: EMAIL,
+    run: (h, o) => h.sdk.recovery.start({ email: EMAIL }, o),
+  },
+  {
+    name: 'recovery.requestAdmin',
+    route: '/auth/recovery/admin-request',
+    identifier: 'ann',
+    run: (h, o) => h.sdk.recovery.requestAdmin({ username: 'ann' }, o),
   },
   {
     name: 'ssoWithRedirect',

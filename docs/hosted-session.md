@@ -83,15 +83,15 @@ successful read, also when the same user is still signed in.
 
 ## Sign-in
 
-Call the usual methods: `signIn`, `signUp`, passkeys, security keys, passwordless, `resetPassword` and
-the others. On a PKCE app the SDK still sends the proof key and exchanges the code. The answer then
-says what comes next:
+Call the usual methods: `signIn`, `signUp`, passkeys, security keys, passwordless and the others. On a
+PKCE app the SDK still sends the proof key and exchanges the code. The answer then says what comes next:
 
 | Answer | What the SDK does | What the page does |
 |---|---|---|
 | `hosted_session: true` | Reads the session, sends `SignIn` (after `Register` for a registration), then resolves | Continue; `isAuthenticated()` is already true in the listener |
-| `hosted_session: true` with `redirect_url` | The same; a password reset can answer this | Go to `redirect_url` |
+| `hosted_session: true` with `redirect_url` | The same; `resetPassword` can answer this when it finishes a sign-up from an emailed link, and on an older server | Go to `redirect_url` |
 | `redirect_url` alone | Resolves, with no read and no `SignIn` | Go to `redirect_url` |
+| `status: 'password_changed'` | Resolves, with no read and no `SignIn`; only `resetPassword` answers this ([account-recovery.md](account-recovery.md#password-reset)) | Show the login; keep `redirect_url`, if there is one, for after it |
 | `form_post` | Resolves, with no read and no `SignIn` | Submit `form_post.fields` as a form to `form_post.action` |
 | `tfa_token` | Sends `TwoFactorRequired` | Ask for the second factor |
 | `email_verification_required` | Sends `EmailVerificationRequired` | Finish with `verifyEmailCode`, if a code was sent |

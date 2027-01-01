@@ -2,6 +2,29 @@
 
 ## Changelog
 
+### Version 0.62.0
+
+Account recovery, and a password reset that signs nobody in. Both need a Passflow server version that is not
+released yet; its number will be added here. See [docs/account-recovery.md](docs/account-recovery.md).
+
+- Changed: **a caller of `resetPassword` must be changed.** With a server that supports it, the answer is
+  `{ status: "password_changed", redirect_url? }`. It holds no tokens, nothing is stored and `SignIn` does not
+  fire. Check it with `isPasswordChanged(answer)` and show the login page. Keep the code for a sign-in too: a
+  password sign-up finished from its emailed link ends on the same call and still signs in, also on a new server.
+  An older server signs in with a reset as well.
+- Added: `passflow.recovery` for a person who cannot log in: `start`, `verify`, `requestAdmin`, `sendSecondFactor`,
+  `verifySecondFactor`, `addPasskey`, `setPassword` and `cancel`. It signs nobody in and leaves a stored session as
+  it is.
+- Added: `AppSettings.recovery`, the ways an app offers. Absent when it offers none.
+- Added: `passflow.twoFactor.issueRecoveryCodes()`, recovery codes without sending a code first. It asks for a
+  recent login.
+- Added: the `AccountRecovery*` types, the `ACCOUNT_RECOVERY_*_ERROR_ID` constants,
+  `PASSWORD_SAVED_SIGN_IN_AGAIN_ERROR_ID`, the anti-bot operations `recovery.start` and `recovery.request-admin`, and
+  the error operations `recovery.*` and `2fa.recovery-codes.issue`.
+- Fixed: a refused reset link (401) no longer marks a stored session invalid.
+- Fixed: a 429 whose body is not from Passflow keeps `status` 429 on the `PassflowError` of the passwordless, SSO and
+  code-exchange calls. It was 0.
+
 ### Version 0.61.2
 
 - Changed: `logOut()` also ends the session of the hosted login page that this tab opened when a hosted
@@ -1109,6 +1132,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
     - [SSO](#sso)
     - [Passkey Authentication](#passkey-authentication)
     - [Password Reset](#password-reset)
+    - [Account Recovery](#account-recovery)
     - [Email verification](#email-verification)
     - [Two-factor sign-in and first-time enrolment](#two-factor-sign-in-and-first-time-enrolment)
   - [Token Management](#token-management)
@@ -1741,12 +1765,33 @@ const resetPassword = async (newPassword) => {
     // The token is read from the URL query, or from the query of a hash route
     // (#/reset?token=...). Pass it as the third argument when it lives elsewhere.
     const response = await passflow.resetPassword(newPassword);
-    console.log("Password reset successful", response);
+    if (isPasswordChanged(response)) {
+      // The password is changed and nobody is signed in: no tokens.
+      showLogin("Your password is changed. Log in with it.");
+    }
+    // Otherwise the user is signed in, for example after a finished sign-up: see below.
   } catch (error) {
     console.error("Password reset failed", error);
   }
 };
 ```
+
+With a server that supports it, `resetPassword` answers `{ status: "password_changed", redirect_url? }`: no tokens,
+and no `SignIn`. Import `isPasswordChanged` from `@passflow/core` to check it. A password
+sign-up finished from its emailed link ends on the same call and still signs in, also on a new server: a new token
+pair, a second factor or an email step. An older server does this for a reset too. Keep both branches. See
+[docs/account-recovery.md](docs/account-recovery.md#password-reset).
+
+### Account Recovery
+
+```javascript
+const { recovery_id } = await passflow.recovery.start({ email: "user@example.com" });
+const step = await passflow.recovery.verify({ method: "email_code", recovery_id, code });
+if (step.next === "set_up") await passflow.recovery.addPasskey(); // or setPassword(newPassword)
+```
+
+It signs nobody in: show the login page at the end. The steps, the second factor and the errors:
+[docs/account-recovery.md](docs/account-recovery.md).
 
 ### Email verification
 
@@ -2434,13 +2479,26 @@ Configuration options:
 | `passkeyRegister(payload)`                                 | Register a new passkey                 |
 | `passkeyAuthenticate(payload)`                             | Authenticate with a passkey            |
 | `sendPasswordResetEmail(payload)`                          | Send password reset email              |
-| `resetPassword(newPassword, scopes?, resetToken?)`         | Reset password                         |
+| `resetPassword(newPassword, scopes?, resetToken?)`         | Change the password with a reset link. Check the answer with `isPasswordChanged` |
 | `verifyEmailCode({ challenge_id, otp })`                   | Finish an email verification step      |
 | `waitForPasswordlessSignIn(challengeId, { signal? })`      | Wait for approval on another device, then finish here |
 | `getPendingPasswordlessSignIn(challengeId)`                | The match code to show while waiting   |
 | `getPasswordlessApproval(challengeId)`                     | What the approving device shows        |
 | `decidePasswordlessApproval(challengeId, otp, approve, matchCode?)` | Approve or deny a waiting sign-in |
 | `completeFederatedLanding()`                               | Take a federated landing, with `deferFederatedLanding` |
+
+**Account Recovery Methods** (`passflow.recovery`, see [docs/account-recovery.md](docs/account-recovery.md))
+
+| Method                          | Description                                              |
+| ------------------------------- | -------------------------------------------------------- |
+| `start(who, options?)`          | Email a recovery code                                    |
+| `requestAdmin(who, options?)`   | Ask the administrator for help                           |
+| `verify(proof)`                 | Send the emailed code, a recovery code or an admin token |
+| `sendSecondFactor(method)`      | Send a code for the second factor                        |
+| `verifySecondFactor(proof)`     | Send the second factor                                   |
+| `addPasskey(options?)`          | Create a passkey as the new login                        |
+| `setPassword(password)`         | Set a password as the new login                          |
+| `cancel()`                      | Forget the recovery                                      |
 
 **Token Methods**
 
@@ -2500,6 +2558,7 @@ The SDK includes several services that handle specific functionality:
 - `UserService`: Handles user-related operations
 - `TenantService`: Handles tenant operations
 - `BankLockService` (`passflow.bankLock`): Handles a tenant's bank-lock requests and the user's bank-lock keys (`docs/bank-lock.md`)
+- `RecoveryService` (`passflow.recovery`): Recovers the account of a person who cannot log in (`docs/account-recovery.md`)
 - `InvitationService`: Handles invitation operations
 - `DeviceService`: Manages device identification
 - `TokenService`: Handles token parsing and validation

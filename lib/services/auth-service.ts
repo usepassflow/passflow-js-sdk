@@ -35,7 +35,7 @@ import {
   type UpgradeRefreshField,
 } from '../api';
 import type { RefreshDeviceArg } from '../api/auth';
-import { HttpStatuses, httpStatusOf } from '../api/axios-client';
+import { HttpStatuses, httpStatusOf, withRetryAfter } from '../api/axios-client';
 import { DeviceService } from '../device';
 import { DeviceKeyErrorId, type DeviceKeyService, isDeviceErrorId } from '../device-key';
 import { refreshChallengeOf } from '../device-key/proof';
@@ -2149,7 +2149,7 @@ export class AuthService {
       } catch {
         // No JSON body: the status decides.
       }
-      throw new PassflowError({
+      const error = new PassflowError({
         id: id ?? `error.http.${response.status}`,
         message: message ?? 'BFF token refresh failed',
         status: response.status,
@@ -2157,6 +2157,7 @@ export class AuthService {
         time: new Date().toISOString(),
         connection_id,
       });
+      throw withRetryAfter(error, response);
     }
     return (await response.json()) as PassflowAuthorizationResponse;
   }

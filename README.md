@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Unreleased
+### Version 0.64.0
 
 Needs Passflow v0.215.0 or later for `destination_email`.
 
@@ -1136,7 +1136,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
 
 - [Passflow JavaScript SDK Documentation](#passflow-javascript-sdk-documentation)
   - [Changelog](#changelog)
-    - [Unreleased](#unreleased)
+    - [Version 0.64.0](#version-0640)
     - [Version 0.1.45](#version-0145)
   - [Table of Contents](#table-of-contents)
   - [Quick Start Examples](#quick-start-examples)

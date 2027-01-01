@@ -9,12 +9,12 @@ import {
   type BankLockHoldable,
   type BankLockRequest,
   type InvitationDeleteResponse,
-  type InviteLinkResponse,
   isBankLockHeld,
   type Passflow,
   type PassflowGroupResponse,
   type PassflowRoleResponse,
   type PassflowStatusResponse,
+  type RequestInviteLinkResponse,
 } from '../../lib/index';
 
 type Tenant = Passflow['tenant'];
@@ -25,7 +25,14 @@ describe('held tenant writes', () => {
     expectTypeOf<Answer<'createGroup'>['id']>().toEqualTypeOf<string>();
     expectTypeOf<Answer<'updateRole'>['name']>().toEqualTypeOf<string>();
     expectTypeOf<Answer<'deleteTenant'>['status']>().toEqualTypeOf<string>();
-    expectTypeOf<Awaited<ReturnType<Passflow['requestInviteLink']>>['link']>().toEqualTypeOf<string>();
+  });
+
+  test('requestInviteLink can leave out id, link and token; getInvitationLink always answers the link', () => {
+    type Requested = Awaited<ReturnType<Passflow['requestInviteLink']>>;
+    expectTypeOf<Requested['id']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<Requested['link']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<Requested['token']>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<Awaited<ReturnType<Passflow['getInvitationLink']>>['link']>().toEqualTypeOf<string>();
   });
 
   test('each answer is still assignable to its usual type', () => {
@@ -34,7 +41,7 @@ describe('held tenant writes', () => {
     expectTypeOf<Answer<'createRoleForTenant'>>().toMatchTypeOf<PassflowRoleResponse>();
     expectTypeOf<Answer<'updateTenant'>>().toMatchTypeOf<PassflowStatusResponse>();
     expectTypeOf<Answer<'invalidateInviteById'>>().toMatchTypeOf<PassflowStatusResponse>();
-    expectTypeOf<Awaited<ReturnType<Passflow['requestInviteLink']>>>().toMatchTypeOf<InviteLinkResponse>();
+    expectTypeOf<Awaited<ReturnType<Passflow['requestInviteLink']>>>().toMatchTypeOf<RequestInviteLinkResponse>();
     expectTypeOf<Awaited<ReturnType<Passflow['deleteInvitation']>>>().toMatchTypeOf<InvitationDeleteResponse>();
   });
 

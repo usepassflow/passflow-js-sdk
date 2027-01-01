@@ -2791,7 +2791,7 @@ document
 `getMembership()` returns the tenants the session's tokens name, and your app chooses which one to use. Each entry has `tenant`, `roles` (the root group's roles) and `groups`. The ID token carries `tenants` when the scopes include `openid` and a tenant scope (`tenant:all` names every tenant the user belongs to, `tenant:<id>` one) and the app's ID-token claim list is the default. The access token carries it only when an app or resource claim list names `tenants`. `undefined` means neither token carries membership, which is also the answer for a user in no tenant (the server omits an empty claim); it does not by itself mean the user has no tenant.
 
 ```javascript
-import { Passflow, PassflowEvent } from "@passflow/core";
+import { isBankLockHeld, Passflow, PassflowEvent } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -2865,13 +2865,17 @@ async function createNewTenant() {
 async function inviteUser() {
   const email = document.getElementById("invite-email").value;
   try {
-    const response = await passflow.requestInviteLink({
+    // Passflow sends the email. If the app needs the link, call getInvitationLink(invitation.id)
+    const invitation = await passflow.requestInviteLink({
       email,
       tenant: currentTenant.tenant.id,
       send_to_email: true,
     });
-    alert(`Invitation sent to ${email}`);
-    console.log("Invitation link:", response.link);
+    alert(
+      isBankLockHeld(invitation)
+        ? `Invitation to ${email} waits for approval`
+        : `Invitation sent to ${email}`,
+    );
   } catch (error) {
     console.error("Failed to invite user", error);
     alert(`Failed to invite user: ${error.message}`);

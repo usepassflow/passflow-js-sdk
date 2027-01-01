@@ -10,6 +10,8 @@ export type AntiBotOperation =
   | 'security-key.register'
   | 'security-key.authenticate'
   | 'password-reset.send'
+  | 'recovery.start'
+  | 'recovery.request-admin'
   | 'federated.start'
   | 'sso.start'
   | 'session.exchange'

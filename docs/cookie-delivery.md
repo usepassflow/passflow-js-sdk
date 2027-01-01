@@ -59,8 +59,14 @@ A value you set for `X-Passflow-CSRF` stays. The SDK no longer sends `X-CSRF-Tok
 
 ## Sign-in
 
-Call the usual methods: `signIn`, `signUp`, passkeys, security keys, passwordless, `resetPassword`. A finished
+Call the usual methods: `signIn`, `signUp`, passkeys, security keys, passwordless. A finished
 sign-in emits one `SignIn`.
+
+`resetPassword` is a sign-in when it finishes a password sign-up from an emailed link, and for a reset on an
+older server. A reset that answers `password_changed` sets no cookies, and the SDK does not touch the
+session it stores. But the server ends the sessions of the person whose password changed, so show the login page
+also when `isAuthenticated()` is still true. Choose with `isPasswordChanged`: see
+[account-recovery.md](account-recovery.md#password-reset).
 
 - The answer has `token_delivery`, `cookies`, `expires_in` and `id_token`, and no access or refresh token. If a
   server answer did carry one, the SDK drops it. Tokens you pass to `setTokens()` are your own: they are in

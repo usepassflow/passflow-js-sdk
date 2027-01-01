@@ -282,3 +282,48 @@ describe('REQ-13 send refusals on recovery-code setup', () => {
     expect((error as { isAxiosError?: boolean }).isAxiosError).toBe(true);
   });
 });
+
+describe('issueRecoveryCodes, without a code', () => {
+  const answer = { confirmed: true, recovery_codes: CODES };
+
+  test('posts only the method with the stored access token and returns the codes', async () => {
+    const { passflow, requests } = setup({ [START]: ok(answer) });
+    const errors = captureErrors(passflow);
+
+    expect(await passflow.twoFactor.issueRecoveryCodes()).toEqual(answer);
+
+    const sent = onRoute(requests, START);
+    expect(sent).toHaveLength(1);
+    expectPost(sent[0], START, { method: 'recovery_codes' });
+    expect(errors).toEqual([]);
+  });
+
+  test.each([
+    { name: 'no header', headers: undefined, maxAge: 600 },
+    { name: 'a header without max_age', headers: { 'www-authenticate': STEP_UP_HEADER }, maxAge: 600 },
+    { name: 'a header with max_age', headers: { 'www-authenticate': STEP_UP_HEADER + ', max_age="300"' }, maxAge: 300 },
+  ])('the refusal asks for a recent login ($name)', async ({ headers, maxAge }) => {
+    const { passflow } = setup({ [START]: refusal(403, STEP_UP_ID, STEP_UP_MESSAGE, headers) });
+    const errors = captureErrors(passflow);
+
+    const error = await rejection(passflow.twoFactor.issueRecoveryCodes());
+
+    expect(error).toBeInstanceOf(PassflowRecoveryCodesStepUpRequiredError);
+    expect(error).toMatchObject({
+      id: STEP_UP_ID,
+      status: 403,
+      message: STEP_UP_MESSAGE,
+      challenge: { acrValues: '2', requiredLevel: 2, status: 403, maxAge },
+    });
+    expect(errors).toEqual([expect.objectContaining({ operation: '2fa.recovery-codes.issue', code: STEP_UP_ID })]);
+    expect((errors[0] as { originalError?: unknown }).originalError).toBe(error);
+  });
+
+  test('the calls with a code keep a challenge without maxAge', async () => {
+    const { passflow } = setup({ [START]: refusal(403, STEP_UP_ID, STEP_UP_MESSAGE) });
+
+    const error = await rejection(passflow.twoFactor.startRecoveryCodesByCode('sms_otp'));
+
+    expect((error as PassflowRecoveryCodesStepUpRequiredError).challenge).not.toHaveProperty('maxAge');
+  });
+});

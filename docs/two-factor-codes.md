@@ -16,7 +16,11 @@ a code:
 | `passflow.updateProfile(patch, proof?)` | `PATCH /user/profile` |
 | `passflow.twoFactor.getRegisteredMethods(query?)` | `GET /v2/user/2fa/methods` |
 
-These need Passflow server v0.114.0 or later.
+`passflow.twoFactor.issueRecoveryCodes()` is not in the table: it sends and uses no code. It calls
+`POST /v2/user/2fa/setup/start` and needs a server version that is not released yet. See
+[Recovery codes without a code](#recovery-codes-without-a-code).
+
+The calls in the table need Passflow server v0.114.0 or later.
 
 ## Codes at sign-in
 
@@ -237,6 +241,21 @@ Other refusals, as plain `PassflowError`:
 - 400 `error.2fa.method.not_enabled`: that address is not a second factor on this app.
 - 400 `error.api.request.2fa.already_enabled`: the user has TOTP; use `regenerateRecoveryCodes`.
 - 400 `error.api.request.2fa_code.invalid` or `error.otp.expired` on complete.
+
+## Recovery codes without a code
+
+`issueRecoveryCodes` issues the codes in one call, without sending a code first. It needs a server version
+that is not released yet; the number will be added here.
+
+```typescript
+const { recovery_codes } = await passflow.twoFactor.issueRecoveryCodes();
+// show the codes once; they replace any older ones
+```
+
+The call asks for a recent login. Without one it answers the same 403
+`error.2fa.recovery_codes.step_up_required` as above, and the three cases above apply. The `challenge` of its
+`PassflowRecoveryCodesStepUpRequiredError` always has a `maxAge`: pass it on when you step up. A failure raises
+one `Error` event with the operation `2fa.recovery-codes.issue`; a success raises none.
 
 ## Changing the email or phone number
 

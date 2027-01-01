@@ -70,7 +70,7 @@ describe('plain boundary on every secret-bearing call', () => {
       // No response at all: the service-unavailable error, never a flow-specific id.
       expect(error).toMatchObject({ id: 'error.service.unavailable', status: 0 });
     } else if (path === PATH.info || path === PATH.decide) {
-      expect(error).toMatchObject({ id: 'error.passwordless.approval', status: 0 });
+      expect(error).toMatchObject({ id: 'error.passwordless.approval', status: 429 });
     }
     noSession(h);
   });

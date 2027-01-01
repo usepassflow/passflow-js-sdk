@@ -793,6 +793,18 @@ export class TwoFactorService {
   }
 
   /**
+   * Issue recovery codes without a code. They replace any older ones and are shown once.
+   * Asks for a recent login: without it, it rejects with `PassflowRecoveryCodesStepUpRequiredError`.
+   */
+  async issueRecoveryCodes(): Promise<TwoFactorRecoveryCodesByCodeCompleteResponse> {
+    try {
+      return await this.twoFactorApi.issueRecoveryCodes();
+    } catch (error) {
+      this.emitErrorAndThrow(error, '2fa.recovery-codes.issue', 'Issue recovery codes');
+    }
+  }
+
+  /**
    * Exchange the sent code for new recovery codes. They replace any older ones and are shown once.
    */
   async completeRecoveryCodesByCode(setupId: string, code: string): Promise<TwoFactorRecoveryCodesByCodeCompleteResponse> {

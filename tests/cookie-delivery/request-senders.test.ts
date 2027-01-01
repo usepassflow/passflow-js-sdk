@@ -68,6 +68,7 @@ test('every place in lib that sends a request with cookies is listed', () => {
 
 const SIGN_IN = 'starts or completes a sign-in: the server does not read the session cookies';
 const SECOND_FACTOR = 'carries the bearer of the sign-in it completes, never the session';
+const RECOVERY = 'carries the recovery session, or no credential at all, never the session';
 const PUBLIC = 'public: the answer is the same for everyone';
 const SIGN_OUT = "logOut() decides itself, and sends nothing when the cookies are another user's";
 
@@ -86,6 +87,14 @@ const NOT_GUARDED: Partial<Record<keyof typeof PassflowEndpointPaths, string>> =
   passwordlessApprovalDecide: SIGN_IN,
   sendPasswordResetEmail: SIGN_IN,
   resetPassword: 'carries the bearer of the reset link',
+  recoveryStart: RECOVERY,
+  recoveryVerify: RECOVERY,
+  recoveryAdminRequest: RECOVERY,
+  recoverySecondFactorSend: RECOVERY,
+  recoverySecondFactorVerify: RECOVERY,
+  recoveryPasskeyStart: RECOVERY,
+  recoveryPasskeyComplete: RECOVERY,
+  recoveryPassword: RECOVERY,
   logout: SIGN_OUT,
   cookieLogout: SIGN_OUT,
   appSettings: PUBLIC,

@@ -28,6 +28,8 @@ The SDK adds the header to these requests, and only these:
 | `securityKeyRegister` | `POST /auth/webauthn/register/start` (operation `security-key.register`) |
 | `securityKeyAuthenticate` | `POST /auth/webauthn/authenticate/start` (operation `security-key.authenticate`) |
 | `sendPasswordResetEmail` | `POST /auth/password/reset` |
+| `recovery.start` | `POST /auth/recovery/start` (operation `recovery.start`) |
+| `recovery.requestAdmin` | `POST /auth/recovery/admin-request` (operation `recovery.request-admin`) |
 | `federatedAuthWithPopup`, `federatedAuthWithRedirect` | `POST /auth/federated/start/{provider}` |
 | `ssoWithRedirect` | `POST /auth/sso/start` (operation `sso.start`), on every app |
 | `googleNativeSignIn` | `POST /auth/federated/native/start/{provider}` (operation `federated.start`) |

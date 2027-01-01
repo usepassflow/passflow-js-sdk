@@ -7,6 +7,7 @@ import {
   PassflowConfig,
   PassflowEndpointPaths,
   PassflowError,
+  PassflowRecoveryCodesStepUpRequiredError,
   pathWithParams,
   RegisteredTwoFactorMethod,
   RegisteredTwoFactorMethodsQuery,
@@ -463,6 +464,26 @@ export class TwoFactorApiClient {
       TwoFactorRecoveryCodesByCodeStartResponse,
       { method: 'recovery_codes'; via: TwoFactorCodeMethod }
     >(PassflowEndpointPaths.TwoFactorSetupStart, { method: 'recovery_codes', via }, withSendRefusals());
+  }
+
+  /**
+   * Issue recovery codes without a code, which replace any older ones
+   * POST /v2/user/2fa/setup/start
+   *
+   * Asks for a recent login, also when the refusal does not say how recent.
+   */
+  async issueRecoveryCodes(): Promise<TwoFactorRecoveryCodesByCodeCompleteResponse> {
+    try {
+      return await this.axiosClient.post<TwoFactorRecoveryCodesByCodeCompleteResponse, { method: 'recovery_codes' }>(
+        PassflowEndpointPaths.TwoFactorSetupStart,
+        { method: 'recovery_codes' },
+      );
+    } catch (error) {
+      if (error instanceof PassflowRecoveryCodesStepUpRequiredError && error.challenge.maxAge === undefined) {
+        throw new PassflowRecoveryCodesStepUpRequiredError(error, { ...error.challenge, maxAge: 600 });
+      }
+      throw error;
+    }
   }
 
   /**

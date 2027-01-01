@@ -2865,13 +2865,13 @@ async function createNewTenant() {
 async function inviteUser() {
   const email = document.getElementById("invite-email").value;
   try {
-    const response = await passflow.requestInviteLink({
+    // Passflow sends the email. If the app needs the link, call getInvitationLink(id)
+    await passflow.requestInviteLink({
       email,
       tenant: currentTenant.tenant.id,
       send_to_email: true,
     });
     alert(`Invitation sent to ${email}`);
-    console.log("Invitation link:", response.link);
   } catch (error) {
     console.error("Failed to invite user", error);
     alert(`Failed to invite user: ${error.message}`);

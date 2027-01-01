@@ -2,7 +2,7 @@
 
 ## Changelog
 
-### Version 0.62.0
+### Version 0.63.0
 
 Account recovery, and a password reset that signs nobody in. Both need a Passflow server version that is not
 released yet; its number will be added here. See [docs/account-recovery.md](docs/account-recovery.md).
@@ -29,6 +29,18 @@ released yet; its number will be added here. See [docs/account-recovery.md](docs
   `PassflowError`. It was 0. This changes the passwordless calls (start, complete, status poll, approval), the PKCE
   code exchange, the company-login check, completing a native provider sign-in, the anti-bot and device challenges,
   the hosted session info and the redirect check.
+
+### Version 0.62.0
+
+Breaking for TypeScript code that uses the `link` or the `token` of `requestInviteLink` as a `string`: it must now
+handle a missing value.
+
+- Changed: `requestInviteLink` answers with the new type `RequestInviteLinkResponse`, in which `id`, `link` and
+  `token` are optional. From Passflow server v0.213.0 the answer holds only the `id` when Passflow sends the email
+  (`send_to_email: true`, the default with an email), and `id`, `link` and `token` when it does not.
+- To get a link to share, pass `send_to_email: false` and read `link`, or call `getInvitationLink(id)`. Its answer
+  always has the `link`.
+- The request is unchanged, and so is the default of `send_to_email`.
 
 ### Version 0.61.2
 
@@ -2243,10 +2255,10 @@ const joinTenant = async (invitationToken) => {
 ## Invitation Management
 
 ```javascript
-// Request an invitation link
+// Invite a user by email. To get a link to share instead, pass send_to_email: false and read invitation.link
 const requestInvite = async () => {
   try {
-    const response = await passflow.requestInviteLink({
+    const invitation = await passflow.requestInviteLink({
       email: "newuser@example.com",
       tenant: "tenant-id", // optional
       group: "group-id", // optional
@@ -2254,9 +2266,13 @@ const requestInvite = async () => {
       callback: "https://yourapp.com/onboarding", // optional
       send_to_email: true, // optional, default: true with an email, false without
     });
-    console.log("Invitation link created", response);
+    // isBankLockHeld is exported by "@passflow/core"
+    console.log(
+      isBankLockHeld(invitation) ? "Invitation waits for approval" : "Invitation sent",
+      invitation,
+    );
   } catch (error) {
-    console.error("Creating invitation link failed", error);
+    console.error("Creating the invitation failed", error);
   }
 };
 
@@ -2855,7 +2871,7 @@ document
 `getMembership()` returns the tenants the session's tokens name, and your app chooses which one to use. Each entry has `tenant`, `roles` (the root group's roles) and `groups`. The ID token carries `tenants` when the scopes include `openid` and a tenant scope (`tenant:all` names every tenant the user belongs to, `tenant:<id>` one) and the app's ID-token claim list is the default. The access token carries it only when an app or resource claim list names `tenants`. `undefined` means neither token carries membership, which is also the answer for a user in no tenant (the server omits an empty claim); it does not by itself mean the user has no tenant.
 
 ```javascript
-import { Passflow, PassflowEvent } from "@passflow/core";
+import { isBankLockHeld, Passflow, PassflowEvent } from "@passflow/core";
 
 // Initialize Passflow
 const passflow = new Passflow({
@@ -2929,13 +2945,17 @@ async function createNewTenant() {
 async function inviteUser() {
   const email = document.getElementById("invite-email").value;
   try {
-    const response = await passflow.requestInviteLink({
+    // Passflow sends the email. If the app needs the link, call getInvitationLink(invitation.id)
+    const invitation = await passflow.requestInviteLink({
       email,
       tenant: currentTenant.tenant.id,
       send_to_email: true,
     });
-    alert(`Invitation sent to ${email}`);
-    console.log("Invitation link:", response.link);
+    alert(
+      isBankLockHeld(invitation)
+        ? `Invitation to ${email} waits for approval`
+        : `Invitation sent to ${email}`,
+    );
   } catch (error) {
     console.error("Failed to invite user", error);
     alert(`Failed to invite user: ${error.message}`);

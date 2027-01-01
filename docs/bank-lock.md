@@ -63,7 +63,7 @@ The call resolves with that body; it does not reject. An unlocked write keeps it
 | `passflow.tenant.createRoleForTenant`, `updateRole` | `PassflowRoleResponse` |
 | `passflow.tenant.deleteRole` | `PassflowStatusResponse` |
 | `passflow.tenant.invalidateInviteById`, `invalidateInviteByEmail` | `PassflowStatusResponse` |
-| `passflow.requestInviteLink` (`POST /user/invite`) | `InviteLinkResponse` |
+| `passflow.requestInviteLink` (`POST /user/invite`) | `RequestInviteLinkResponse` |
 | `passflow.deleteInvitation` (`DELETE /user/invite/{id}`) | `InvitationDeleteResponse` (`{ status: 'ok' }`) |
 
 `TenantAPI`, `TenantService`, `InvitationAPI` and `InvitationService` have the same return types.

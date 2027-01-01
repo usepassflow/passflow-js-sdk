@@ -6,6 +6,7 @@ import type {
   InviteLinkResponse,
   PassflowSuccessResponse,
   RequestInviteLinkPayload,
+  RequestInviteLinkResponse,
 } from '../api';
 
 /**
@@ -17,9 +18,9 @@ export class InvitationService {
   /**
    * Requests an invitation link that can be used to invite users
    * @param payload Request invitation payload
-   * @returns Promise with invitation link and token
+   * @returns Promise with the invitation's id, if the server answers it, and its link and token when Passflow does not send the email
    */
-  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
+  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<RequestInviteLinkResponse>> {
     return this.invitationApi.requestInviteLink(payload);
   }
 

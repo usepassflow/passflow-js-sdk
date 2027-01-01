@@ -49,6 +49,7 @@ import {
   type PasswordlessApprovalInfo,
   type PasswordlessWaitResult,
   type RequestInviteLinkPayload,
+  type RequestInviteLinkResponse,
   resolveUpgradeDomain,
   SettingAPI,
   TenantAPI,
@@ -2921,24 +2922,35 @@ export class Passflow {
   /**
    * Request an invitation link for a user to join a tenant.
    *
+   * With `send_to_email` true, Passflow sends the email and the answer may hold only the invitation's id.
+   * The link comes from `getInvitationLink(id)`, or from the answer when `send_to_email` is false.
+   * On a tenant with a bank lock, check `isBankLockHeld(answer)` before reading the answer.
+   *
    * @param payload - Invitation request configuration
    * @param payload.email - Email address to send invitation to
-   * @param payload.tenantID - Tenant ID for the invitation
+   * @param payload.tenant - Tenant ID for the invitation
    * @param payload.send_to_email - Whether to send the email (default: true with an email, false without)
-   * @returns Promise with invitation link response
+   * @returns Promise with the invitation's id, if the server answers it, and its link and token when Passflow does not send the email
    * @throws {PassflowError} If request fails
    *
    * @example
    * ```typescript
-   * const invitation = await passflow.requestInviteLink({
+   * // Passflow sends the email. If the app needs the link, call getInvitationLink(id)
+   * const { id } = await passflow.requestInviteLink({
    *   email: 'newuser@example.com',
-   *   tenantID: 'tenant-123',
+   *   tenant: 'tenant-123',
    *   send_to_email: true
+   * });
+   *
+   * // No email: the answer holds the link
+   * const invitation = await passflow.requestInviteLink({
+   *   tenant: 'tenant-123',
+   *   send_to_email: false
    * });
    * console.log('Invitation link:', invitation.link);
    * ```
    */
-  async requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
+  async requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<RequestInviteLinkResponse>> {
     try {
       return await this.invitationService.requestInviteLink({
         ...payload,

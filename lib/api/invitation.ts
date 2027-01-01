@@ -28,6 +28,16 @@ export interface InviteLinkResponse {
   token?: string;
 }
 
+/** The answer of `requestInviteLink`. Every field can be missing. */
+export interface RequestInviteLinkResponse {
+  /** The invitation's id. Present from Passflow server v0.213.0. */
+  id?: string;
+  /** Present when Passflow does not send the email. When it does, use `getInvitationLink(id)`. */
+  link?: string;
+  /** Present when Passflow does not send the email. */
+  token?: string;
+}
+
 export interface Invitation {
   id: string;
   archived?: boolean;
@@ -73,10 +83,10 @@ export class InvitationAPI {
   /**
    * Requests an invitation link that can be used to invite users
    * @param payload Request invitation payload
-   * @returns Promise with invitation link and token
+   * @returns Promise with the invitation's id, if the server answers it, and its link and token when Passflow does not send the email
    */
-  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<InviteLinkResponse>> {
-    return this.axiosClient.post<InviteLinkResponse, RequestInviteLinkPayload>(
+  requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<RequestInviteLinkResponse>> {
+    return this.axiosClient.post<RequestInviteLinkResponse, RequestInviteLinkPayload>(
       PassflowEndpointPaths.requestInvitation,
       payload,
     );

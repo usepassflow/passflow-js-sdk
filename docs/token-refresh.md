@@ -512,8 +512,8 @@ check on the answer's id token `sub`.
     lock (`refreshCoordination: 'none'` or the fallback) the tab first waits up to 20 s for a
     successor. The call waits too, and the session then ends with
     `SessionExpired{successor_timeout, this-tab}`.
-  - When the refresh is refused with `error.token.access_ended` or `error.device.is.detached`, the session
-    ends at once with `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401.
+  - When the refresh is refused with `error.token.access_ended`, `error.api.login_gate.refused` or
+    `error.device.is.detached`, the session ends at once with `SessionExpired{refresh_failed, this-tab}` and the call rejects with its 401.
   - When the refresh is refused with `error.grant.predates_credential_reset`, `error.api.user.blocked` or
     `error.user.not_found`, the call rejects with its 401 at once. The retry schedule runs, and the
     session ends with `SessionExpired{refresh_failed, this-tab}` after `refreshStrikes` refusals, about 4

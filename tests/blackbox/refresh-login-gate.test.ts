@@ -10,7 +10,6 @@ const TWO_MINUTES = 120_000;
 const expired = (origin: 'this-tab' | 'other-tab') => ({ reason: 'refresh_failed', origin });
 
 describe('login gate during refresh', () => {
-  // REQ-1, REQ-2, REQ-3, REQ-4
   test('the first refusal clears both tabs and reports the server error only in the requesting tab', async () => {
     const message = 'Your account no longer meets the sign-in rules.';
     const failure = new PassflowError({
@@ -53,7 +52,6 @@ describe('login gate during refresh', () => {
     expect(errors(b)).toEqual([]);
   });
 
-  // REQ-5
   test.each([
     { shape: 'PassflowError', status: 429, failure: () => http(REFUSED, 429) },
     { shape: 'Axios error', status: 503, failure: () => axiosError(503, REFUSED) },
@@ -72,7 +70,6 @@ describe('login gate during refresh', () => {
     expect(w.requests).toHaveLength(1);
   });
 
-  // REQ-6
   test('a gate outage keeps the session and retries only after Retry-After', async () => {
     const initial = pair();
     const next = successor(initial.refresh_token);
@@ -108,7 +105,6 @@ describe('login gate during refresh', () => {
     expectNoEnd(tab);
   });
 
-  // REQ-7
   test('an ordinary hook denial expires the session only on the third strike', async () => {
     const w = world(() => ({ error: http(DENIED, 403) }));
     w.seed(pair());
@@ -134,7 +130,6 @@ describe('login gate during refresh', () => {
     expect(w.requests.map((request) => request.at)).toEqual([0, 1_000, 4_000]);
   });
 
-  // REQ-8
   test('a late refusal leaves a newer sign-in in another tab intact', async () => {
     const w = world(() => 'hold');
     const old = pair();
@@ -191,7 +186,6 @@ describe('login gate during cookie refresh', () => {
     restoreAdapter = undefined;
   });
 
-  // REQ-1
   test('the first refusal expires a cookie session without retrying', async () => {
     const w = createSdkWorld(() => ({ error: http(REFUSED, 403) }));
     sdkWorld = w;
@@ -207,7 +201,6 @@ describe('login gate during cookie refresh', () => {
     expect(w.requests).toHaveLength(1);
   });
 
-  // REQ-8
   test('a late cookie refusal preserves the new sign-in and retries with its cookie', async () => {
     const w = createSdkWorld(() => 'hold');
     sdkWorld = w;

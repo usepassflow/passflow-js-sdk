@@ -11,6 +11,7 @@ import { TEST_CONFIG } from '../helpers/fixtures';
 import { pairOf } from '../refresh/sdk-tabs';
 
 const EMAIL = 'new@example.test';
+const DESTINATION = 'team@example.test';
 const INVITE_LINK = { link: 'https://app.example.test/invite/tok', token: 'tok' };
 
 describe('requestInviteLink', () => {
@@ -46,6 +47,8 @@ describe('requestInviteLink', () => {
     ['left out, no email', { tenant: 'tenant-1' }, false],
     ['left out, an empty email', { tenant: 'tenant-1', email: '' }, false],
     ['left out, with an email', { tenant: 'tenant-1', email: EMAIL }, true],
+    ['left out, with a destination_email', { tenant: 'tenant-1', destination_email: DESTINATION }, true],
+    ['false, with a destination_email', { destination_email: DESTINATION, send_to_email: false }, false],
     ['true, with an email', { email: EMAIL, send_to_email: true }, true],
     ['false, with an email', { email: EMAIL, send_to_email: false }, false],
     ['true, no email', { tenant: 'tenant-1', send_to_email: true }, true],

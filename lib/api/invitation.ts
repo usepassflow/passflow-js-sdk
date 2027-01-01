@@ -6,12 +6,18 @@ import type { BankLockHoldable } from './bank-lock';
 import { type PassflowConfig, PassflowEndpointPaths, type PassflowSuccessResponse, pathWithParams } from './model';
 
 export interface RequestInviteLinkPayload {
+  /** Only an account with this email can join. */
   email?: string;
+  /**
+   * Where Passflow emails an open invitation: anyone who has the link can join, once. Not with `email`, which
+   * invites one person. Needs Passflow server v0.215.0 or later.
+   */
+  destination_email?: string;
   tenant?: string;
   group?: string;
   role?: string;
   callback?: string;
-  /** Default of `passflow.requestInviteLink`: true with an email, false without. */
+  /** Default of `passflow.requestInviteLink`: true with an `email` or a `destination_email`, false without. */
   send_to_email?: boolean;
   data?: Record<string, unknown>;
 }
@@ -46,6 +52,8 @@ export interface Invitation {
   inviter_name: string;
   token: string;
   email?: string;
+  /** Where Passflow emailed an open invitation, "" when nowhere. Absent before Passflow server v0.215.0. */
+  destination_email?: string;
   role?: string;
   tenant?: string;
   tenant_name?: string;

@@ -49,6 +49,8 @@ export type PassflowInvitationItem = {
   inviter_name: string;
   token: string;
   email: string;
+  /** Where Passflow emailed an open invitation, "" when nowhere. Absent before Passflow server v0.215.0. */
+  destination_email?: string;
   role: string;
   tenant: string;
   tenant_name: string;

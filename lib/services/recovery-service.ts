@@ -50,6 +50,8 @@ export class RecoveryService {
     private api: RecoveryAPI,
     private subscribeStore: PassflowStore,
     private platform: PlatformAdapter,
+    /** Drops an older sign-in that waits for its second factor: it began with a login that is gone. */
+    private loginChanged: () => void,
   ) {
     // Out of logs and JSON of this object. Not a `#` field: that breaks when an app wraps the SDK in a Proxy.
     Object.defineProperty(this, 'session', { value: undefined, writable: true, enumerable: false });
@@ -104,6 +106,7 @@ export class RecoveryService {
       if (!passkey) throw new Error('Passkey registration was not completed');
       // Read again: the recovery can be cancelled, replaced, or its time over, while the prompt is open.
       const result = await this.api.passkeyComplete(this.sessionToken(recovery), challenge_id, passkey);
+      this.loginChanged();
       if (recovery === this.recovery) this.cancel();
       return result;
     });
@@ -113,6 +116,7 @@ export class RecoveryService {
   setPassword(password: string): Promise<AccountRecoveryResult> {
     return this.reported('recovery.password.set', async (recovery) => {
       const result = await this.api.setPassword(this.sessionToken(), password);
+      this.loginChanged();
       if (recovery === this.recovery) this.cancel();
       return result;
     });

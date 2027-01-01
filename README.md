@@ -23,8 +23,8 @@ released yet; its number will be added here. See [docs/account-recovery.md](docs
   `PASSWORD_SAVED_SIGN_IN_AGAIN_ERROR_ID`, the anti-bot operations `recovery.start` and `recovery.request-admin`, and
   the error operations `recovery.*` and `2fa.recovery-codes.issue`.
 - Fixed: a refused reset link (401) no longer marks a stored session invalid.
-- Changed: a reset that answers `password_changed` drops an older sign-in that waits for its second factor:
-  `isTwoFactorVerificationRequired()` is false after it.
+- Changed: a reset that answers `password_changed` and a finished recovery drop an older sign-in that waits for its
+  second factor: `isTwoFactorVerificationRequired()` is false after them.
 - Fixed: a 429 whose body is not from Passflow, such as a proxy's plain text, keeps `status` 429 on the
   `PassflowError`. It was 0. This changes the passwordless calls (start, complete, status poll, approval), the PKCE
   code exchange, the company-login check, completing a native provider sign-in, the anti-bot and device challenges,

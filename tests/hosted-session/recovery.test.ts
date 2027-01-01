@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 /** Account recovery on the hosted login page: no recovery call, and no changed password, touches the hosted session. */
-import { expect, test } from 'vitest';
-import { PassflowError, PassflowEvent } from '../../lib';
+import { expect, test, vi } from 'vitest';
+import { ACCOUNT_RECOVERY_INCOMPLETE_ERROR_ID, PassflowError, PassflowEvent } from '../../lib';
 import { TFA } from '../helpers/pkce-harness';
 import { CREDENTIALS, expectNoSecrets, failure, hosted, INFO, LOGIN, recordWrites } from './harness';
-import { NEXT, RESET, reset } from './sign-in-paths';
+import { NEXT, PAGE, RESET, reset } from './sign-in-paths';
 
 const SESSION = '2hosted.recovery-s3cr3t';
 const PASSWORD = 'a-new-recovered-password';
 const CODE = '12345678';
 
-function setup(pkce = false) {
-  const h = hosted({ pkce });
+function setup(pkce = false, url?: string) {
+  const h = hosted({ pkce, url });
   h.reply('/auth/recovery/start', { recovery_id: '2abc', expires_in: 600, code_length: 8 });
   h.reply('/auth/recovery/admin-request', { result: 'ok' });
   h.reply('/auth/recovery/verify', { recovery_session: SESSION, next: 'set_up', expires_in: 600, set_up: ['password'] });
@@ -104,4 +104,66 @@ test('a refused reset link leaves the hosted session as it was', async () => {
   await expect(reset(h)).rejects.toBeInstanceOf(PassflowError);
 
   expect(h.session.state).toEqual(before);
+});
+
+const ADDRESS = PAGE + '?login_request=req-1&state=s-1';
+
+/** The hosted session is signed in, a second sign-in waits for its second factor, and a recovery can finish. */
+async function openPending() {
+  const h = setup(false, ADDRESS);
+  await h.session.refresh();
+  h.reply(LOGIN, TFA);
+  await h.sdk.signIn(CREDENTIALS);
+  await h.sdk.recovery.verify({ method: 'email_code', recovery_id: '2abc', code: CODE });
+  await h.sdk.recovery.verifySecondFactor({ method: 'totp', code: '123456' });
+  const { sdk: other } = h.client();
+  const pending = () => [h.sdk, other].map((sdk) => sdk.twoFactor.isVerificationRequired());
+  expect(pending()).toEqual([true, true]);
+  const before = { state: h.session.state, address: h.url().href, reads: h.wire(INFO).length };
+  expect(before.state).toMatchObject({ status: 'signed-in' });
+  expect(before.address).toBe(ADDRESS);
+  h.events.length = 0;
+  const expectUntouched = () => {
+    expect({ state: h.session.state, address: h.url().href, reads: h.wire(INFO).length }).toEqual(before);
+    expect(h.sdk.isAuthenticated()).toBe(true);
+  };
+  return { h, pending, expectUntouched };
+}
+
+const finishes = calls.filter(({ path }) => path === 'password' || path === 'passkey/complete');
+
+test.each(finishes)('$name drops the pending second factor on the hosted page, and nothing else', async ({ run }) => {
+  const { h, pending, expectUntouched } = await openPending();
+
+  await run(h);
+
+  expect(pending()).toEqual([false, false]);
+  expectUntouched();
+  expect(h.events).toEqual([]);
+});
+
+test.each(
+  [
+    { status: 400, id: 'error.qa.refused' },
+    { status: 500, id: ACCOUNT_RECOVERY_INCOMPLETE_ERROR_ID },
+  ].flatMap((refusal) => finishes.map((call) => ({ ...refusal, ...call }))),
+)('$name refused with $status $id keeps the pending second factor on the hosted page', async ({ path, run, status, id }) => {
+  const { h, pending, expectUntouched } = await openPending();
+  h.reply('/auth/recovery/' + path, failure(status, id));
+
+  await expect(run(h)).rejects.toMatchObject({ id, status });
+
+  expect(pending()).toEqual([true, true]);
+  expectUntouched();
+});
+
+test('a closed passkey prompt keeps the pending second factor on the hosted page', async () => {
+  const { h, pending, expectUntouched } = await openPending();
+  const closed = new DOMException('The operation was not allowed.', 'NotAllowedError');
+  vi.spyOn(h.sdk['platform'].passkeys!, 'startRegistration').mockRejectedValueOnce(closed);
+
+  await expect(h.sdk.recovery.addPasskey()).rejects.toBe(closed);
+
+  expect(pending()).toEqual([true, true]);
+  expectUntouched();
 });

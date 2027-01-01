@@ -100,6 +100,9 @@ The method is `recovery_code` here; the second factor of a sign-in calls it `rec
 `removed` names the kinds of login that are gone: `passkey`, `security_key`, `password` or a provider. The
 answer holds no tokens. Show the login page.
 
+An older sign-in that waits for its second factor is dropped: `isTwoFactorVerificationRequired()` is false after
+it. After an error or a closed passkey prompt it stays.
+
 `addPasskey` takes `relyingPartyId` (default: the page's host name). The passkey must check the person
 with a fingerprint, a face or a PIN.
 

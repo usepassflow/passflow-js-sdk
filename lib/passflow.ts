@@ -401,7 +401,9 @@ export class Passflow {
     this.bankLock = new BankLockService(this.bankLockApi, this.platform);
 
     // On the auth client: it has the anti-bot handler of the covered calls.
-    this.recovery = new RecoveryService(new RecoveryAPI(this.authApi['axiosClient']), this.subscribeStore, this.platform);
+    this.recovery = new RecoveryService(new RecoveryAPI(this.authApi['axiosClient']), this.subscribeStore, this.platform, () =>
+      this.twoFactorService.clearPartialAuthState(),
+    );
 
     const upgradeCommon = {
       platform: this.platform,

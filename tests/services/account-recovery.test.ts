@@ -507,7 +507,7 @@ test('the recovery session does not show when the public object is logged or ser
   await recovery.verify(proof);
 
   const fields = ['api', 'subscribeStore', 'platform'];
-  expect(Object.keys(recovery)).toEqual(fields);
+  expect(Object.keys(recovery)).toEqual([...fields, 'loginChanged']);
   expect(Object.values({ ...recovery })).not.toContainEqual(expect.objectContaining({ token: FIRST_SESSION }));
   const seen = new WeakSet<object>();
   const json = JSON.stringify(recovery, (_key, value: unknown) => {
@@ -753,4 +753,98 @@ test.each(beginnings)('a passkey made for an older recovery is not sent with the
 
   expect(h.wire(PASSKEY_COMPLETE)).toEqual([]);
   await expectKept(h, t, NEWER_SESSION);
+});
+
+const TFA = { tfa_token: 'tfa.jwt.token', challenge_id: 'second-factor', requires_2fa: true };
+const factorCopy = () => sessionStorage.getItem('passflow_2fa_challenge');
+
+/** Signed in, with a second sign-in that waits for its second factor, and a recovery that can finish. */
+async function openPending({ answer, config }: (typeof modes)[number] = modes[0]!) {
+  const { h, t } = recoveryWorld(config);
+  h.reply(BFF.callbackUrl, ok({ status: 'ok' }));
+  h.reply(BFF.statusUrl, ok({ authenticated: true, sub: USER.id }));
+  h.reply(LOGIN, ok(answer()));
+  await t.sdk.signIn(PASSWORD);
+  h.reply(LOGIN, ok(TFA));
+  await t.sdk.signIn(PASSWORD);
+  await t.sdk.recovery.verify(proof);
+  await t.sdk.recovery.verifySecondFactor({ method: 'totp', code: '123456' });
+  // Neither proof changes a login.
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+  expect(factorCopy()).not.toBeNull();
+  h.requests.length = 0;
+  t.events.length = 0;
+  return { h, t };
+}
+
+const finishCalls = [
+  {
+    finish: 'setPassword',
+    path: SET_PASSWORD,
+    sent: [SET_PASSWORD],
+    run: (t: Tab) => t.sdk.recovery.setPassword(NEW_PASSWORD),
+  },
+  {
+    finish: 'addPasskey',
+    path: PASSKEY_COMPLETE,
+    sent: [PASSKEY_START, PASSKEY_COMPLETE],
+    run: (t: Tab) => t.sdk.recovery.addPasskey(),
+  },
+];
+
+test.each(modes.flatMap((mode) => finishCalls.map((call) => ({ ...mode, ...call }))))(
+  '$finish drops the pending second factor of an older sign-in and keeps the stored session ($mode)',
+  async ({ run, sent, ...mode }) => {
+    const { h, t } = await openPending(mode);
+    const before = new Map(h.storage.items);
+    const cached = t.sdk.getCachedTokens();
+
+    await run(t);
+
+    expect(t.sdk.twoFactor.isVerificationRequired()).toBe(false);
+    expect(factorCopy()).toBeNull();
+    expect(t.sdk.isAuthenticated()).toBe(true);
+    expect(new Map(h.storage.items)).toEqual(before);
+    expect(t.sdk.getCachedTokens()).toEqual(cached);
+    expect(t.events).toEqual([]);
+    expect(h.requests.map(({ url }) => url.pathname)).toEqual(sent);
+  },
+);
+
+test.each(finishCalls)('a late $finish drops the pending second factor too', async ({ path, run }) => {
+  const { h, t } = await openPending();
+  const answer = await pendingCall(h, path, () => run(t));
+  t.sdk.recovery.cancel();
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+
+  expect((await answer(ok(FINISHED))).error).toBeUndefined();
+
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(false);
+  expect(factorCopy()).toBeNull();
+});
+
+test.each(
+  [
+    { status: 400, id: 'error.qa.refused' },
+    { status: 500, id: ACCOUNT_RECOVERY_INCOMPLETE_ERROR_ID },
+  ].flatMap((refusal) => finishCalls.map((call) => ({ ...refusal, ...call }))),
+)('$finish refused with $status $id keeps the pending second factor', async ({ status, id, path, run }) => {
+  const { h, t } = await openPending();
+  h.reply(path, fault(status, id));
+
+  expect(await refused(run(t))).toMatchObject({ id, status });
+
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+  expect(factorCopy()).not.toBeNull();
+});
+
+test('a closed passkey prompt keeps the pending second factor', async () => {
+  const { t } = await openPending();
+  const closed = new DOMException('The operation was not allowed.', 'NotAllowedError');
+  vi.spyOn(t.sdk['platform'].passkeys!, 'startRegistration').mockRejectedValueOnce(closed);
+
+  await expect(t.sdk.recovery.addPasskey()).rejects.toBe(closed);
+
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+  expect(factorCopy()).not.toBeNull();
 });

@@ -2,6 +2,19 @@
 
 ## Changelog
 
+### Version 0.64.0
+
+Needs Passflow v0.215.0 or later for `destination_email`.
+
+- Added: `requestInviteLink` takes `destination_email`, the address Passflow emails an open invitation to. Anyone who
+  has the link can join, and the first person who uses it does. The address is not compared with the account. To
+  invite one person, use `email`: only an account with that email can join.
+  - Pass one of the two. With both, or with `send_to_email: false`, the server answers 400
+    `error.api.invite.destination_email.invalid`.
+- Changed: `send_to_email` is `true` by default with a `destination_email` too, not only with an `email`.
+- Added: `destination_email` on the types `Invitation` and `PassflowInvitationItem`, `""` when there is none. An older
+  server does not send it.
+
 ### Version 0.63.0
 
 Account recovery, and a password reset that signs nobody in. Both need a Passflow server version that is not
@@ -1123,7 +1136,7 @@ Matches the SDK to the server's real two-factor, step-up and sign-out answers.
 
 - [Passflow JavaScript SDK Documentation](#passflow-javascript-sdk-documentation)
   - [Changelog](#changelog)
-    - [Unreleased](#unreleased)
+    - [Version 0.64.0](#version-0640)
     - [Version 0.1.45](#version-0145)
   - [Table of Contents](#table-of-contents)
   - [Quick Start Examples](#quick-start-examples)
@@ -2259,14 +2272,31 @@ const joinTenant = async (invitationToken) => {
 const requestInvite = async () => {
   try {
     const invitation = await passflow.requestInviteLink({
-      email: "newuser@example.com",
+      email: "newuser@example.com", // only an account with this email can join
       tenant: "tenant-id", // optional
       group: "group-id", // optional
       role: "role-name", // optional
       callback: "https://yourapp.com/onboarding", // optional
-      send_to_email: true, // optional, default: true with an email, false without
+      send_to_email: true, // optional, default: true with an email or a destination_email, false without
     });
     // isBankLockHeld is exported by "@passflow/core"
+    console.log(
+      isBankLockHeld(invitation) ? "Invitation waits for approval" : "Invitation sent",
+      invitation,
+    );
+  } catch (error) {
+    console.error("Creating the invitation failed", error);
+  }
+};
+
+// Email an open invitation. Anyone who has the link can join, and the first person who uses it does.
+// To invite one person, use email as above. Needs Passflow v0.215.0 or later
+const requestOpenInvite = async () => {
+  try {
+    const invitation = await passflow.requestInviteLink({
+      destination_email: "team@example.com", // not together with email
+      tenant: "tenant-id", // optional
+    });
     console.log(
       isBankLockHeld(invitation) ? "Invitation waits for approval" : "Invitation sent",
       invitation,

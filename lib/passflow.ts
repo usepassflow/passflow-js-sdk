@@ -2927,9 +2927,12 @@ export class Passflow {
    * On a tenant with a bank lock, check `isBankLockHeld(answer)` before reading the answer.
    *
    * @param payload - Invitation request configuration
-   * @param payload.email - Email address to send invitation to
+   * @param payload.email - Email address of the one person who can join
+   * @param payload.destination_email - Where to email an open invitation: anyone who has the link can join, once.
+   *   Not with `email`. Needs Passflow server v0.215.0 or later
    * @param payload.tenant - Tenant ID for the invitation
-   * @param payload.send_to_email - Whether to send the email (default: true with an email, false without)
+   * @param payload.send_to_email - Whether to send the email (default: true with an `email` or a `destination_email`,
+   *   false without)
    * @returns Promise with the invitation's id, if the server answers it, and its link and token when Passflow does not send the email
    * @throws {PassflowError} If request fails
    *
@@ -2954,7 +2957,8 @@ export class Passflow {
     try {
       return await this.invitationService.requestInviteLink({
         ...payload,
-        send_to_email: payload.send_to_email === undefined ? !!payload.email : payload.send_to_email,
+        send_to_email:
+          payload.send_to_email === undefined ? !!(payload.email || payload.destination_email) : payload.send_to_email,
       });
     } catch (error) {
       this.handleError(error, 'invitation.request-link', 'Request invite link');

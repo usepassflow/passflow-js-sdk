@@ -119,6 +119,53 @@ test.each(modes)('a password sign-up finished from its emailed link still signs 
   expect(t.sdk.isAuthenticated()).toBe(true);
 });
 
+const TFA = { tfa_token: 'tfa.jwt.token', challenge_id: 'second-factor', requires_2fa: true };
+
+/** Signed in, with a second sign-in that waits for its second factor. */
+async function openPending(mode: (typeof modes)[number], pkce = false) {
+  const { h, t } = await open(mode, true, pkce);
+  h.reply(LOGIN, ok(TFA));
+  await t.sdk.signIn(PASSWORD);
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+  expect(sessionStorage.getItem('passflow_2fa_challenge')).not.toBeNull();
+  expect(sessionStorage.getItem('passflow_2fa_pkce') !== null).toBe(pkce);
+  t.events.length = 0;
+  return { h, t };
+}
+
+test.each(modes.flatMap((mode) => [false, true].map((pkce) => ({ ...mode, pkce }))))(
+  'password_changed clears the pending second factor of an older sign-in ($mode, PKCE: $pkce)',
+  async (scenario) => {
+    const { h, t } = await openPending(scenario, scenario.pkce);
+    const before = new Map(h.storage.items);
+    const cached = t.sdk.getCachedTokens();
+    h.reply(RESET, ok({ status: 'password_changed' }));
+
+    await reset(t);
+
+    expect(t.sdk.twoFactor.isVerificationRequired()).toBe(false);
+    expect(sessionStorage.getItem('passflow_2fa_challenge')).toBeNull();
+    expect(sessionStorage.getItem('passflow_2fa_pkce')).toBeNull();
+    expect(t.sdk.isAuthenticated()).toBe(true);
+    expect(new Map(h.storage.items)).toEqual(before);
+    expect(t.sdk.getCachedTokens()).toEqual(cached);
+    expect(t.events.map(({ event }) => event)).toEqual([PassflowEvent.SignInStart]);
+  },
+);
+
+test.each([
+  { name: 'an empty answer', answer: ok('') },
+  { name: 'a refusal', answer: fault(401, 'error.api.request.token.invalid') },
+])('$name of the reset route keeps the pending second factor', async ({ answer }) => {
+  const { h, t } = await openPending(modes[0]!);
+  h.reply(RESET, answer);
+
+  await reset(t).catch(() => undefined);
+
+  expect(t.sdk.twoFactor.isVerificationRequired()).toBe(true);
+  expect(sessionStorage.getItem('passflow_2fa_challenge')).not.toBeNull();
+});
+
 test.each([undefined, null, '', 'password_changed', 1, {}, { status: 'ok' }])('isPasswordChanged(%j) is false', (answer) => {
   expect(isPasswordChanged(answer)).toBe(false);
 });

@@ -91,7 +91,7 @@ PKCE app the SDK still sends the proof key and exchanges the code. The answer th
 | `hosted_session: true` | Reads the session, sends `SignIn` (after `Register` for a registration), then resolves | Continue; `isAuthenticated()` is already true in the listener |
 | `hosted_session: true` with `redirect_url` | The same; `resetPassword` can answer this when it finishes a sign-up from an emailed link, and on an older server | Go to `redirect_url` |
 | `redirect_url` alone | Resolves, with no read and no `SignIn` | Go to `redirect_url` |
-| `status: 'password_changed'` | Resolves, with no read and no `SignIn`; only `resetPassword` answers this ([account-recovery.md](account-recovery.md#password-reset)) | Show the login; keep `redirect_url`, if there is one, for after it |
+| `status: 'password_changed'` | Resolves, with no read and no `SignIn`; only `resetPassword` answers this ([account-recovery.md](account-recovery.md#password-reset)) | Show the login, also when `isAuthenticated()` is still true: the server ends the sessions of the person whose password changed. Keep `redirect_url`, if there is one, for after it |
 | `form_post` | Resolves, with no read and no `SignIn` | Submit `form_post.fields` as a form to `form_post.action` |
 | `tfa_token` | Sends `TwoFactorRequired` | Ask for the second factor |
 | `email_verification_required` | Sends `EmailVerificationRequired` | Finish with `verifyEmailCode`, if a code was sent |
@@ -158,7 +158,7 @@ Every request to the Passflow server goes with the cookie and these headers. A v
 
 `withAuth`, `attachAuth` and `createClient` add the same, and never a token. They do so only for the
 Passflow server's origin; `origins` has no effect. The SDK sends an `Authorization` header only for a second-factor
-step, a set-up link and a reset link, each with its own short-lived token.
+step, a set-up link, a reset link and the steps of an account recovery, each with its own short-lived token.
 
 ### `hostedSession.fetch(path, init?)`
 

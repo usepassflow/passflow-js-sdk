@@ -14,6 +14,7 @@ import {
   type InvitationDeleteResponse,
   type InvitationsPaginatedList,
   type InviteLinkResponse,
+  isPasswordChanged,
   type PassflowAuthOptions,
   type PassflowAuthorizationResponse,
   type PassflowConfig,
@@ -2114,6 +2115,8 @@ export class Passflow {
    */
   async resetPassword(newPassword: string, scopes?: string[], resetToken?: string): Promise<PassflowAuthorizationResponse> {
     const response = await this.authService.resetPassword(newPassword, scopes, resetToken);
+    // A sign-in that waits for its second factor began with the old password.
+    if (isPasswordChanged(response)) this.twoFactorService.clearPartialAuthState();
 
     return response;
   }

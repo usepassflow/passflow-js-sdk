@@ -111,7 +111,7 @@ this `Passflow` object only. It is in no answer, event, error or storage, and a 
 It ends:
 
 - after `addPasskey` or `setPassword` is done, and after `next: 'admin'`;
-- with `cancel()` and with `setAppId()`;
+- with `cancel()`, `setAppId()`, a new `start()` and a new `verify()`, also when that `start()` or `verify()` fails;
 - when its time (`expires_in`) is over;
 - when the server answers `error.recovery.session.ended` or `error.recovery.incomplete`.
 
@@ -121,8 +121,14 @@ and a network failure: the person can try again.
 A call that needs a session and has none rejects with 401 `error.recovery.session.ended`, and nothing is
 sent. It is the server's own id, so the page handles one case: start again.
 
-The session of a signed-in user is a different thing. Recovery does not read, change or end it, in any
-token delivery mode and on the hosted login page.
+A late answer of an older recovery changes nothing in a newer one. A late `verify` or `verifySecondFactor`
+rejects with `error.recovery.session.ended`. A late `addPasskey` or `setPassword` that the server has done
+still returns its result: the login was changed.
+
+The session of a signed-in user is a different thing. Recovery does not read, change or end the one the SDK
+stores, in any token delivery mode and on the hosted login page. But the server ends the sessions of the person
+whose login changed. So after `addPasskey` or `setPassword` show the login page, also when
+`isAuthenticated()` is still true.
 
 One exception on the hosted login page: a 401 `error.api.hosted_session.required`, and a 401
 `error.api.request.token.invalid` on a call without a bearer, still end the hosted session, as on every call.
@@ -149,7 +155,10 @@ A refused call rejects with a `PassflowError` with the server's `id` and `status
   `Error('Passkeys are not supported on this platform')`. When the person closes the prompt, it rejects
   with the browser's error.
 
-The SDK does not retry. No error holds the code, the password or the recovery session.
+The SDK does not retry a refused call. One exception is the anti-bot check: it sends a covered call (`start`,
+`requestAdmin`) once more, with a value, when the server asks for one ([anti-bot.md](anti-bot.md)).
+
+No error holds the code, the password or the recovery session.
 
 ## Events
 
@@ -187,7 +196,9 @@ if (isPasswordChanged(answer)) {
 }
 ```
 
-- A session that was stored before the reset stays as it is.
+- The SDK does not touch a session it stored before the reset. But the server ends the sessions of the person
+  whose password changed. So show the login page also when `isAuthenticated()` is still true.
+- A sign-in that waits for its second factor is dropped: `isTwoFactorVerificationRequired()` is false after it.
 - **Keep both branches for good.** A password sign-up that goes on from an emailed link ends on the same
   page and the same call, and it still signs in, also on a new server: a new token pair, a second factor or
   an email step. Choose with `isPasswordChanged`, not by the server's version.

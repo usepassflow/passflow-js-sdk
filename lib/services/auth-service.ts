@@ -2262,7 +2262,7 @@ export class AuthService {
       const answer = pkce
         ? await this.authApi.resetPassword(newPassword, sscopes, resetToken, pkce.challenge)
         : await this.authApi.resetPassword(newPassword, sscopes, resetToken);
-      // Only the password is changed: nobody is signed in, and the stored session stays as it is.
+      // Only the password is changed: nobody is signed in, and the stored session is not touched.
       if (isPasswordChanged(answer)) return answer;
       if (this.handleEmailVerificationStep(answer, 'reset-password', emailFromResetToken(resetToken), pkce, sscopes)) {
         return answer;

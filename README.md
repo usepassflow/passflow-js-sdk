@@ -13,8 +13,9 @@ released yet; its number will be added here. See [docs/account-recovery.md](docs
   password sign-up finished from its emailed link ends on the same call and still signs in, also on a new server.
   An older server signs in with a reset as well.
 - Added: `passflow.recovery` for a person who cannot log in: `start`, `verify`, `requestAdmin`, `sendSecondFactor`,
-  `verifySecondFactor`, `addPasskey`, `setPassword` and `cancel`. It signs nobody in and leaves a stored session as
-  it is.
+  `verifySecondFactor`, `addPasskey`, `setPassword` and `cancel`. It signs nobody in. The SDK
+  does not touch the session it stores, but the server ends the sessions of the person whose login changed. So show
+  the login page after a recovery or a reset, also when `isAuthenticated()` is still true.
 - Added: `AppSettings.recovery`, the ways an app offers. Absent when it offers none.
 - Added: `passflow.twoFactor.issueRecoveryCodes()`, recovery codes without sending a code first. It asks for a
   recent login.
@@ -22,8 +23,12 @@ released yet; its number will be added here. See [docs/account-recovery.md](docs
   `PASSWORD_SAVED_SIGN_IN_AGAIN_ERROR_ID`, the anti-bot operations `recovery.start` and `recovery.request-admin`, and
   the error operations `recovery.*` and `2fa.recovery-codes.issue`.
 - Fixed: a refused reset link (401) no longer marks a stored session invalid.
-- Fixed: a 429 whose body is not from Passflow keeps `status` 429 on the `PassflowError` of the passwordless, SSO and
-  code-exchange calls. It was 0.
+- Changed: a reset that answers `password_changed` drops an older sign-in that waits for its second factor:
+  `isTwoFactorVerificationRequired()` is false after it.
+- Fixed: a 429 whose body is not from Passflow, such as a proxy's plain text, keeps `status` 429 on the
+  `PassflowError`. It was 0. This changes the passwordless calls (start, complete, status poll, approval), the PKCE
+  code exchange, the company-login check, completing a native provider sign-in, the anti-bot and device challenges,
+  the hosted session info and the redirect check.
 
 ### Version 0.61.2
 

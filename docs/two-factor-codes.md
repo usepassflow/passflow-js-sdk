@@ -16,7 +16,11 @@ a code:
 | `passflow.updateProfile(patch, proof?)` | `PATCH /user/profile` |
 | `passflow.twoFactor.getRegisteredMethods(query?)` | `GET /v2/user/2fa/methods` |
 
-These need Passflow server v0.114.0 or later.
+`passflow.twoFactor.issueRecoveryCodes()` is not in the table: it sends and uses no code. It calls
+`POST /v2/user/2fa/setup/start` and needs a server version that is not released yet. See
+[Recovery codes without a code](#recovery-codes-without-a-code).
+
+The calls in the table need Passflow server v0.114.0 or later.
 
 ## Codes at sign-in
 

@@ -18,7 +18,21 @@ import {
   PassflowSendLimitError,
   PassflowSmsQuotaExceededError,
 } from '../../lib';
-import { APP, cookie, fault, LOGIN, network, ok, PASSWORD, pair, REFRESH, USER, world } from '../cookie-delivery/wire';
+import {
+  APP,
+  cookie,
+  deferred,
+  fault,
+  LOGIN,
+  network,
+  ok,
+  PASSWORD,
+  pair,
+  REFRESH,
+  USER,
+  until,
+  world,
+} from '../cookie-delivery/wire';
 import { serialiseAll } from '../helpers/pkce-harness';
 
 const START = '/auth/recovery/start';
@@ -279,21 +293,24 @@ test('without a recovery session every call that needs one is refused here', asy
   await expectEnded(h, t);
 });
 
+/** With a time, so that a session kept by mistake would be used. */
+const ADMIN_ONLY = { next: 'admin', expires_in: 600 };
+
 const endings: Array<{ name: string; end(h: World, t: Tab): Promise<unknown> | void }> = [
   { name: 'the password finish', end: (_h, t) => t.sdk.recovery.setPassword(NEW_PASSWORD) },
   { name: 'the passkey finish', end: (_h, t) => t.sdk.recovery.addPasskey() },
   {
     name: 'next admin from verify',
     async end(h, t) {
-      h.reply(VERIFY, ok({ next: 'admin' }));
-      expect(await t.sdk.recovery.verify(proof)).toEqual({ next: 'admin' });
+      h.reply(VERIFY, ok({ recovery_session: SECOND_SESSION, ...ADMIN_ONLY }));
+      expect(await t.sdk.recovery.verify(proof)).toEqual(ADMIN_ONLY);
     },
   },
   {
     name: 'next admin from the second proof',
     async end(h, t) {
-      h.reply(SECOND, ok({ next: 'admin' }));
-      expect(await t.sdk.recovery.verifySecondFactor({ method: 'totp', code: '123456' })).toEqual({ next: 'admin' });
+      h.reply(SECOND, ok({ recovery_session: SECOND_SESSION, ...ADMIN_ONLY }));
+      expect(await t.sdk.recovery.verifySecondFactor({ method: 'totp', code: '123456' })).toEqual(ADMIN_ONLY);
     },
   },
   { name: 'cancel()', end: (_h, t) => t.sdk.recovery.cancel() },
@@ -489,7 +506,8 @@ test('the recovery session does not show when the public object is logged or ser
   const { recovery } = t.sdk;
   await recovery.verify(proof);
 
-  expect(Object.keys(recovery)).not.toContain('session');
+  const fields = ['api', 'subscribeStore', 'platform'];
+  expect(Object.keys(recovery)).toEqual(fields);
   expect(Object.values({ ...recovery })).not.toContainEqual(expect.objectContaining({ token: FIRST_SESSION }));
   const seen = new WeakSet<object>();
   const json = JSON.stringify(recovery, (_key, value: unknown) => {
@@ -499,6 +517,7 @@ test('the recovery session does not show when the public object is logged or ser
     return value;
   });
   expect(json).not.toContain(FIRST_SESSION);
+  expect(Object.keys(JSON.parse(json) as object)).toEqual(fields);
 });
 
 test('the calls work through a Proxy around the object, as a reactive framework makes one', async () => {
@@ -527,4 +546,211 @@ test('addPasskey without passkey support sends nothing and keeps the recovery se
   expect(h.wire(PASSKEY_START)).toEqual([]);
   expect(t.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'recovery.passkey.add' })]);
   await expectKept(h, t);
+});
+
+const NEWER_SESSION = '2newer.recovery-s3cr3t';
+type WireAnswer = ReturnType<typeof ok>;
+
+/** Runs a call whose answer on `path` waits until `answer` is called. */
+async function pendingCall<T>(h: World, path: string, run: () => Promise<T>) {
+  const wire = deferred<WireAnswer>();
+  h.reply(path, () => wire.promise);
+  const result = run().then(
+    (value) => ({ value, error: undefined }),
+    (error: unknown) => ({ value: undefined, error }),
+  );
+  await until(() => h.wire(path).length === 1, `${path} is sent`);
+  return (answer: WireAnswer) => {
+    wire.resolve(answer);
+    return result;
+  };
+}
+
+const beginnings: Array<{ begin: string; newer(h: World, t: Tab): Promise<unknown> }> = [
+  {
+    begin: 'start() and verify()',
+    async newer(h, t) {
+      h.reply(VERIFY, ok({ recovery_session: NEWER_SESSION, ...SET_UP }));
+      await t.sdk.recovery.start({ email: USER.email });
+      await t.sdk.recovery.verify({ method: 'email_code', recovery_id: '2abc', code: '12345678' });
+    },
+  },
+  {
+    begin: 'verify() alone',
+    async newer(h, t) {
+      h.reply(VERIFY, ok({ recovery_session: NEWER_SESSION, ...SET_UP }));
+      await t.sdk.recovery.verify(proof);
+    },
+  },
+];
+
+/** A late step: refused here, with one `Error` event. */
+function expectLate(t: Tab, { error }: { error: unknown }, operation: string) {
+  expect(error).toBeInstanceOf(PassflowError);
+  expect(error).toMatchObject({ id: ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID, status: 401 });
+  expect(t.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation, originalError: error })]);
+}
+
+test.each(
+  [
+    { end: 'cancel()', stop: (t: Tab) => t.sdk.recovery.cancel() },
+    { end: 'setAppId()', stop: (t: Tab) => t.sdk.setAppId('another-app') },
+  ].flatMap((ending) => [
+    {
+      ...ending,
+      name: 'verify',
+      operation: 'recovery.verify',
+      path: VERIFY,
+      run: (t: Tab) => t.sdk.recovery.verify(proof),
+    },
+    {
+      ...ending,
+      name: 'verifySecondFactor',
+      operation: 'recovery.second-factor.verify',
+      path: SECOND,
+      run: (t: Tab) => t.sdk.recovery.verifySecondFactor({ method: 'totp', code: '123456' }),
+    },
+  ]),
+)('$name answered after $end rejects and starts no session', async ({ stop, operation, path, run }) => {
+  const { h, t } = recoveryWorld();
+  if (path === SECOND) await t.sdk.recovery.verify(proof);
+  const answer = await pendingCall(h, path, () => run(t));
+
+  stop(t);
+
+  expectLate(t, await answer(ok({ recovery_session: SECOND_SESSION, ...SET_UP })), operation);
+  await expectEnded(h, t);
+});
+
+test('verify() answered after a new start() rejects and starts no session', async () => {
+  const { h, t } = recoveryWorld();
+  const answer = await pendingCall(h, VERIFY, () => t.sdk.recovery.verify(proof));
+
+  await t.sdk.recovery.start({ email: USER.email });
+
+  expectLate(t, await answer(ok({ recovery_session: FIRST_SESSION, ...SET_UP })), 'recovery.verify');
+  await expectEnded(h, t);
+});
+
+test.each([
+  { name: 'a session', body: { recovery_session: FIRST_SESSION, ...SET_UP } },
+  { name: 'next admin', body: ADMIN_ONLY },
+])('of two verify() calls the older, answered last with $name, rejects and leaves the newer session', async ({ body }) => {
+  const { h, t } = recoveryWorld();
+  const answer = await pendingCall(h, VERIFY, () => t.sdk.recovery.verify(proof));
+  await beginnings[1]!.newer(h, t);
+
+  expectLate(t, await answer(ok(body)), 'recovery.verify');
+
+  await expectKept(h, t, NEWER_SESSION);
+});
+
+const begun = [
+  { name: 'start()', path: START, run: (t: Tab) => t.sdk.recovery.start({ email: USER.email }) },
+  { name: 'verify()', path: VERIFY, run: (t: Tab) => t.sdk.recovery.verify(proof) },
+];
+
+test.each(begun)('a new $name ends the older session before it is answered', async ({ path, run }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  h.requests.length = 0;
+  const answer = await pendingCall(h, path, () => run(t));
+
+  await expectEnded(h, t);
+
+  const body = path === START ? STARTED : { recovery_session: NEWER_SESSION, ...SET_UP };
+  expect((await answer(ok(body))).error).toBeUndefined();
+});
+
+test.each(begun)('a failed $name leaves no older session', async ({ path, run }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  h.reply(path, fault(401, ACCOUNT_RECOVERY_PROOF_INVALID_ERROR_ID));
+
+  expect(await refused(run(t))).toMatchObject({ id: ACCOUNT_RECOVERY_PROOF_INVALID_ERROR_ID });
+
+  await expectEnded(h, t);
+});
+
+test.each([
+  { finish: 'setPassword', path: SET_PASSWORD, run: (t: Tab) => t.sdk.recovery.setPassword(NEW_PASSWORD) },
+  { finish: 'addPasskey', path: PASSKEY_COMPLETE, run: (t: Tab) => t.sdk.recovery.addPasskey() },
+])('$finish that ends during a newer verify() returns, and the newer one goes on alone', async ({ path, run }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  const finished = await pendingCall(h, path, () => run(t));
+  h.requests.length = 0;
+  const verified = await pendingCall(h, VERIFY, () => t.sdk.recovery.verify(proof));
+  await expectEnded(h, t);
+
+  expect(await finished(ok(FINISHED))).toEqual({ value: FINISHED, error: undefined });
+  expect(await verified(ok({ recovery_session: NEWER_SESSION, ...SET_UP }))).toEqual({ value: SET_UP, error: undefined });
+
+  await expectKept(h, t, NEWER_SESSION);
+});
+
+test('sendSecondFactor() refused with session ended after a newer verify() leaves the newer session', async () => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  const answer = await pendingCall(h, SEND, () => t.sdk.recovery.sendSecondFactor('sms_otp'));
+  await beginnings[1]!.newer(h, t);
+
+  expect((await answer(fault(401, ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID))).error).toMatchObject({
+    id: ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID,
+  });
+
+  h.reply(SEND, ok(SENT));
+  await expectKept(h, t, NEWER_SESSION);
+});
+
+const finishes = [
+  { finish: 'setPassword', path: SET_PASSWORD, run: (t: Tab) => t.sdk.recovery.setPassword(NEW_PASSWORD) },
+  { finish: 'addPasskey', path: PASSKEY_COMPLETE, run: (t: Tab) => t.sdk.recovery.addPasskey() },
+].flatMap((finish) => beginnings.map((beginning) => ({ ...finish, ...beginning })));
+
+test.each(finishes)('a late $finish finish leaves the recovery begun by $begin', async ({ path, run, newer }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  const answer = await pendingCall(h, path, () => run(t));
+  await newer(h, t);
+
+  expect(await answer(ok(FINISHED))).toEqual({ value: FINISHED, error: undefined });
+
+  await expectKept(h, t, NEWER_SESSION);
+});
+
+test.each(
+  [
+    { status: 401, id: ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID },
+    { status: 500, id: ACCOUNT_RECOVERY_INCOMPLETE_ERROR_ID },
+  ].flatMap((refusal) => beginnings.map((beginning) => ({ ...refusal, ...beginning }))),
+)('a late $id leaves the recovery begun by $begin', async ({ status, id, newer }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  const answer = await pendingCall(h, SET_PASSWORD, () => t.sdk.recovery.setPassword(NEW_PASSWORD));
+  await newer(h, t);
+
+  expect((await answer(fault(status, id))).error).toMatchObject({ id, status });
+
+  expect(t.of(PassflowEvent.Error)).toEqual([expect.objectContaining({ operation: 'recovery.password.set', code: id })]);
+  await expectKept(h, t, NEWER_SESSION);
+});
+
+test.each(beginnings)('a passkey made for an older recovery is not sent with the one begun by $begin', async ({ newer }) => {
+  const { h, t } = recoveryWorld();
+  await t.sdk.recovery.verify(proof);
+  const passkeys = t.sdk['platform'].passkeys!;
+  const register = passkeys.startRegistration.bind(passkeys);
+  vi.spyOn(passkeys, 'startRegistration').mockImplementation(async (options) => {
+    await newer(h, t);
+    return register(options);
+  });
+
+  expect(await refused(t.sdk.recovery.addPasskey())).toMatchObject({
+    id: ACCOUNT_RECOVERY_SESSION_ENDED_ERROR_ID,
+    status: 401,
+  });
+
+  expect(h.wire(PASSKEY_COMPLETE)).toEqual([]);
+  await expectKept(h, t, NEWER_SESSION);
 });

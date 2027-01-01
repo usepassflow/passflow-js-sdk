@@ -2,7 +2,8 @@
 /** Account recovery on the hosted login page: no recovery call, and no changed password, touches the hosted session. */
 import { expect, test } from 'vitest';
 import { PassflowError, PassflowEvent } from '../../lib';
-import { expectNoSecrets, failure, hosted, INFO, recordWrites } from './harness';
+import { TFA } from '../helpers/pkce-harness';
+import { CREDENTIALS, expectNoSecrets, failure, hosted, INFO, LOGIN, recordWrites } from './harness';
 import { NEXT, RESET, reset } from './sign-in-paths';
 
 const SESSION = '2hosted.recovery-s3cr3t';
@@ -79,6 +80,20 @@ test.each([false, true])('a changed password signs nobody in on the hosted page 
   expect(h.wire(INFO)).toEqual([]);
   expect(h.session.state).toEqual({ status: 'loading' });
   expect(h.events.map(({ event }) => event)).toEqual([PassflowEvent.SignInStart]);
+});
+
+test('a changed password clears the pending second factor of every instance on the hosted page', async () => {
+  const h = setup();
+  h.reply(LOGIN, TFA);
+  await h.sdk.signIn(CREDENTIALS);
+  const { sdk: other } = h.client();
+  expect(other.twoFactor.isVerificationRequired()).toBe(true);
+  h.reply(RESET, { status: 'password_changed' });
+
+  await reset(h);
+
+  expect(h.sdk.twoFactor.isVerificationRequired()).toBe(false);
+  expect(other.twoFactor.isVerificationRequired()).toBe(false);
 });
 
 test('a refused reset link leaves the hosted session as it was', async () => {

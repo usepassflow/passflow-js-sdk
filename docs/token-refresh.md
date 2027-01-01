@@ -238,7 +238,7 @@ or 403, and `PassflowError` defaults a missing status to 500.
 
 | # | Match (first wins) | Kind |
 |---|---|---|
-| 0 | id starting with `error.device.` (`error.device.is.detached` also without `deviceKey: true`; see [device-key.md](device-key.md)), or id `error.token.access_ended` (any status) | **auth**, terminal |
+| 0 | id starting with `error.device.` (`error.device.is.detached` also without `deviceKey: true`; see [device-key.md](device-key.md)), or id `error.token.access_ended` or `error.api.login_gate.refused` (any status) | **auth**, terminal |
 | 1 | id `error.token.blocked` | **blocked** |
 | 2 | id in `REFRESH_AUTH_FAILURE_IDS`: `error.token.invalid.error`, `error.api.token.parse.error`, `error.api.user.blocked`, `error.2fa.required_by_app`, `error.validation.token.invalid.subject`, `error.not.found` (any status) | **auth** |
 | 3 | status 429 | **transient** |
@@ -262,8 +262,10 @@ Effects:
 - **auth, terminal** (row 0, and `error.api.request.token.invalid` in cookie mode): the
   session ends at once, as at the last strike, whatever the strike count: one request, no retry. After a device-key failure the device key is already deleted. After
   `error.token.access_ended` an administrator ended the user's access: the refresh token can never
-  work again, and the user has to sign in again. In cookie and BFF modes `error.token.access_ended`, and
-  in cookie mode `error.api.request.token.invalid`, is an ordinary strike when the stored id
+  work again, and the user has to sign in again. After `error.api.login_gate.refused` the app's login gate
+  refused the user and the server has already ended the session; the `message` of the `Error` event is the
+  server's refusal text. In cookie and BFF modes `error.token.access_ended` and
+  `error.api.login_gate.refused`, and in cookie mode `error.api.request.token.invalid`, is an ordinary strike when the stored id
   token or CSRF token changed since the request was sent: another tab signed in meanwhile, and the retry goes out with its cookie.
 - **auth**: one strike, retry on the schedule while `strikes < refreshStrikes`. At the last strike
   the session ends in every tab of that session (`SessionExpired{refresh_failed}`), and the

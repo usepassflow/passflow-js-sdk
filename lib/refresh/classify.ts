@@ -9,7 +9,7 @@
  *
  * | # | Match (first wins)                          | Kind      |
  * |---|---------------------------------------------|-----------|
- * | 0 | id starting with `error.device.`, or id `error.token.access_ended` | auth, terminal |
+ * | 0 | id starting with `error.device.`, or id `error.token.access_ended` or {@link LOGIN_GATE_REFUSED_ID} | auth, terminal |
  * | 1 | id `error.token.blocked`                    | blocked   |
  * | 2 | id in {@link REFRESH_AUTH_FAILURE_IDS}       | auth      |
  * | 3 | status 429                                  | transient |
@@ -19,8 +19,9 @@
  *
  * Row 0 ends the session at once, without strikes. It is a device-key failure
  * (`PassflowConfig.deviceKey`: the key was reused or retired, the proof is missing, or the SDK could
- * not build one), a detached device (`error.device.is.detached`, also without `deviceKey`), or an
- * administrator ended the user's access: the refresh token can never work again.
+ * not build one), a detached device (`error.device.is.detached`, also without `deviceKey`), an
+ * administrator ended the user's access, or the app's login gate refused the user: the refresh token
+ * can never work again.
  *
  * A superseded outcome is not a classification: the credential fence decides it before an error
  * reaches this table. Upgrade commits are never classified.
@@ -38,6 +39,9 @@ export const BLOCKED_REFRESH_TOKEN_ID = 'error.token.blocked';
 
 /** The page's origin is not in the app's `origins`. In cookie mode the controller reads it as `setup`. */
 export const ORIGIN_NOT_ALLOWED_ID = 'error.api.origin.not.allowed';
+
+/** §2.6 row 0: the app's login gate refused the user; the server has already ended the session. */
+export const LOGIN_GATE_REFUSED_ID = 'error.api.login_gate.refused';
 
 /** §2.6 row 2: the session cannot be refreshed, whatever the status. */
 export const REFRESH_AUTH_FAILURE_IDS: readonly string[] = Object.freeze([
@@ -135,7 +139,9 @@ export function classifyRefreshFailure(error: unknown, now: number = Date.now())
   if (status !== undefined) read.status = status;
   if (id !== undefined) read.id = id;
 
-  if (isDeviceErrorId(id) || id === UpgradeErrorIds.tokenAccessEnded) return { kind: 'auth', terminal: true, ...read };
+  if (isDeviceErrorId(id) || id === UpgradeErrorIds.tokenAccessEnded || id === LOGIN_GATE_REFUSED_ID) {
+    return { kind: 'auth', terminal: true, ...read };
+  }
   if (id === BLOCKED_REFRESH_TOKEN_ID) return { kind: 'blocked', ...read };
   if (id !== undefined && REFRESH_AUTH_FAILURE_IDS.includes(id)) return { kind: 'auth', ...read };
   if (status !== undefined && status >= 400 && status <= 499 && status !== 429) return { kind: 'auth', ...read };

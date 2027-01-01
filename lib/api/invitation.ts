@@ -83,7 +83,7 @@ export class InvitationAPI {
   /**
    * Requests an invitation link that can be used to invite users
    * @param payload Request invitation payload
-   * @returns Promise with the invitation's id, and its link and token when Passflow does not send the email
+   * @returns Promise with the invitation's id, if the server answers it, and its link and token when Passflow does not send the email
    */
   requestInviteLink(payload: RequestInviteLinkPayload): Promise<BankLockHoldable<RequestInviteLinkResponse>> {
     return this.axiosClient.post<RequestInviteLinkResponse, RequestInviteLinkPayload>(

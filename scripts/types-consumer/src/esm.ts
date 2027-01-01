@@ -32,6 +32,7 @@ import {
   REFRESH_AUTH_FAILURE_IDS,
   type RefreshCoordinator,
   RefreshErrorId,
+  type RequestInviteLinkResponse,
   SDK_VERSION,
   SETTINGS_MASKED_VALUE_UNKNOWN_ERROR_ID,
   type SessionExpiredReason,
@@ -105,9 +106,8 @@ export const otpCodeSet: AppSettings['debug_otp_code_set'] = true;
 // guard narrows to the held request.
 export const groupId: Promise<string> = pf.tenant.createGroup('t', 'g').then((group) => group.id);
 export const roleName: Promise<string> = pf.tenant.updateRole('t', 'r', 'n').then((role) => role.name);
-export const inviteLink: Promise<string | undefined> = pf
-  .requestInviteLink({ email: 'a@example.com' })
-  .then((invite) => invite.link);
+export const invitation: Promise<RequestInviteLinkResponse> = pf.requestInviteLink({ email: 'a@example.com' });
+export const inviteLink: Promise<string | undefined> = invitation.then((invite) => invite.link);
 export const heldId: Promise<string | undefined> = pf.tenant
   .deleteTenant('t')
   .then((answer) => (isBankLockHeld(answer) ? answer.bank_lock_request.id : undefined));

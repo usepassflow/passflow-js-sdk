@@ -2,6 +2,18 @@
 
 ## Changelog
 
+### Version 0.62.0
+
+Breaking for TypeScript code that uses the `link` or the `token` of `requestInviteLink` as a `string`: it must now
+handle a missing value.
+
+- Changed: `requestInviteLink` answers with the new type `RequestInviteLinkResponse`, in which `id`, `link` and
+  `token` are optional. From Passflow server v0.213.0 the answer holds only the `id` when Passflow sends the email
+  (`send_to_email: true`, the default with an email), and `id`, `link` and `token` when it does not.
+- To get a link to share, pass `send_to_email: false` and read `link`, or call `getInvitationLink(id)`. Its answer
+  always has the `link`.
+- The request is unchanged, and so is the default of `send_to_email`.
+
 ### Version 0.61.2
 
 - Changed: `logOut()` also ends the session of the hosted login page that this tab opened when a hosted
@@ -2193,10 +2205,10 @@ const joinTenant = async (invitationToken) => {
 ## Invitation Management
 
 ```javascript
-// Request an invitation link
+// Invite a user by email. To get a link to share instead, pass send_to_email: false and read invitation.link
 const requestInvite = async () => {
   try {
-    const response = await passflow.requestInviteLink({
+    const invitation = await passflow.requestInviteLink({
       email: "newuser@example.com",
       tenant: "tenant-id", // optional
       group: "group-id", // optional
@@ -2204,9 +2216,13 @@ const requestInvite = async () => {
       callback: "https://yourapp.com/onboarding", // optional
       send_to_email: true, // optional, default: true with an email, false without
     });
-    console.log("Invitation link created", response);
+    // isBankLockHeld is exported by "@passflow/core"
+    console.log(
+      isBankLockHeld(invitation) ? "Invitation waits for approval" : "Invitation sent",
+      invitation,
+    );
   } catch (error) {
-    console.error("Creating invitation link failed", error);
+    console.error("Creating the invitation failed", error);
   }
 };
 

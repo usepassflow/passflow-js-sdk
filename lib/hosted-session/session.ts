@@ -154,7 +154,8 @@ export const createHostedSession = (deps: HostedSessionDeps): HostedSessionCore 
     },
 
     async confirmAfterStepUp(startedWithSub) {
-      // Never read: a sign-in for another app is under way, and its page does not read the session.
+      // Never read: a sign-in for a request of another Passflow app or an OAuth app is under way, and its page does not
+      // read the session.
       // A person known when the step-up began is checked even while a read is pending.
       if (state.status === 'loading' && startedWithSub === undefined) return;
       const next = await refresh();
